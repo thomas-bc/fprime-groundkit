@@ -128,6 +128,36 @@ def test_send_and_await_event_and_telemetry(gds, api):
     assert api.send_and_assert_event("a.b.RUN", events=["Done"])[0].get_severity() == EventSeverity.ACTIVITY_HI
 
 
+def test_a_failed_assertion_names_what_was_asked_and_shows_what_arrived(gds, api):
+    """Before the predicate, which has the identifier as a number and `F(None)`: the name, and the items of
+    that name that did arrive, where the wrong argument or value is read."""
+    def said(failed, lines):
+        # pytest indents the lines after the first.
+        return [line.strip() for line in str(failed.value).split("\n", lines)]
+
+    gds.event("a.b.Done", {"code": 1})
+    gds.event("a.b.Done", {"code": 2})
+    gds.channel("a.b.Count", 5)
+    api.assert_event("a.b.Done", args=[2], timeout=5)
+    api.assert_telemetry("a.b.Count", 5, timeout=5)
+    for asked in ("a.b.Done", 0x101):
+        with pytest.raises(AssertionError) as failed:
+            api.assert_event(asked, args=[7])
+        first, one, two, predicate = said(failed, 3)
+        assert first == "no event a.b.Done satisfied the assertion in 0 s of waiting; 2 arrived, the last:"
+        assert "Done 1" in one and "Done 2" in two and predicate.startswith("F(None), where F(x) evaluates"), str(failed.value)
+    with pytest.raises(AssertionError) as failed:
+        api.assert_telemetry("a.b.Count", predicates.greater_than(5))
+    first, sample, predicate = said(failed, 2)
+    assert first == "no channel a.b.Count satisfied the assertion in 0 s of waiting; 1 arrived, the last:"
+    assert sample.rstrip().endswith("5") and predicate.startswith("F(None)"), str(failed.value)
+    with pytest.raises(AssertionError) as failed:
+        api.assert_event("a.b.Stored")
+    first, predicate = said(failed, 1)
+    assert first == "no event a.b.Stored arrived in 0 s of waiting; the search starts when TestApi is made"
+    assert predicate.startswith("F(None)") and first in log_text(api), str(failed.value)
+
+
 def test_await_event_waits_for_new_events_and_assert_event_searches_the_history(gds, api):
     gds.event("a.b.Done", {"code": 1})
     api.assert_event("a.b.Done", timeout=2)

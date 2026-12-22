@@ -121,6 +121,7 @@ Compared method by method with `fprime_gds.common.testing_fw.api.IntegrationTest
 | `pipeline.down_store`, `pipeline.dictionaries` | Same names | `down_store` is a path on the machine of the GDS |
 | Time-outs by `SIGALRM` | A condition variable | Works in any thread and on Windows; a search ends as soon as the record arrives |
 | A link that stops goes unnoticed until the time-out | A search raises `ConnectionError` when the stream of records cannot be read any more | |
+| A failed `assert_event` or `assert_telemetry` says `F(None)` and the predicate, with the identifier as a number | The same text, after a line with the name asked for and the last five events or samples of that name that did arrive | The wrong argument or value is read in the failure; nothing arrived at all is said as such |
 | `uplink_file`, `uplink_sequence` without `destination` send to `/<file name>` | They raise `ValueError` before anything is sent | As `fprime-gk file-uplink`: no file goes to a place the test did not name. Give the destination |
 | `uplink_file(packets=...)` | `packets` raises `NotImplementedError` | `TestApi` sends every packet of a file. Leaving packets out is in the `packets` of `POST /files/uplink` (`Client.post`) and in `Select Packets` of the Uplink tab |
 

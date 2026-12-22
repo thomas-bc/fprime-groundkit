@@ -369,14 +369,30 @@ class TestApi:
         predicates.refuse_python_gds_enums(predicate)
         return self.__assert_pred("User", predicate, value, msg, expect)
 
-    def __assert_pred(self, name, predicate, value, msg="", expect=False):
+    def __assert_pred(self, name, predicate, value, msg="", expect=False, missing=None):
         name += " expectation" if expect else " assertion"
         described = predicates.get_descriptive_string(value, predicate)
         passed = bool(predicate(value))
+        if not passed and missing:
+            described = f"{missing()}\n{described}"
         self.__log(f"{name} {'succeeded' if passed else 'failed'}: {msg}\nassert {described}")
         if not expect:
             assert passed, described
         return passed
+
+    def __missing(self, what, asked, pred, history, start, timeout):
+        """What a failed `assert_event` or `assert_telemetry` says before the predicate: the name asked for and
+        the items of that identifier that did arrive, the last ones, so that a wrong argument or value is seen."""
+        name = asked if isinstance(asked, str) else None
+        if name is None and isinstance(asked, int):
+            names = self.dictionaries.event_id if what == "event" else self.dictionaries.channel_id
+            name = names.get(asked, {}).get("name", str(asked))
+        named = f"{what} {name}" if name else f"{what} of the predicate"
+        same = [item for item in history.retrieve(start) if pred.id_pred is None or pred.id_pred(item.get_id())]
+        if not same:
+            return f"no {named} arrived in {timeout} s of waiting; the search starts when TestApi is made"
+        last = "\n".join(f"    {item.get_str()}" for item in same[-5:])
+        return f"no {named} satisfied the assertion in {timeout} s of waiting; {len(same)} arrived, the last:\n{last}"
 
     # Histories.
 
@@ -572,7 +588,9 @@ class TestApi:
     def assert_telemetry(self, channel: Any, value: Any = None, time_pred: Optional[Predicate] = None, history: Optional[History] = None, start: Start = None, timeout: float = 0) -> Optional[ChData]:
         pred = self.get_telemetry_pred(channel, value, time_pred)
         result = self.await_telemetry(channel, value, time_pred, history, start, timeout)
-        self.__assert_pred("Telemetry received", pred, result, "checks if item search found a correct update")
+        searched = self.telemetry_history if history is None else history
+        self.__assert_pred("Telemetry received", pred, result, "checks if item search found a correct update",
+                           missing=lambda: self.__missing("channel", channel, pred, searched, start, timeout))
         return result
 
     def assert_telemetry_sequence(self, channels: Any, history: Optional[History] = None, start: Start = None, timeout: float = 0) -> List[ChData]:
@@ -616,7 +634,9 @@ class TestApi:
     def assert_event(self, event: Any, args: Optional[Sequence[Any]] = None, severity: Any = None, time_pred: Optional[Predicate] = None, history: Optional[History] = None, start: Start = None, timeout: float = 0) -> Optional[EventData]:
         pred = self.get_event_pred(event, args, severity, time_pred)
         result = self.await_event(event, args, severity, time_pred, history, start, timeout)
-        self.__assert_pred("Event received", pred, result, "checks if item search found a correct event")
+        searched = self.event_history if history is None else history
+        self.__assert_pred("Event received", pred, result, "checks if item search found a correct event",
+                           missing=lambda: self.__missing("event", event, pred, searched, start, timeout))
         return result
 
     def assert_event_sequence(self, events: Any, history: Optional[History] = None, start: Start = None, timeout: float = 0) -> List[EventData]:
