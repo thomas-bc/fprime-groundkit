@@ -123,3 +123,139 @@ def test_the_test_tools_are_the_packages_of_requirements_txt_and_no_other(out):
     assert done.returncode == 0, done.stdout + done.stderr
     assert (tools / "requirements.txt").read_text() == "", "the test is wrong: test_tools did not install again"
     assert not (site / "package_of_the_file_before.py").exists(), "a package tests/requirements.txt no longer names is still installed"
+
+
+FILE = {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "protocol.file.allow", "GIT_CONFIG_VALUE_0": "always"}
+TOP = "TestDeploymentsProject/Ref/Top"
+FPRIME = {f"{TOP}/topology.fpp": "import ComCcsds.Subtopology\n", f"{TOP}/RefTopologyDefs.hpp": "", f"{TOP}/RefPackets.fppi": ""}
+BUILT = "TestDeploymentsProject/build-artifacts/Linux/Ref/bin/Ref"
+
+
+def fprime_sh(directory, upstream, cwd=None, **extra):
+    return subprocess.run([ROOT / "scripts/fprime.sh", directory], cwd=cwd, capture_output=True, text=True,
+                          env={**os.environ, **FILE, "FPRIME_REPOSITORY": str(upstream), **extra}, timeout=300)
+
+
+def test_fprime_sh_keeps_a_checkout_that_holds_work(out):
+    out = Path(out)
+    repository(out / "upstream", {"requirements.txt": "", "file": "first\n"})
+    # A clone the script made, then the branch moves: that one holds nothing of its own and is replaced.
+    assert fprime_sh(out / "clone", out / "upstream").returncode == 0
+    (out / "upstream/file").write_text("second\n")
+    git(out / "upstream", "commit", "--quiet", "-am", "second")
+    done = fprime_sh(out / "clone", out / "upstream")
+    assert done.returncode == 0 and (out / "clone/file").read_text() == "second\n", done.stderr
+
+    # The same clone with a file that is not committed, and the branch moves again.
+    (out / "clone/tried.cpp").write_text("an edit to try against Ref\n")
+    (out / "upstream/file").write_text("third\n")
+    git(out / "upstream", "commit", "--quiet", "-am", "third")
+    done = fprime_sh(out / "clone", out / "upstream")
+    assert (out / "clone/tried.cpp").exists(), "fprime.sh removed a checkout with a file that is not committed"
+    assert done.returncode != 0 and str(out / "clone") in done.stderr and "not committed" in done.stderr, done.stderr
+
+    # A checkout of someone, clean, whose commits are on no remote.
+    repository(out / "mine", {"requirements.txt": "", "file": "mine\n"})
+    done = fprime_sh(out / "mine", out / "upstream")
+    assert (out / "mine/file").read_text() == "mine\n", "fprime.sh removed a checkout whose commits are on no remote"
+    assert done.returncode != 0 and "on no remote" in done.stderr, done.stderr
+
+    # A directory that is not a checkout at all.
+    (out / "files").mkdir()
+    (out / "files/notes.txt").write_text("")
+    done = fprime_sh(out / "files", out / "upstream")
+    assert (out / "files/notes.txt").exists() and done.returncode != 0, done.stderr
+
+
+def test_fprime_sh_takes_its_directory_from_where_it_is_called(out):
+    out = Path(out)
+    repository(out / "upstream", {"requirements.txt": ""})
+    (out / "elsewhere").mkdir()
+    name = f"fprime-{os.getpid()}"  # not a name of this repository, were the clone to go there
+    try:
+        done = fprime_sh(name, out / "upstream", cwd=out / "elsewhere")
+        in_tree = (ROOT / name).exists()
+    finally:
+        subprocess.run(["rm", "-rf", ROOT / name], check=True)
+    assert done.returncode == 0, done.stderr
+    assert (out / "elsewhere" / name / "requirements.txt").exists() and not in_tree, \
+        f"the clone went to {ROOT / name}, not to the directory named where the script was called"
+
+
+def test_fprime_sh_installs_again_the_tools_a_run_before_did_not_finish(out):
+    out = Path(out)
+    repository(out / "upstream", {"requirements.txt": "package-that-does-not-exist-anywhere==1\n"})
+    assert fprime_sh(out / "checkout", out / "upstream", PIP_NO_INDEX="1").returncode != 0, "the test is wrong: the install went well"
+    # What an install that stops half way leaves: the first package and its script, not the others.
+    tool = out / "checkout/fprime-venv/bin/fprime-util"
+    tool.write_text("#!/bin/sh\n")
+    tool.chmod(0o755)
+    done = fprime_sh(out / "checkout", out / "upstream", PIP_NO_INDEX="1")
+    assert done.returncode != 0, "fprime.sh exited 0 on an environment that lacks packages of requirements.txt"
+
+
+def fprime_util(directory):
+    """An `fprime-util` whose build writes bin/Ref, holding Top/topology.fpp as built, and the dictionary."""
+    directory.mkdir(parents=True)
+    made = "../build-artifacts/Linux/Ref"
+    (directory / "fprime-util").write_text(
+        f"#!/bin/sh\n[ \"$1\" = build ] || exit 0\nmkdir -p {made}/bin {made}/dict\n"
+        f"cp Top/topology.fpp {made}/bin/Ref\nchmod +x {made}/bin/Ref\necho '{{}}' > {made}/dict/RefTopologyDictionary.json\n")
+    (directory / "fprime-util").chmod(0o755)
+    return {**os.environ, "PATH": f"{directory}:{os.environ['PATH']}"}
+
+
+def build_ref(env, *arguments):
+    done = subprocess.run([ROOT / "scripts/build-ref.sh", *arguments], capture_output=True, text=True, env=env, timeout=120)
+    assert done.returncode == 0, done.stderr
+
+
+def test_build_ref_builds_again_when_the_checkout_changed_without_a_commit(out):
+    out = Path(out)
+    repository(out / "fprime", FPRIME)
+    env = fprime_util(out / "bin")
+    built = out / "work" / BUILT
+    build_ref(env, out / "fprime", out / "work", "ccsds")
+    assert built.read_text() == FPRIME[f"{TOP}/topology.fpp"]
+    # Nothing changed: the Ref built before is kept as it is.
+    made = built.stat().st_mtime_ns
+    build_ref(env, out / "fprime", out / "work", "ccsds")
+    assert built.stat().st_mtime_ns == made, "Ref was built again from a checkout that did not change"
+    # An edit, then another of the same file: each is built.
+    for text in ("edited, not committed\n", "edited again\n"):
+        (out / "fprime" / TOP / "topology.fpp").write_text(text)
+        build_ref(env, out / "fprime", out / "work", "ccsds")
+        assert built.read_text() == text, "build-ref.sh exited 0 and left the Ref of the checkout as it was before the edit"
+    # The edits taken back: the Ref of the commit, not the one of the last edit.
+    git(out / "fprime", "checkout", "--quiet", "--", ".")
+    build_ref(env, out / "fprime", out / "work", "ccsds")
+    assert built.read_text() == FPRIME[f"{TOP}/topology.fpp"], "the Ref of an edit is kept for the commit"
+
+
+def test_build_ref_builds_again_for_another_variant(out):
+    out = Path(out)
+    repository(out / "fprime", FPRIME)
+    env = fprime_util(out / "bin")
+    build_ref(env, out / "fprime", out / "work", "ccsds")
+    build_ref(env, out / "fprime", out / "work", "fprime")
+    built = (out / "work" / BUILT).read_text()
+    assert "ComFprime" in built, f"build-ref.sh ... fprime exited 0 and the Ref is the one built for ccsds: {built!r}"
+
+
+def test_check_sh_builds_ref_with_the_tools_of_a_checkout_named_by_a_relative_path(out):
+    out = Path(out)
+    function = part(r"^(?:\w+=(?: \w+=)*\n)?flight_software\(\) \{\n.*?^\}\n")
+    # The first build alone (ccsds): the two others change files this small tree does not have.
+    for line in ('target/ref fprime', 'target/ref-cfdp cfdp'):
+        function = function.replace(f'    PATH="$venv/bin:$PATH" scripts/build-ref.sh "$FPRIME" {line}\n', "")
+    assert function.count("build-ref.sh") == 1, function
+    (out / "gk/scripts").mkdir(parents=True)
+    (out / "gk/scripts/build-ref.sh").symlink_to(ROOT / "scripts/build-ref.sh")
+    repository(out / "fprime", FPRIME)
+    fprime_util(out / "fprime/fprime-venv/bin")
+    # No other fprime-util: the one of the checkout builds, or none does.
+    path = os.pathsep.join(entry for entry in os.environ["PATH"].split(os.pathsep) if not (Path(entry) / "fprime-util").exists())
+    env = {key: value for key, value in os.environ.items() if key != "FPRIME_VENV"} | {"FPRIME": "../fprime", "PATH": path}
+    done = bash(function + "flight_software\n", out / "gk", env=env)
+    assert done.returncode == 0, f"exit {done.returncode}: {done.stderr.strip()}"
+    assert (out / "gk/target/ref-ccsds" / BUILT).read_text() == FPRIME[f"{TOP}/topology.fpp"]

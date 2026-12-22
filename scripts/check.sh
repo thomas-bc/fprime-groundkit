@@ -12,8 +12,9 @@
 #
 # `ref` and `compare` need F Prime: the branch scripts/fprime.rev names (devel of nasa/fprime), as it is now.
 # Without FPRIME it is fetched into target/fprime with its tools (scripts/fprime.sh), and fetched again when
-# the branch has moved; FPRIME names another checkout that has its
-# virtual environment in fprime-venv. Ref is built from copies of the checkout, once per revision: as
+# the branch has moved (the script stops there when target/fprime holds work); FPRIME names another checkout
+# that has its virtual environment in fprime-venv. Ref is built from copies of the checkout, once per revision,
+# and at every run of a checkout with changes that are not committed: as
 # it is (CCSDS framing, under target/ref-ccsds), with F Prime framing (under target/ref), and with
 # CfdpManager in place of FileUplink and FileDownlink (under target/ref-cfdp).
 #
@@ -63,8 +64,11 @@ flight_software() {
         scripts/fprime.sh target/fprime
         FPRIME=$PWD/target/fprime
     fi
+    # As full paths: Ref is built from another directory, where a relative entry of PATH names nothing.
+    FPRIME=$(cd "$FPRIME" && pwd)
     export FPRIME
     venv=${FPRIME_VENV:-$FPRIME/fprime-venv}
+    case "$venv" in /*) ;; *) venv=$PWD/$venv ;; esac
     revision=$(git -C "$FPRIME" rev-parse HEAD)
     echo "== Ref of F Prime $revision, as it is (CCSDS framing), with F Prime framing, and with CFDP"
     PATH="$venv/bin:$PATH" scripts/build-ref.sh "$FPRIME" target/ref-ccsds ccsds
