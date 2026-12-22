@@ -614,7 +614,7 @@ def test_a_page_open_across_a_restart_without_a_shared_database_moves_to_the_new
         gds.start()
         assert gds.client.status()["run"] == 1
         send(range(200, 203))
-        expect(page.locator("#notice")).to_contain_text("The GDS was restarted: run 1 is over", timeout=30000)
+        expect(page.locator("#notice")).to_contain_text(re.compile(r"The GDS was restarted: run 1, started [-0-9]{10} [:0-9]{8}, is over"), timeout=30000)
         page.wait_for_selector("body[data-ready=true]")
         events_loaded(page)
         wait_for("the events of the new run", lambda: [r["time"] for r in rows(page, "#events-table")] == [flight(n) for n in range(200, 203)])
@@ -645,7 +645,7 @@ def test_a_page_open_across_a_restart_without_a_shared_database_sends_no_command
             page.click("#command-send")
             wait_for("the command refused or sent", lambda: page.locator("#notice").is_visible() or flown(gds))
             assert flown(gds) == [], "the command of a page that shows the GDS before went to the flight software"
-            expect(page.locator("#notice")).to_contain_text("The GDS was restarted: run 1 is over", timeout=30000)
+            expect(page.locator("#notice")).to_contain_text(re.compile(r"The GDS was restarted: run 1, started [-0-9]{10} [:0-9]{8}, is over"), timeout=30000)
         page.context.close()
     finally:
         gds.stop()

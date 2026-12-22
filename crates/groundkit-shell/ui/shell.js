@@ -62,7 +62,9 @@ function restarted() {
   leaving = true;
   const address = new URL(location.href);
   if (gds.run.live) {
-    sessionStorage.setItem(NOTICE, `The GDS was restarted: run ${liveRun} is over. The page now shows the new live run.`);
+    // The run is named with the time it started: a GDS without `--database` writes run 1 again.
+    const started = liveStarted ? `, started ${liveStarted.slice(0, 19).replace("T", " ")},` : "";
+    sessionStorage.setItem(NOTICE, `The GDS was restarted: run ${liveRun}${started} is over. The page now shows the new live run.`);
     address.searchParams.delete("run");
   } else {
     sessionStorage.setItem(NOTICE, `The GDS was restarted: a new live run is in the run selector. The page still shows stored run ${gds.run.number}.`);

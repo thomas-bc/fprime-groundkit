@@ -179,6 +179,8 @@ First version.
   stored` and to choose one, where it said that the tab "GDS" failed, with a stack. The notice of a GDS that
   was restarted is said once, by the page loaded because of it: it stayed over a run chosen afterwards, after a
   reload, and in a window opened from the page.
+- Run selector: the notice of a GDS that was restarted names the run that is over with the time it started
+  (`run 1, started 2026-12-22 15:03:11, is over`): without `--database` the new live run is run 1 as well.
 - Light and dark themes on every tab.
 - The header has two rows, the tabs on the second; the tab shown, and the sub-tab shown within a tab, is
   filled with orange (`--highlight` and `--on-highlight` for the tab of a plugin). Text of the page is 14 px.
