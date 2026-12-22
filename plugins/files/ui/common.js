@@ -70,7 +70,7 @@ export function columns(control) {
     { key: "destination", title: "Destination", text: (t) => t.destination },
     { key: "state", title: "State", class: "nowrap", text: (t) => `${t.state}${t.reason ? ": " + t.reason : ""}` },
     { key: "control", title: "Control", fixed: true, class: "nowrap", cell: control },
-    { key: "progress", title: "Progress", class: "nowrap", text: (t) => `${percent(t)}%`, cell: (t) => (t.staged ? "0%" : progress(t)) },
+    { key: "progress", title: "Progress", class: "nowrap", text: (t) => `${t.staged ? 0 : percent(t)}%`, cell: (t) => (t.staged ? "0%" : progress(t)) },
   ];
 }
 
