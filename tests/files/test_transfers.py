@@ -259,6 +259,21 @@ def test_file_uplink_says_what_happens_and_returns_once_ref_has_the_file(gds):
     assert (refused.returncode, refused.stdout) == (1, "") and refused.stderr.startswith("Error starting file uplink: "), refused
 
 
+def test_each_upload_to_one_destination_prints_the_event_of_its_own_file(gds):
+    """Uploads to one destination started together: each prints the `FileReceived` of its file, not the first."""
+    for n in range(3):
+        write(f"{gds.out}/local/own{n}.bin", content(f"own{n}", 2000))
+    with concurrent.futures.ThreadPoolExecutor(3) as pool:
+        jobs = [pool.submit(gds.cli, "files", "upload", f"local/own{n}.bin", "--destination", "own.bin")
+                for n in range(3)]
+        done = [job.result() for job in jobs]
+    assert [d.returncode for d in done] == [0, 0, 0], [d.stderr for d in done]
+    lines = [d.stdout.strip().splitlines()[-1] for d in done]
+    assert all("confirmed receipt" in line and "Received file own.bin" in line for line in lines), lines
+    # Three files were received at three times.
+    assert len(set(lines)) == 3, lines
+
+
 def test_a_name_is_sent_as_given_and_ref_writes_the_file_under_it(gds):
     """N9-1 on the flight side: a space, characters outside ASCII (with a notice), a path of more than 40 bytes,
     and one name twice."""
