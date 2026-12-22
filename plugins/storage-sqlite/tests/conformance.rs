@@ -200,6 +200,42 @@ async fn a_database_in_use_is_refused_and_read_only_changes_no_byte() {
     assert!(!dir.path().join("none.db").exists());
 }
 
+/// A GDS that is killed leaves its records in the write-ahead log: the database copied without it
+/// holds no table, and the refusal says which file is missing.
+#[tokio::test]
+async fn a_database_copied_without_its_log_is_refused_with_the_name_of_the_log() {
+    let dir = tempfile::tempdir().unwrap();
+    let storage = make();
+    let run = storage.open(&config(&dir)).await.unwrap();
+    storage.append(&[record(run.first_seq, run.run)]).await.unwrap();
+    let copy = dir.path().join("copy.db");
+    std::fs::copy(dir.path().join("gds.db"), &copy).unwrap();
+    let before = std::fs::read(&copy).unwrap();
+    let alone = StorageConfig { read_only: true, database: Some(copy.clone()), ..Default::default() };
+    let refused = make().open(&alone).await.unwrap_err().to_string();
+    assert!(refused.contains("copy.db: not a GDS database"), "{refused}");
+    assert!(refused.contains("copy.db-wal"), "{refused}");
+    assert_eq!(std::fs::read(&copy).unwrap(), before);
+
+    // With the log beside it the copy is read.
+    std::fs::copy(dir.path().join("gds.db-wal"), dir.path().join("copy.db-wal")).unwrap();
+    let read = make();
+    read.open(&alone).await.unwrap();
+    assert_eq!(read.query(&Query { limit: 10, ..Default::default() }).await.unwrap().records.len(), 1);
+    read.close().await.unwrap();
+    storage.close().await.unwrap();
+
+    // A database that never was in write-ahead mode has no log to name.
+    let other = dir.path().join("other.db");
+    rusqlite::Connection::open(&other).unwrap().execute_batch("CREATE TABLE t (a)").unwrap();
+    let refused = make()
+        .open(&StorageConfig { read_only: true, database: Some(other), ..Default::default() })
+        .await
+        .unwrap_err()
+        .to_string();
+    assert!(refused.ends_with("other.db: not a GDS database"), "{refused}");
+}
+
 #[tokio::test]
 async fn a_file_that_is_not_a_database_is_refused_by_name_and_left_as_it_is() {
     let dir = tempfile::tempdir().unwrap();

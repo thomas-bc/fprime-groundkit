@@ -165,6 +165,15 @@ fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|e| e.into_inner())
 }
 
+/// Whether the file is a database in write-ahead mode (bytes 18 and 19 of its header) with no log beside it.
+fn log_is_absent(path: &Path) -> bool {
+    use std::io::Read;
+    let mut header = [0u8; 20];
+    let in_wal_mode =
+        std::fs::File::open(path).and_then(|mut file| file.read_exact(&mut header)).is_ok() && header[18..20] == [2, 2];
+    in_wal_mode && !PathBuf::from(format!("{}-wal", path.display())).metadata().is_ok_and(|m| m.len() > 0)
+}
+
 /// The file of the database: the one given, or `gds.db` in the run's log directory (STO-3).
 fn database_path(cfg: &StorageConfig) -> Result<PathBuf> {
     match (&cfg.database, &cfg.run_dir) {
@@ -535,7 +544,14 @@ impl Open {
         let last = {
             let reader = locked(&readers[0]);
             tables_only(&reader, &path)?;
-            reader.prepare("SELECT 1 FROM meta").map_err(|_| at(&"not a GDS database"))?;
+            reader.prepare("SELECT 1 FROM meta").map_err(|_| match log_is_absent(&path) {
+                true => at(&format!(
+                    "not a GDS database: it holds no table, and what a GDS that was killed or still runs \
+                     has stored is in {}, which is not beside it: copy the two files together",
+                    wal.display()
+                )),
+                false => at(&"not a GDS database"),
+            })?;
             let version = schema_version(&reader, &path)?;
             if version < SCHEMA_VERSION {
                 let message = format!(
