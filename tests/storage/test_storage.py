@@ -67,12 +67,16 @@ def test_kill_restart_changed_dictionary_and_replay(groundkit_bin, ref_bin, dict
         gds.send(NO_OP)
         wait_for("the first command to complete", lambda: completions(gds))
         before_kill = gds.records(EVENT)
-        # Commands until the kill, so records are arriving when it happens.
-        answered = set()
+        # Commands until the kill, so records are arriving when it happens: it follows 8 commands at once.
+        # The command queue of Ref holds 10 messages and Ref asserts when it is full, so the 8 are sent
+        # when Ref has completed every command before them, however slowly it runs.
+        start, answered = gds.client.cursor(), set()
         end = time.monotonic() + 1.5
-        while time.monotonic() < end:
-            answered.add(int(gds.send(NO_OP)["seq"]))
-            time.sleep(0.004)  # about 200 commands a second: more overflows the command queue of Ref
+        while True:
+            wait_for("Ref to complete the commands", lambda: len(completions(gds, after_seq=start)) == len(answered))
+            answered.update(int(gds.send(NO_OP)["seq"]) for _ in range(8))
+            if time.monotonic() > end:
+                break
         gds.kill()
     finally:
         stop_both(gds)
