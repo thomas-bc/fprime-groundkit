@@ -769,6 +769,36 @@ def test_the_problems_of_advanced_are_limited_as_the_events_are(page, gds):
     assert page.evaluate("document.querySelector('advanced-tab').problems.length") == keep
 
 
+def test_the_logs_tab_reads_its_list_again_when_the_first_request_fails(browser, gds):
+    """The first request of the list of logs is lost: the tab says so, then has the list and the lines a second later."""
+    page = open_page(browser, gds.url, [])
+    try:
+        asked = []
+        page.route("**/api/v1/logs", lambda route: (asked.append(route), route.abort() if len(asked) == 1 else route.continue_()))
+        show(page, "logs")
+        expect(page.locator("logs-tab [role=alert]")).to_have_text("Failed to fetch")
+        expect(page.locator("#logs-select option")).not_to_have_count(0)
+        page.wait_for_selector("logs-tab[data-loaded=gds]")
+        expect(page.locator("logs-tab [role=alert]")).to_be_empty()
+    finally:
+        page.context.close()
+
+
+def test_a_log_chosen_is_read_while_a_request_of_the_log_left_has_no_answer(page):
+    show(page, "logs")
+    page.wait_for_selector("logs-tab[data-loaded=gds]")
+    held = []
+    try:
+        with page.expect_request("**/api/v1/logs/gds?*"):
+            page.route("**/api/v1/logs/gds?*", held.append)
+        page.select_option("#logs-select", "fprime.event")
+        expect(page.locator("#logs-position")).to_have_text("19801–20000 of 20000", timeout=60000)
+        assert "NoOpReceived" in rows(page, "#logs-text")[-1]["line"]
+    finally:
+        for route in held:
+            route.continue_()
+
+
 def test_the_header_says_so_when_the_link_goes_down(page, gds):
     """Last in this file: the flight side leaves."""
     gds.link.close()
