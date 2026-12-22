@@ -69,6 +69,10 @@ First version.
   (`PacketType::in_dictionary`); they were `gds.unknown_packet` records.
 - A storage that fails again while it writes the `gds.storage_gap` record loses no gap: the next gap record
   names what the lost one named. Records of a transient kind alone are no recovery of a failed storage.
+- A handler that falls behind is no longer given records stored before it subscribed, those of an earlier
+  run included: a file uplink is not stopped by an old `FATAL` event.
+- `WS /api/v1/stream`: a stream with `kind` is sent the `gds.storage_gap` published after it went live, and a
+  stream opened with `after_seq` during a commit slower than 2 s is sent the records of that commit before `live`.
 - The time base and the time context of a flight time are kept up to 32 bits (`FwTimeBaseStoreType`,
   `FwTimeContextStoreType`); a value beyond 32 bits is a decode error, and a data product with such a value
   is listed as not valid, with that error.

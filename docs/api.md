@@ -117,6 +117,9 @@ bytes is not read: the connection ends without a close frame. A ping is answered
 | `{"type": "live", "seq": "<seq>"}` | Once, when the stored records after `after_seq` have all been sent; every later record is new. `seq` is the last one sent; when none was sent, `after_seq`, and `"0"` without `after_seq` |
 | `{"type": "lagged", "last_seq": "<seq>"}` | The client read too slowly; the connection is then closed |
 
+A stream with `kind` is also sent each `gds.storage_gap` that names records after its `after_seq`, or
+after the moment it was opened without `after_seq`. A stream opened with `after_seq` while a commit is slower
+than 2 s is sent the records of that commit before `live`, with `stored: false`, as a stream already open was.
 Without `after_seq` only new records are sent. After `lagged`, or any cut, connect again with
 `after_seq=<the last seq received>`: nothing is lost and nothing comes twice, except the records of a
 transient kind sent meanwhile. The stored records are those of every run of the database, where `/records`

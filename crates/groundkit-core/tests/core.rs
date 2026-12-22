@@ -209,6 +209,26 @@ async fn slow_subscriber_is_told_its_last_seq_or_resumes_from_storage() {
 }
 
 #[tokio::test]
+async fn a_handler_that_falls_behind_is_not_given_records_from_before_it_subscribed() {
+    let gds = gds().await;
+    let records = gds.core.records.clone();
+    for n in 0..3 {
+        records.publish(NewRecord::new("t.packet", json!({"old": n}))).await.unwrap();
+    }
+    records.flush().await;
+    let mut handler = records.subscribe(Filter::kinds(&["t.packet"]), None);
+    // More than a subscriber queue holds, before the handler was given a record of its kind.
+    for _ in 0..20_000 {
+        records.publish(NewRecord::new("t.sent", json!({}))).await.unwrap();
+    }
+    let new = records.publish(NewRecord::new("t.packet", json!({"new": true}))).await.unwrap();
+    records.flush().await;
+    let next = handler.next().await.unwrap();
+    assert_eq!((next.seq, &next.body), (new, &json!({"new": true})));
+    assert_eq!(gds.core.status.snapshot()["counters"]["subscriber_lagged"], json!(1));
+}
+
+#[tokio::test]
 async fn packets_are_routed_and_bad_ones_recorded_without_stopping_the_link() {
     let gds = gds().await;
     gds.receive(&[0, 1, 0xAA]).await; // decoded
