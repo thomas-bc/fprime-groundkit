@@ -18,6 +18,10 @@ First version.
 - The link and the page listen on this machine only by default.
 - A dictionary of F Prime v3 (by its `frameworkVersion`) gives a packet type field of 4 bytes; an
   XML dictionary is refused by that name.
+- CCSDS framing refuses at start a value no frame can have, from the option or, with the profile `ccsds`,
+  the dictionary: a TM frame size above 1 MiB, a spacecraft identifier above 1023, a virtual channel above 7
+  (`--framing-ccsds-vcid` took 8 to 63, which a TC frame carries and a TM frame does not, so no telemetry
+  was read).
 - Records stored in SQLite, one database per run or one across runs (`--database`), with migration, retention
   by run and a free-space warning; `--storage memory`.
 - A dictionary with many channels in telemetry packets loads in a time that grows with their number, not
