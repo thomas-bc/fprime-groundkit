@@ -156,6 +156,8 @@ First version.
 - Sequences: the editor of a page loaded on the Sequences tab measures its column of line numbers again once
   its style sheets are applied. Made before them (in Firefox, each time), it kept a column as wide as the
   editor, and the text written was out of view.
+- Sequences: `Uplink` says that the file is queued and not sent, and why, when the uplink queue is paused or
+  the link is not connected; it said `Uplinking to ...` whatever the queue did.
 - Dashboard from a JSON definition file; a project adds widget types.
 - `/favicon.ico` answers 204: a browser asks for it by itself, and the 404 was an error in the console of the
   first visit of every address.

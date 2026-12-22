@@ -231,6 +231,25 @@ def test_an_uplink_that_is_refused_keeps_the_events_of_the_sequence_uplinked_bef
     assert tab.locator("#sequence-run").is_enabled()
 
 
+def test_an_uplink_into_a_paused_queue_says_that_the_file_waits(page, gds):
+    """It said `Uplinking to ...` whatever the queue did, and nothing came for as long as it was paused."""
+    tab, written, write = editor(page, "waits.seq")
+    write(TEXT)
+    gds.client.post("files/uplink/pause")
+    try:
+        tab.locator("#sequence-uplink").click()
+        expect(tab.locator("#sequence-result")).to_have_value(re.compile(
+            r"Queued for \./waits\.bin, not sent: the uplink queue is paused: resume it in Uplink \(Unpause\)\."))
+        assert "Uplinking to" not in tab.locator("#sequence-result").input_value()
+        assert [f["state"] for f in gds.client.get("files/uplink")["files"] if f["name"] == "waits.bin"] == ["queued"]
+    finally:
+        gds.client.post("files/uplink/resume")
+    expect(tab.locator("#sequence-events li").filter(has_text="Received file ./waits.bin")).to_have_count(1)
+    # A queue that runs is said as before.
+    tab.locator("#sequence-uplink").click()
+    expect(tab.locator("#sequence-result")).to_have_value(re.compile(r"Uplinking to \./waits\.bin\."))
+
+
 def test_command_names_and_enumeration_constants_complete_while_writing(page, gds):
     tab, written, write = editor(page)
     tab.locator("#sequence-editor .CodeMirror").click()
