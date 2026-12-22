@@ -32,7 +32,9 @@ kill <pid>                 # SIGTERM to the GDS: it stops, and the flight softwa
 - The flight software runs in the directory the GDS was started in, and a relative path in a command or a
   file-uplink destination is relative to it: start `run` from a scratch directory.
 - Flight software with `CfdpManager` in place of `FileUplink` and `FileDownlink` needs
-  `fprime-gk run --files-protocol cfdp`; nothing detects it.
+  `fprime-gk run --files-protocol cfdp`. The protocol is never guessed: a dictionary with `cfdpManager`
+  commands and the default protocol (or `fileDownlink` commands only and `cfdp`) gives one warning at start,
+  in the log of the GDS and in `warnings` of `/api/v1/status`, and nothing else changes.
 
 ## Commands, events, telemetry
 

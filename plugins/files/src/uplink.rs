@@ -121,6 +121,10 @@ impl Handler for UplinkHandler {
 
     async fn run(mut self: Box<Self>, ctx: Context, mut records: RecordStream) -> Result<()> {
         self.options.in_run(&ctx);
+        if let Some(hint) = crate::protocol_hint(&ctx.dictionary, self.options.cfdp.is_some()) {
+            tracing::warn!("{hint}");
+            ctx.status.warn(&hint);
+        }
         let mut shutdown = ctx.shutdown.clone();
         // The queue runs from the start. It pauses when a link that
         // was connected is lost (FIL-4) or when the operator asks; before the first connection
@@ -452,6 +456,44 @@ mod tests {
         // A warning of another component says nothing about the file.
         assert_eq!(seen(&event("f.cmdDisp.OpCodeError", "WARNING_HI", json!({})), to), None);
         assert!(matches!(seen(&event("f.x.Stop", "FATAL", json!({})), to), Some(Seen::Failed(_))));
+    }
+
+    /// FIL-7: a sixth transaction starts only once `CfdpManager` has let go of the first.
+    #[tokio::test(start_paused = true)]
+    async fn a_sixth_cfdp_transaction_waits_until_the_flight_side_has_room() {
+        use crate::{Options, Shared, State, Transfer, TransferState};
+        use groundkit_core::testing::{empty_dictionary, FakeGds};
+        use groundkit_core::{Filter, Handler};
+        use std::time::Duration;
+
+        let store = std::env::temp_dir().join(format!("groundkit-files-cfdp-hold-{}", std::process::id()));
+        std::fs::create_dir_all(store.join("uplink")).unwrap();
+        let shared = std::sync::Arc::new(Shared {
+            state: std::sync::Mutex::new(State::default()),
+            wake: tokio::sync::Notify::new(),
+            default_directory: Some(store.clone()),
+            started: 0,
+        });
+        for _ in 0..=super::CFDP_HELD {
+            let id = shared.new_id("up");
+            std::fs::write(store.join("uplink").join(&id), b"").unwrap();
+            shared.state().uplinks.push(Transfer::new(id, TransferState::Queued));
+        }
+        let mut config = groundkit_core::PluginConfig::default();
+        config.set("protocol", "cfdp");
+        let options = Options::read(&config, &Some(store.clone())).unwrap();
+        let gds = FakeGds::start(&[], empty_dictionary()).await.unwrap();
+        let ctx = gds.context("files");
+        let records = ctx.records.subscribe(Filter::kinds(&["fprime.event"]), None);
+        let queue = tokio::spawn(Box::new(super::UplinkHandler::new(shared.clone(), options)).run(ctx, records));
+
+        let queued = || shared.state().uplinks.iter().filter(|t| t.state == TransferState::Queued).count();
+        tokio::time::sleep(super::CFDP_HOLD - Duration::from_secs(1)).await;
+        assert_eq!(queued(), 1, "the sixth file waits");
+        tokio::time::sleep(Duration::from_secs(2)).await;
+        assert_eq!(queued(), 0, "the sixth file is sent once the first is no longer held");
+        queue.abort();
+        let _ = std::fs::remove_dir_all(&store);
     }
 
     #[test]

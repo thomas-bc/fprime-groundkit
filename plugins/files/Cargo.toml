@@ -16,8 +16,11 @@ groundkit-client = { workspace = true }
 serde = { workspace = true }
 tokio = { workspace = true, features = ["fs"] }
 futures-util = { workspace = true }
+tracing = { workspace = true }
 
 [dev-dependencies]
+# The clock of the test of the CFDP hold is paused: it waits for no real time.
+tokio = { workspace = true, features = ["test-util"] }
 sha2 = { workspace = true }
 groundkit-shell = { workspace = true }
 reqwest = { workspace = true }

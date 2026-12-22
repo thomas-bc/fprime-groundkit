@@ -3,7 +3,7 @@
 
 use groundkit_core::serde_json::{json, Value};
 use groundkit_core::testing::{empty_dictionary, FakeGds};
-use groundkit_core::{KindSpec, Manifest, Plugin, PluginConfig, Registry};
+use groundkit_core::{Dictionary, KindSpec, Manifest, Plugin, PluginConfig, Registry};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -38,6 +38,10 @@ impl Drop for Server {
 impl Server {
     /// A core with the files plugin, its files in a directory of this test, served on a free port.
     async fn start(test: &str, options: &[(&str, &str)]) -> Server {
+        Server::start_with(test, options, empty_dictionary()).await
+    }
+
+    async fn start_with(test: &str, options: &[(&str, &str)], dictionary: Dictionary) -> Server {
         let store = std::env::temp_dir().join(format!("groundkit-files-{test}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&store);
         let mut files = PluginConfig::default();
@@ -47,7 +51,7 @@ impl Server {
         let mut config = FakeGds::config();
         config.plugins.insert("files".into(), files);
         let plugin = groundkit_files::FilesPlugin { directory: Some(store.clone()) };
-        let gds = FakeGds::start_with(&[&EventKind, &plugin], empty_dictionary(), config).await.unwrap();
+        let gds = FakeGds::start_with(&[&EventKind, &plugin], dictionary, config).await.unwrap();
         gds.wait_for_link(groundkit_core::LinkState::Connected).await;
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let api = format!("http://{}/api/v1/files", listener.local_addr().unwrap());
@@ -1283,4 +1287,52 @@ async fn cfdp_uplinks_send_metadata_file_data_and_eof_and_end_as_the_flight_side
     let Pdu::Eof { condition, size, .. } = last else { unreachable!() };
     assert!(condition == pdu::CANCELED && size > 0 && size < 50_000, "{last:?}");
     server.healthy();
+}
+
+/// A dictionary with one command of each of the named component instances.
+fn dictionary_of(instances: &[&str]) -> Dictionary {
+    let commands: Vec<Value> = instances
+        .iter()
+        .enumerate()
+        .map(|(i, instance)| json!({"name": format!("{instance}.SendFile"), "commandKind": "async", "opcode": i, "formalParams": []}))
+        .collect();
+    let text = json!({"typeDefinitions": [], "commands": commands, "events": [], "telemetryChannels": []});
+    Dictionary::parse("test", &text.to_string()).unwrap()
+}
+
+/// The warnings of the status once the plugin runs with this dictionary and these options.
+async fn warnings(test: &str, options: &[(&str, &str)], instances: &[&str]) -> Vec<String> {
+    let server = Server::start_with(test, options, dictionary_of(instances)).await;
+    // The queue has sent a file: it runs, and a warning is given before it does.
+    assert_eq!(server.upload(&[("name", "a.bin"), ("destination", "a.bin")], b"a").await.0, 200);
+    for _ in 0..5000 {
+        if server.uplink("a.bin").await["state"] != "queued" {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(1)).await;
+    }
+    assert_ne!(server.uplink("a.bin").await["state"], "queued");
+    let status = server.gds.core.status.snapshot();
+    status["warnings"].as_array().unwrap().iter().map(|w| w.as_str().unwrap().to_string()).collect()
+}
+
+#[tokio::test]
+async fn a_dictionary_of_the_other_file_protocol_is_a_warning_and_the_protocol_stays_as_configured() {
+    let cfdp = ["FileHandlingCfdp.cfdpManager", "cmdDisp"];
+    let fprime = ["FileHandling.fileDownlink", "cmdDisp"];
+    let with_cfdp = warnings("hint-default", &[], &cfdp).await;
+    assert_eq!(with_cfdp.len(), 1, "{with_cfdp:?}");
+    assert!(with_cfdp[0].contains("cfdpManager") && with_cfdp[0].contains("--files-protocol cfdp"), "{with_cfdp:?}");
+    let with_fprime = warnings("hint-cfdp", &[("protocol", "cfdp")], &fprime).await;
+    assert_eq!(with_fprime.len(), 1, "{with_fprime:?}");
+    assert!(with_fprime[0].contains("--files-protocol fprime"), "{with_fprime:?}");
+
+    // The protocol that matches, a dictionary with both components or with neither: no warning.
+    assert!(warnings("hint-none-1", &[("protocol", "cfdp")], &cfdp).await.is_empty());
+    assert!(warnings("hint-none-2", &[], &fprime).await.is_empty());
+    let both = ["FileHandlingCfdp.cfdpManager", "FileHandling.fileDownlink"];
+    assert!(warnings("hint-none-3", &[], &both).await.is_empty());
+    assert!(warnings("hint-none-4", &[("protocol", "cfdp")], &both).await.is_empty());
+    assert!(warnings("hint-none-5", &[], &["cmdDisp"]).await.is_empty());
+    assert!(warnings("hint-none-6", &[("protocol", "cfdp")], &["cmdDisp"]).await.is_empty());
 }

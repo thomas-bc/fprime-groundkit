@@ -154,6 +154,11 @@ impl StatusHandle {
         self.status.link()
     }
 
+    /// A condition the operator should know about: one of the warnings of the status.
+    pub fn warn(&self, message: &str) {
+        self.status.warn(message);
+    }
+
     pub fn set_state(&self, state: &str) {
         self.with(|p| p.state = state.to_string());
     }
