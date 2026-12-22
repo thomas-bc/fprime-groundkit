@@ -447,14 +447,15 @@ async fn downlink_packets_that_are_wrong_are_reported_and_leave_no_file_outside_
         server.healthy();
     }
 
-    // Every file received whole is directly inside the downlink directory; nothing is left of a failed
-    // or canceled one, which nothing would list.
+    // Every file received whole is directly inside the downlink directory, and the one that lost a packet
+    // under a name that says so; nothing is left of any other failed or canceled one.
     let downlink = server.store.join("downlink");
     let mut expected = vec![
         "_.._.._.._outside.bin",
         ".partial",
         "dup.bin",
         "good.bin",
+        "lost.bin.incomplete",
         "order.bin",
         "q.part",
         "second.bin",
@@ -508,6 +509,88 @@ async fn downlink_packets_that_are_wrong_are_reported_and_leave_no_file_outside_
     let progress = server.gds.records(&["fprime.file.downlink"]).await;
     assert!(!progress.is_empty() && progress.iter().all(|r| r.entity.is_some()));
     server.healthy();
+}
+
+/// FIL-11: a lost packet fails the transfer, whatever the checksum says, and what was received is kept
+/// under a name that says it is incomplete.
+#[tokio::test]
+async fn a_downlink_that_lost_a_packet_fails_and_is_kept_as_incomplete() {
+    let server = Server::start("lost", &[("timeout", "1.5")]).await;
+    let downlink = server.store.join("downlink");
+    let (a, b, zeros) = (&[b'A'; 300][..], &[b'B'; 300][..], &[0; 77][..]);
+    let whole = end(4, &[a, b, zeros]);
+    let long = "n".repeat(255);
+    let failed = async |destination: &str, packets: &[Vec<u8>]| {
+        let before = server.downlinks().await.len();
+        for packet in packets {
+            server.gds.receive(packet).await;
+        }
+        wait_for!(format!("the end of {destination}"), {
+            let ended = |t: &Value| t["destination"] == destination && t["state"] != "transferring";
+            server.downlinks().await.into_iter().skip(before).find(ended)
+        })
+    };
+    let first = |name: &str| start(0, 677, b"s", name.as_bytes());
+
+    // The packet lost holds zeros, which add nothing to the checksum. A second one replaces no file.
+    for kept in ["zeros.bin.incomplete", "zeros.bin.incomplete.1"] {
+        let lost = failed("zeros.bin", &[first("zeros.bin"), data(1, 0, a), data(2, 300, b), whole.clone()]).await;
+        assert_eq!((&lost["state"], &lost["name"]), (&json!("failed"), &json!("zeros.bin")), "{lost}");
+        let reason = lost["reason"].as_str().unwrap();
+        assert!(reason.contains("packets were lost: 1") && reason.ends_with(&format!("kept as {kept}")), "{reason}");
+        assert_eq!(std::fs::read(downlink.join(kept)).unwrap(), [a, b].concat());
+    }
+    // A duplicate of another packet does not stand for the one that was lost.
+    let packets = [first("again.bin"), data(1, 0, a), data(3, 600, zeros), data(1, 0, a), end(4, &[a])];
+    assert_eq!(failed("again.bin", &packets).await["state"], "failed");
+    // However the transfer fails, and whatever the length of the name.
+    let late = failed("late.bin", &[first("late.bin"), data(2, 300, b)]).await;
+    assert!(late["reason"].as_str().unwrap().starts_with("no data for"), "{late}");
+    assert_eq!(failed(&long, &[first(&long), data(1, 0, a), end(3, &[a])]).await["state"], "failed");
+    // A lost packet that comes after all is not lost.
+    let packets = [first("whole.bin"), data(3, 600, zeros), data(1, 0, a), data(2, 300, b), whole];
+    assert_eq!(failed("whole.bin", &packets).await["state"], "finished");
+    // The flight side gave this one up: nothing is kept.
+    assert_eq!(failed("given-up.bin", &[first("given-up.bin"), data(2, 300, b), cancel(3)]).await["state"], "canceled");
+
+    let expected = [
+        ".partial",
+        "again.bin.incomplete",
+        "late.bin.incomplete",
+        &format!("{}.incomplete", &long[..240]),
+        "whole.bin",
+        "zeros.bin.incomplete",
+        "zeros.bin.incomplete.1",
+    ];
+    assert_eq!(names(&downlink), expected);
+    assert_eq!(names(&downlink.join(".partial")), Vec::<String>::new());
+    // Listed and served under that name, never under the name of the file.
+    let (_, listing) = server.get("/downlink").await;
+    let listed: Vec<&str> = listing["files"].as_array().unwrap().iter().map(|f| f["name"].as_str().unwrap()).collect();
+    assert_eq!(listed, expected[1..]);
+    assert_eq!(server.get("/downlink/zeros.bin").await.0, 404);
+    assert_eq!(server.get("/downlink/zeros.bin.incomplete").await.0, 200);
+    server.healthy();
+}
+
+/// FIL-11: a transfer in progress when the GDS stops ends as any other that fails.
+#[tokio::test]
+async fn a_downlink_in_progress_when_the_gds_stops_fails_and_leaves_no_partial_file() {
+    // (the sequence index of the data packet, the files in the downlink directory after the stop)
+    for (seq, kept) in [(1, vec![".partial"]), (2, vec![".partial", "stopped.bin.incomplete"])] {
+        let server = Server::start("stopped", &[]).await;
+        for packet in [start(0, 677, b"s", b"stopped.bin"), data(seq, 0, &[b'A'; 300])] {
+            server.gds.receive(&packet).await;
+        }
+        wait_for!("the data", server.downlinks().await.into_iter().find(|t| t["done"] == 300));
+        server.gds.core.stop().await.unwrap();
+        let downlink = server.store.join("downlink");
+        assert_eq!(names(&downlink.join(".partial")), Vec::<String>::new());
+        assert_eq!(names(&downlink), kept);
+        let ended = server.downlinks().await.remove(0);
+        assert_eq!(ended["state"], "failed");
+        assert!(ended["reason"].as_str().unwrap().starts_with("the GDS stopped"), "{ended}");
+    }
 }
 
 /// FIL-1 against a flight side that reads: cancel one file, pause during another, a cancel packet by

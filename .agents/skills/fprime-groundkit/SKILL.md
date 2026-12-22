@@ -155,7 +155,7 @@ moves it):
 | `gds.db` | Every record of the run (SQLite). Do not open it while its GDS runs: ask the GDS |
 | `raw.log` | The bytes received from and sent to the link: text, one line per read or write with its time and the bytes in hexadecimal |
 | `app.log` | Output of the flight software the GDS started; look here when it crashed or asserted |
-| `files/downlink/` | Downlinked files, data products (`.fdp`) among them |
+| `files/downlink/` | Downlinked files, data products (`.fdp`) among them. `<name>.incomplete` is what came of a file that lost packets: its transfer is `failed`, downlink it again |
 | `files/uplink/` | Each file being uplinked, removed when its uplink ends |
 
 - There are no event, channel or command log files: `fprime-gk events --json --history --no-follow` is that
