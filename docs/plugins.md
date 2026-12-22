@@ -390,6 +390,10 @@ impl Frame for StationFramer {
 
 - A layer is registered as a factory (`FramingFactory`), called once at start with the options of the plugin
   and the dictionary. An error it returns stops `run` and `check`.
+- The dictionary it gets is the one of the run (`&Dictionary`): `commands`, `events`, `channels`, the named
+  `types`, and `json`, the file as loaded. A layer that needs a constant of the project reads it there
+  (`dict.json["constants"]`, a list of objects with `qualifiedName` and `value`) and returns an error that names
+  the constant when the dictionary does not have it. An adapter factory gets the options only.
 - `deframe` takes what it can from `input` and leaves the rest for the next call. It pushes
   `Deframed::Packet { bytes, meta }` for each unit and `Deframed::Discarded { bytes, reason }` for what it
   skips; discarded bytes are recorded as `raw.discarded`.
@@ -426,7 +430,12 @@ impl Adapter for Udp {
 
 `warning`, which an adapter may define, is shown in the status and the log: the stock adapters say there that
 their address is reached from other machines. `app_arguments`, which an adapter may define, gives the arguments with which a flight application started by
-`--app` on this machine reaches it; the `tcp-server` and `tcp-client` adapters do. `LinkReader::read` appends to a buffer and returns 0 when the link closed; `LinkWriter::write` sends bytes. The
+`--app` on this machine reaches it; the `tcp-server` and `tcp-client` adapters do. `LinkReader::read` appends to a buffer and returns 0 when the link closed; `LinkWriter::write` sends bytes. With
+`message_boundaries: true` in `PeerInfo`, each `read` is one whole message: what the first framing layer leaves
+of it is discarded (`raw.discarded`, `incomplete frame in message`) and not kept for the next read, so `read`
+must then append one message and no more. Bytes the link needs that are no packet of the GDS (a command that
+makes the other side start sending, a keep-alive) are sent by the adapter itself, from `connect` or from `read`:
+they pass no framing layer and are in no `raw.sent` record, so the adapter logs them. The
 core calls `connect` again every second after a failure or a closed link. When the adapter cannot be built, or
 panics, the core builds it again after a delay that doubles from 1 s to 30 s. `--comm udp` selects it. [`plugins/comm-udp`](../plugins/comm-udp/src/lib.rs) is the shortest
 stock adapter.
