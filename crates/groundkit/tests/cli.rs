@@ -794,8 +794,9 @@ fn a_read_only_gds_refuses_a_flight_application() {
             }
         }
     }
-    // The dictionary of a deployment can still be used.
-    let arguments = [&["check", "--read-only", "--no-app"], found].concat();
+    // The dictionary of a deployment can still be used, with a database that is there.
+    std::fs::write(dir.join("there.db"), "").unwrap();
+    let arguments = [&["check", "--read-only", "--no-app", "--database", "there.db"], found].concat();
     let (output, stdout, stderr) = fprime_gk(&arguments, &dir);
     assert!(output.status.success() && stdout.contains("application: none"), "{stdout}{stderr}");
 }
