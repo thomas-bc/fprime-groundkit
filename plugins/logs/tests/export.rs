@@ -98,13 +98,8 @@ async fn a_stop_that_cannot_write_the_files_succeeds_and_leaves_none() {
     // The name `channel.log` is written under is taken by a directory: the second file cannot be made.
     std::fs::create_dir(run_dir.join("channel.log.tmp")).unwrap();
     core.stop().await.unwrap();
-    // The first file is removed on another thread.
-    let wanted = ["channel.log.tmp", "gds.db", "raw.log"];
-    let waited = Instant::now();
-    while names(&run_dir) != wanted {
-        assert!(waited.elapsed() < Duration::from_secs(30), "left in the run directory: {:?}", names(&run_dir));
-        tokio::time::sleep(Duration::from_millis(5)).await;
-    }
+    // The first file was removed before the stop returned.
+    assert_eq!(names(&run_dir), ["channel.log.tmp", "gds.db", "raw.log"]);
 }
 
 /// What a plugin does at the stop that never ends, and one that panics.
@@ -133,11 +128,7 @@ async fn a_stop_does_not_wait_for_what_a_plugin_does_after_it_beyond_its_time_an
     let began = Instant::now();
     core.stop().await.unwrap();
     assert!(began.elapsed() < Duration::from_secs(4), "the stop took {:?}", began.elapsed());
-    let waited = Instant::now();
-    while names(&run_dir) != ["gds.db", "raw.log"] {
-        assert!(waited.elapsed() < Duration::from_secs(30), "left in the run directory: {:?}", names(&run_dir));
-        tokio::time::sleep(Duration::from_millis(5)).await;
-    }
+    assert_eq!(names(&run_dir), ["gds.db", "raw.log"]);
 }
 
 #[tokio::test]
@@ -171,11 +162,6 @@ async fn an_export_replaces_the_files_takes_the_run_asked_for_and_fails_whole() 
     std::fs::create_dir(out.path().join("command.log.tmp")).unwrap();
     export(&*storage, last, out.path()).await.unwrap_err();
     storage.close().await.unwrap();
-    let wanted = ["channel.log", "command.log", "command.log.tmp", "event.log"];
-    let waited = Instant::now();
-    while names(out.path()) != wanted {
-        assert!(waited.elapsed() < Duration::from_secs(30), "left: {:?}", names(out.path()));
-        tokio::time::sleep(Duration::from_millis(5)).await;
-    }
+    assert_eq!(names(out.path()), ["channel.log", "command.log", "command.log.tmp", "event.log"]);
     assert_eq!(lines(&out.path().join("event.log")).len(), 1);
 }

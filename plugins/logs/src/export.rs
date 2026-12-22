@@ -42,14 +42,10 @@ pub fn csv_line(record: &Record) -> Option<(usize, String)> {
 struct Unfinished(Vec<PathBuf>);
 
 impl Drop for Unfinished {
+    // On the thread that drops it, so that whoever waits for an export that failed or was ended (a stop)
+    // has waited for the files to be gone.
     fn drop(&mut self) {
-        let paths = std::mem::take(&mut self.0);
-        let remove = move || paths.iter().for_each(|path| drop(std::fs::remove_file(path)));
-        // Not on this thread where there is another: a file system that does not answer must not hold a stop.
-        match tokio::runtime::Handle::try_current() {
-            Ok(runtime) => drop(runtime.spawn_blocking(remove)),
-            Err(_) => remove(),
-        }
+        self.0.iter().for_each(|path| drop(std::fs::remove_file(path)));
     }
 }
 

@@ -763,7 +763,8 @@ line. `command.log` has the commands that were sent, not those refused.
 - **A GDS that stops in order** (Ctrl-C, `SIGTERM`, the end of `--app`) writes the three files in the
   directory of its run, from the stored records, as its last act before it closes the database.
 - **A GDS that is killed** (`kill -9`, out of memory, power loss) writes none. Neither does a stop that has
-  no time left: the files have at most 1 s of the 5 s of a stop, about 150,000 records, and the log then
+  no time left: the files have at most 0.8 s of the 5 s of a stop (150,000 events on the machine it was
+  measured on, [known limitations](known-limitations.md#storage)), and the log then
   says `event.log, channel.log and command.log are not written`. The stop itself does not fail.
 - **Afterwards**, `fprime-gk export-logs --database <gds.db>` writes them from what the database holds (keep
   `gds.db-wal` beside it after a kill), in the directory of the database or in `--output <directory>`, for
@@ -796,8 +797,9 @@ stopped with Ctrl-S) the GDS goes on: 10,000 lines wait, the next ones are dropp
 and the counter `log_lines_dropped`, and the log says how many lines are missing where they are missing once it is
 read again. A stop gives the reader 1 s to take the last lines.
 
-The text logs of events, channels and commands are not files: they
-are made from the stored records of the live run by the Logs tab and `GET /api/v1/logs/<name>`.
+During the run the text logs of events, channels and commands are not files: they
+are made from the stored records of the live run by the Logs tab and `GET /api/v1/logs/<name>`. The files
+are written at the stop ([Text logs](#text-logs)).
 
 ## Scripting and integration tests
 

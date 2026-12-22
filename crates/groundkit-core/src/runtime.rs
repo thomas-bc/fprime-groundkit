@@ -17,6 +17,8 @@ const STOP_STORAGE: Duration = Duration::from_secs(3);
 /// The most `Core::stop` gives what plugins do with the stored run (`Registry::add_after_stop`), of the time
 /// the tasks did not use.
 const AFTER_STOP: Duration = Duration::from_secs(1);
+/// The end of `AFTER_STOP` that work ended for being late has to drop what it holds (remove a file half written).
+const AFTER_STOP_ENDS: Duration = Duration::from_millis(200);
 
 /// Tells plugin tasks to stop. Cheap to clone.
 #[derive(Clone)]
@@ -291,25 +293,32 @@ impl Core {
     }
 
     /// What plugins do with the records of the run (`Registry::add_after_stop`), all stored: until `end`,
-    /// for `AFTER_STOP` at most. A failure is one line of the log each, never a failed stop. The time it took.
+    /// for `AFTER_STOP` at most, of which `AFTER_STOP_ENDS` is kept for work that is ended to drop what it
+    /// holds. A failure is one line of the log each, never a failed stop. The time it took.
     async fn after_stop(&self, storage: &Arc<dyn Storage>, end: tokio::time::Instant) -> Duration {
         let (Some(run_dir), false) = (&self.run_dir, self.registry.after_stops.is_empty()) else {
             return Duration::ZERO;
         };
         let began = tokio::time::Instant::now();
-        let until = (began + AFTER_STOP).min(end);
+        let end = (began + AFTER_STOP).min(end);
         for (_, after_stop) in &self.registry.after_stops {
+            let Some(until) = end.checked_sub(AFTER_STOP_ENDS).filter(|until| *until > tokio::time::Instant::now())
+            else {
+                tracing::warn!("{}: the stop has no time for it", after_stop.failed);
+                continue;
+            };
             let stopped = Stopped { run_dir: run_dir.clone(), storage: storage.clone(), run: self.run.clone() };
             // A plugin that fails must not fail the stop: its panic is caught as its error is.
-            let run = tokio::spawn((after_stop.run)(stopped));
-            let abort = run.abort_handle();
-            match tokio::time::timeout_at(until, run).await {
+            let mut run = tokio::spawn((after_stop.run)(stopped));
+            match tokio::time::timeout_at(until, &mut run).await {
                 Ok(Ok(Ok(()))) => {}
                 Ok(Ok(Err(e))) => tracing::warn!("{}: {e}", after_stop.failed),
                 Ok(Err(e)) => tracing::warn!("{}: {e}", after_stop.failed),
                 Err(_) => {
-                    abort.abort();
                     tracing::warn!("{}: the stop has no more time for it", after_stop.failed);
+                    // Ended where it waits: the stop goes on once it has dropped what it held.
+                    run.abort();
+                    let _ = tokio::time::timeout_at(end, run).await;
                 }
             }
         }

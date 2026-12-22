@@ -3,13 +3,16 @@ written them, a GDS that is killed has not, and `fprime-gk export-logs` writes t
 write-ahead log of the killed GDS included."""
 import json
 import os
+import signal
 import sqlite3
 import subprocess
 
-from lib.gds import flight
+from lib.gds import Gds, flight
 from lib.process import wait_for
 
 FILES = {"fprime.event": "event.log", "fprime.channel": "channel.log", "fprime.command": "command.log"}
+# More events than a stop has the time to write.
+MANY = 300_000
 NOT_WRITTEN = "event.log, channel.log and command.log are not written"
 
 
@@ -97,3 +100,23 @@ def test_a_gds_that_is_killed_has_no_file_and_export_logs_writes_them_from_its_d
     missing = export("--output", f"{out}/missing")
     assert missing.returncode != 0 and f"{out}/missing/event.log.tmp" in missing.stderr
     assert not os.path.exists(f"{out}/missing")
+
+
+def test_a_stop_with_no_time_for_the_files_ends_without_them_and_without_what_it_began(groundkit_bin, dictionary_kept, out):
+    gds = Gds(groundkit_bin, out, dictionary=dictionary_kept)
+    run_dir = gds.run_dir()
+    # More events than the stop has time to write, stored as the GDS stores them.
+    writer = sqlite3.connect(f"{run_dir}/gds.db", timeout=60)
+    run, last = writer.execute("SELECT max(run), (SELECT coalesce(max(seq), 0) FROM records) FROM runs").fetchone()
+    body = json.dumps({"name": "a.b.E", "severity": "ACTIVITY_HI", "display_text": "one event of very many"})
+    writer.executemany(
+        "INSERT INTO records (seq, run, ground_time, kind, id, raw, meta, body) VALUES (?, ?, 1, 'fprime.event', 16, x'', '{}', ?)",
+        ((last + 1_000_000 + n, run, body) for n in range(MANY)),
+    )
+    writer.commit()
+    writer.close()
+    gds.process.send_signal(signal.SIGTERM)
+    assert gds.process.wait(timeout=60) == 0, gds.log_text()
+    # The process has ended: what is there now stays.
+    assert sorted(os.listdir(run_dir)) == ["gds.db", "raw.log"]
+    assert gds.log_text().count(NOT_WRITTEN) == 1, gds.log_text()
