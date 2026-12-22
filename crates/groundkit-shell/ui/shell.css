@@ -20,6 +20,9 @@
   --good: #23793a;
   --selected: #dbe9ff;
   --number: #d9480f;
+  /* The tab shown, of the page or within a tab, and the text on it; the same in both themes. */
+  --highlight: #f76707;
+  --on-highlight: #212529;
   /* Text on a coloured ground: the navigation bar, the accent, a badge, a coloured row. */
   --navbar-text: #fff;
   --navbar-muted: #ced4da;
@@ -29,7 +32,7 @@
   --on-colour-muted: #495057;
   /* A control (button, input, select): its corners, its height and its border. */
   --radius: 4px;
-  --control-height: 26px;
+  --control-height: 28px;
   --control-border: #868e96;
 }
 :root[data-theme="dark"] {
@@ -54,24 +57,24 @@
 html, body { height: 100%; }
 body {
   margin: 0; display: flex; flex-direction: column; color: var(--text); background: var(--page);
-  font: 13px/18px system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  font: 14px/20px system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
 }
-#navbar { display: flex; align-items: stretch; min-height: 46px; background: var(--navbar); color: var(--navbar-text); font-size: 12px; flex: none; }
-#navbar .brand { display: flex; align-items: center; padding: 0 8px 0 16px; font-weight: 700; font-size: 15px; white-space: nowrap; }
-#tabs { display: flex; flex-wrap: wrap; }
-#tabs button { border: 0; border-radius: 0; background: none; color: var(--navbar-muted); min-height: 30px; padding: 0 5px; }
-#tabs button:hover { color: var(--navbar-text); }
-/* The tab shown, of the page or within a tab: brighter text and a rule under it. */
-[role="tab"][aria-selected="true"] { color: var(--text); font-weight: 600; box-shadow: inset 0 -2px; }
-#tabs button[aria-selected="true"] { background: rgb(255 255 255 / 0.1); color: var(--navbar-text); }
+/* Two rows: the name of the page and the state of the GDS, then the tabs. */
+#navbar { display: flex; flex-wrap: wrap; align-items: center; background: var(--navbar); color: var(--navbar-text); font-size: 13px; flex: none; }
+#navbar .brand { padding: 0 16px; font-weight: 700; font-size: 18px; line-height: 36px; white-space: nowrap; }
+#tabs { order: 1; flex: 0 0 100%; display: flex; flex-wrap: wrap; gap: 2px; padding: 4px 8px; border-top: 1px solid rgb(255 255 255 / 0.14); }
+#tabs button { height: 30px; border: 0; border-radius: var(--radius); background: none; color: var(--navbar-muted); padding: 0 8px; font-size: 14px; font-weight: 600; }
+#tabs button:hover { background: rgb(255 255 255 / 0.14); color: var(--navbar-text); }
+/* The tab shown, of the page or within a tab, is filled with the highlight. */
+[role="tab"][aria-selected="true"]:is(#tabs button, main button) { border-color: var(--highlight); background: var(--highlight); color: var(--on-highlight); }
 #tabs button.unavailable { font-style: italic; }
 #tabs button.failed::after { content: " !"; color: var(--warn-lo-bkg); font-weight: 700; }
-#tools { display: flex; align-items: center; gap: 5px; margin-left: auto; padding: 0 6px; white-space: nowrap; }
+#tools { display: flex; align-items: center; gap: 8px; margin-left: auto; padding: 0 8px; white-space: nowrap; }
 #tools button, #run-select { height: 24px; border: 1px solid var(--navbar-border); border-radius: var(--radius); background: none; color: inherit; padding: 0 6px; }
 #tools button:hover, #run-select:hover { border-color: var(--navbar-muted); }
 #run-select option { color: var(--text); background: var(--page); }
-#health { display: flex; flex-direction: column; gap: 2px; font-size: 11px; line-height: 14px; }
-#health > span { display: flex; justify-content: space-between; gap: 6px; }
+#health, #health > span { display: flex; align-items: center; gap: 6px; }
+#health { gap: 10px; }
 /* A badge is its colour darkened towards the navigation bar, so that white text reads on it in both themes. */
 .badge { --of: var(--muted); padding: 0 6px; border-radius: 3px; color: var(--navbar-text); background: color-mix(in srgb, var(--of) 60%, var(--navbar)); }
 .badge.good { --of: var(--good); }
@@ -80,18 +83,18 @@ body {
 #data-flow[data-flow="on"] { background: var(--good); }
 #stored-run, #notice, #streams-refused { flex: none; padding: 3px 16px; background: var(--warn-lo-bkg); color: var(--on-colour); font-weight: 600; }
 [hidden] { display: none !important; }
-#counters { display: flex; flex-direction: column; justify-content: center; gap: 1px; padding: 0 6px 0 0; white-space: nowrap; font-variant-numeric: tabular-nums; }
-#counters span { line-height: 13px; padding: 0 5px; border-radius: 3px; color: var(--navbar-muted); }
+#counters { display: flex; align-items: center; gap: 4px; padding: 0 12px 0 0; white-space: nowrap; font-variant-numeric: tabular-nums; }
+#counters span { padding: 0 6px; border-radius: 3px; color: var(--navbar-muted); }
 #counters span.raised { color: var(--on-colour); background: var(--fatal-bkg); font-weight: 600; }
 #counters span.raised[data-counter="WARNING_HI"] { background: var(--warn-hi-bkg); }
 #tab { flex: 1; overflow: auto; padding: 12px 16px; min-height: 0; }
 #status {
-  flex: none; display: flex; flex-wrap: wrap; gap: 2px 20px; padding: 4px 16px; font-size: 12px; font-variant-numeric: tabular-nums;
+  flex: none; display: flex; flex-wrap: wrap; gap: 2px 20px; padding: 4px 16px; font-size: 13px; font-variant-numeric: tabular-nums;
   border-top: 1px solid var(--border); background: var(--panel);
 }
 
-h2 { font-size: 16px; line-height: 22px; font-weight: 600; margin: 0 0 8px; }
-h3 { font-size: 13px; font-weight: 600; margin: 14px 0 6px; }
+h2 { font-size: 18px; line-height: 24px; font-weight: 700; margin: 0 0 8px; }
+h3 { font-size: 15px; font-weight: 700; margin: 14px 0 6px; }
 button, input, select, textarea { font: inherit; }
 button:enabled, summary, #run-select, th.sortable, tr.choice { cursor: pointer; }
 /* One control: the same height, border and radius for a button, an input, a select and the Columns menu. */
@@ -105,12 +108,12 @@ label:has(> input[type="checkbox"], > input[type="radio"]), .toolbar label { dis
 input.invalid, select.invalid { border-color: var(--bad); background: var(--bad-bkg); }
 /* A button of a tab is quiet; `action` alone is filled with the accent: the one a tab is there for. */
 main button, a.action, details.columns summary {
-  line-height: calc(var(--control-height) - 2px); padding: 0 10px; background: var(--panel); text-decoration: none; white-space: nowrap;
+  line-height: calc(var(--control-height) - 2px); padding: 0 10px; background: var(--panel); font-weight: 600; text-decoration: none; white-space: nowrap;
 }
 a.action { display: inline-block; }
 main button:hover:enabled, a.action:hover, details.columns summary:hover { border-color: var(--muted); }
-button.action, a.action, main button[aria-pressed="true"] { border-color: var(--accent); background: var(--accent); color: var(--on-accent); font-weight: 500; }
-.action.secondary, main button[aria-pressed="false"] { border-color: var(--control-border); background: var(--panel); color: var(--text); font-weight: 400; }
+button.action, a.action, main button[aria-pressed="true"] { border-color: var(--accent); background: var(--accent); color: var(--on-accent); }
+.action.secondary, main button[aria-pressed="false"] { border-color: var(--control-border); background: var(--panel); color: var(--text); }
 main button:disabled { opacity: 0.5; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 #navbar :focus-visible { outline-color: var(--navbar-text); }
@@ -124,18 +127,18 @@ a { color: var(--accent); }
 .error-text { color: var(--bad); }
 /* An empty message stays in the page for a screen reader, but takes no place in a toolbar. */
 .toolbar > .error-text:empty { position: absolute; }
-.mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; font-variant-numeric: tabular-nums; }
+.mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12.5px; font-variant-numeric: tabular-nums; }
 
 table.gds { border-collapse: collapse; width: 100%; }
 /* The line between two cells is half the border, so that it stays quiet on a coloured row too. */
-table.gds th, table.gds td { border: 1px solid color-mix(in srgb, var(--border) 55%, transparent); padding: 2px 6px; text-align: left; vertical-align: top; }
-table.gds th { background: var(--head); color: var(--muted); position: sticky; top: -12px; font-size: 12px; font-weight: 600; white-space: nowrap; }
+table.gds th, table.gds td { border: 1px solid color-mix(in srgb, var(--border) 55%, transparent); padding: 2px 5px; line-height: 18px; text-align: left; vertical-align: top; }
+table.gds th { background: var(--head); color: var(--muted); position: sticky; top: -12px; font-size: 13px; font-weight: 600; white-space: nowrap; }
 table.gds td.nowrap { white-space: nowrap; }
 table.gds :is(td.text, td.pre) { overflow-wrap: anywhere; }
 table.gds :is(td.text.exact, td.pre) { white-space: pre-wrap; }
 table.gds th.sortable:hover, table.gds th[aria-sort$="ending"] { color: var(--text); }
 /* A button in a cell is no taller than the text of its row. */
-table.gds td :is(button, a.action) { height: 20px; line-height: 18px; padding: 0 8px; font-size: 12px; }
+table.gds td :is(button, a.action) { height: 20px; line-height: 18px; padding: 0 8px; font-size: 13px; }
 gds-table { display: block; }
 gds-table .empty { padding: 6px 8px; }
 gds-table .pager { display: inline-flex; align-items: center; gap: 4px; }
@@ -162,7 +165,7 @@ table.gds tr[aria-selected="true"], table.gds tr.selected { background: var(--se
 gds-value { display: inline-block; }
 gds-value .members { display: grid; grid-template-columns: auto 1fr; gap: 0 8px; padding-left: 14px; }
 gds-value .members .members { padding-left: 0; }
-gds-value .key { color: var(--muted); font-size: 12px; }
+gds-value .key { color: var(--muted); font-size: 13px; }
 
 .error-panel { border: 1px solid var(--bad); border-left-width: 4px; background: var(--bad-bkg); padding: 10px 14px; border-radius: var(--radius); }
 .error-panel h2 { color: var(--bad); }
@@ -185,9 +188,8 @@ pre.log { margin: 0; padding: 8px; border: 1px solid var(--border); border-radiu
 #command-string { width: 100%; }
 dl.facts { display: grid; grid-template-columns: max-content 1fr; gap: 2px 16px; margin: 0 0 12px; }
 dl.facts dd { margin: 0; }
-.subtabs { display: flex; gap: 2px; border-bottom: 1px solid var(--border); margin-bottom: 8px; }
-.subtabs button { height: 28px; border: 0; border-radius: 0; background: none; color: var(--muted); padding: 0 12px; }
+.subtabs { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 8px; }
 .severities { display: inline-flex; gap: 4px; }
-.severities label { height: 22px; gap: 4px; padding: 0 8px 0 5px; border-radius: var(--radius); font-size: 12px; background: var(--head); }
+.severities label { height: 24px; gap: 4px; padding: 0 8px 0 5px; border-radius: var(--radius); font-size: 13px; background: var(--head); }
 .severities label:not(.sev-DIAGNOSTIC) { color: var(--on-colour); --accent: var(--on-colour); }
 .stale { padding: 0 4px; border-radius: 3px; background: var(--warn-lo-bkg); color: var(--on-colour); }
