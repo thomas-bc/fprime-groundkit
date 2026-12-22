@@ -85,6 +85,8 @@ First version.
   `[workspace.dependencies]`. `groundkit_core::hex`, `unhex` and `seconds`; `groundkit-client` has `url_arg`,
   `Client::for_cli`, `block_on` and `Client::dictionary`.
 - `fprime_groundkit` needs Python 3.12 or newer.
+- `fprime_groundkit`: `Client.stream()` raises `StreamLost`, a `ConnectionError` with the `last_seq` to resume after,
+  when its connection ends and `close()` was not called (the loop ended without a word).
 - `THIRD_PARTY_RUST.txt` holds the licence texts of the crates compiled into the binaries.
 - The server speaks HTTP/1.1 only. At most 128 record streams are open at once (503 `too_many_streams`);
   a request whose header or body stops arriving for 30 s is ended.
