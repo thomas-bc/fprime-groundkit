@@ -10,6 +10,11 @@ use std::net::Ipv4Addr;
 use std::num::NonZeroU16;
 use std::sync::Arc;
 use tokio::net::UdpSocket;
+use tokio::sync::{mpsc, OwnedSemaphorePermit, Semaphore};
+
+/// Bytes of datagrams held for the link, at most. Beyond it the socket is left to the kernel, which drops
+/// what its own buffer cannot take.
+const HELD: u32 = 16 * 1024 * 1024;
 
 pub struct UdpPlugin;
 
@@ -105,7 +110,7 @@ impl Adapter for Udp {
             .ok_or_else(|| Error::link(format!("udp {}: no such address", self.address)))?;
         // The datagrams are read as one stream of bytes: a frame may span two.
         let peer = PeerInfo { address: format!("udp {}", self.address), message_boundaries: false };
-        Ok((Box::new(Reader(self.receive.clone())), Box::new(Writer(self.send.clone(), to)), peer))
+        Ok((Box::new(Reader::start(self.receive.clone())), Box::new(Writer(self.send.clone(), to)), peer))
     }
 
     fn warning(&self) -> Option<String> {
@@ -113,19 +118,65 @@ impl Adapter for Udp {
     }
 }
 
-struct Reader(Arc<UdpSocket>);
+type Datagram = std::io::Result<(Vec<u8>, OwnedSemaphorePermit)>;
+
+/// The datagrams of the socket, taken from it by a task of their own as they arrive. The buffer of the
+/// kernel for a socket is small (208 KiB by default on Linux) and what does not fit is dropped: flight
+/// software that sends a file as one burst fills it while the link decodes and stores what it read.
+struct Reader {
+    datagrams: mpsc::UnboundedReceiver<Datagram>,
+    drain: tokio::task::JoinHandle<()>,
+}
+
+impl Reader {
+    fn start(socket: Arc<UdpSocket>) -> Reader {
+        Reader::holding(socket, Arc::new(Semaphore::new(HELD as usize)))
+    }
+
+    /// `room` has one permit for each byte that may be held.
+    fn holding(socket: Arc<UdpSocket>, room: Arc<Semaphore>) -> Reader {
+        let (taken, datagrams) = mpsc::unbounded_channel();
+        let drain = tokio::spawn(async move {
+            // Room for the largest datagram: a shorter buffer would cut it.
+            let mut datagram = vec![0u8; 65535];
+            loop {
+                let read = match socket.recv(&mut datagram).await {
+                    // An empty datagram is not the end of the link.
+                    Ok(0) => continue,
+                    Ok(read) => read,
+                    Err(error) => {
+                        let _ = taken.send(Err(error));
+                        return;
+                    }
+                };
+                // A datagram is at most 65535 bytes.
+                let Ok(permit) = room.clone().acquire_many_owned(read as u32).await else { return };
+                if taken.send(Ok((datagram[..read].to_vec(), permit))).is_err() {
+                    return;
+                }
+            }
+        });
+        Reader { datagrams, drain }
+    }
+}
+
+impl Drop for Reader {
+    /// The next connection reads the socket itself.
+    fn drop(&mut self) {
+        self.drain.abort();
+    }
+}
 
 #[async_trait]
 impl LinkReader for Reader {
     async fn read(&mut self, buf: &mut BytesMut) -> Result<usize> {
-        // Room for the largest datagram: a shorter buffer would cut it.
-        buf.reserve(65535);
-        loop {
-            // An empty datagram is not the end of the link.
-            match self.0.recv_buf(buf).await.map_err(Error::Io)? {
-                0 => continue,
-                read => return Ok(read),
+        match self.datagrams.recv().await {
+            Some(Ok((datagram, _room))) => {
+                buf.extend_from_slice(&datagram);
+                Ok(datagram.len())
             }
+            Some(Err(error)) => Err(Error::Io(error)),
+            None => Ok(0),
         }
     }
 }
@@ -185,6 +236,36 @@ mod tests {
             refused.contains("another program holds this port") && refused.contains("--comm-udp-recv-port"),
             "{refused}"
         );
+    }
+
+    #[tokio::test]
+    async fn a_burst_larger_than_the_socket_buffer_is_held_until_the_link_reads_it() {
+        let flight = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        let free = std::net::UdpSocket::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+        let udp = adapter(&flight.local_addr().unwrap().to_string(), &free.to_string()).unwrap();
+        let room = Arc::new(Semaphore::new(HELD as usize));
+        let held = || HELD as usize - room.available_permits();
+        let mut reader = Reader::holding(udp.receive.clone(), room.clone());
+        // 8 MiB, which no default socket buffer takes, sent while the link reads nothing. The sender waits
+        // for each datagram to leave the socket, as flight software that paces itself to a reader would.
+        let datagrams: u32 = 8 * 1024;
+        let sent = async {
+            for number in 0..datagrams {
+                let mut datagram = number.to_be_bytes().to_vec();
+                datagram.resize(1024, 0);
+                flight.send_to(&datagram, ("127.0.0.1", free)).await.unwrap();
+                while held() < (number as usize + 1) * 1024 {
+                    tokio::task::yield_now().await;
+                }
+            }
+        };
+        tokio::time::timeout(std::time::Duration::from_secs(60), sent).await.expect("datagrams left in the socket");
+        for number in 0..datagrams {
+            let mut buf = BytesMut::new();
+            assert_eq!(reader.read(&mut buf).await.unwrap(), 1024);
+            assert_eq!(buf[..4], number.to_be_bytes(), "datagram {number}");
+        }
+        assert_eq!(held(), 0);
     }
 
     #[tokio::test]

@@ -135,6 +135,11 @@ address of an interface, or `0.0.0.0` for all of them: whoever reaches that port
 and read the commands it sends. The GDS says so in its log and in the warnings of its status for every such address. The same holds for `--bind`: there is no sign-in, so whoever reaches the page
 can command the flight software.
 
+The `udp` adapter takes each datagram from its socket as it arrives and holds up to 16 MiB of them for the
+link: flight software that sends a file as one burst would otherwise fill the buffer of the socket, and the
+datagrams that do not fit there are dropped. A datagram lost before it reaches this machine is still lost: a
+file downlink that misses one is reported as failed.
+
 The framing profile must be the one of the flight software. The stock `Ref` uses CCSDS, the default. The
 frame sizes and identifiers are options: `--framing-ccsds-scid`, `--framing-ccsds-vcid`,
 `--framing-ccsds-frame-size`, `--framing-fprime-flight-frame-size`.
