@@ -12,6 +12,7 @@ name: check
 # (CONTRIBUTING.md).
 on:
   push:
+    branches: [main]
   pull_request:
   schedule:
     - cron: "17 7 * * *"
@@ -20,10 +21,11 @@ on:
 permissions:
   contents: read
 
+# A new push to a pull request replaces the run of the one before. Every other run has a group of its own:
+# no commit of main, night or request cancels another or waits for it.
 concurrency:
-  group: check-${{ github.ref }}
-  # A new push to a pull request replaces the run of the one before; every commit of main is checked.
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: check-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
 
 jobs:
   fast:
@@ -49,12 +51,16 @@ jobs:
         with:
           tool: cargo-deny@0.22.3,cargo-about@0.9.3
       - run: scripts/check.sh fast
+      # One file: the checks write file names that an artifact refuses (`<`, `:`).
+      - name: Output of the checks, in one file
+        if: failure()
+        run: tar -czf target/check.tar.gz -C target check
       - name: Output of the checks
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: check-${{ github.job }}
-          path: target/check
+          path: target/check.tar.gz
           retention-days: 7
 
   # The oldest toolchain the workspace says it builds with (`rust-version` of Cargo.toml).
@@ -89,12 +95,16 @@ jobs:
           key: cargo-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
           restore-keys: cargo-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml') }}-
       - run: scripts/check.sh ref
+      # One file: the checks write file names that an artifact refuses (`<`, `:`).
+      - name: Output of the checks, in one file
+        if: failure()
+        run: tar -czf target/check.tar.gz -C target check
       - name: Output of the checks
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: check-${{ github.job }}
-          path: target/check
+          path: target/check.tar.gz
           retention-days: 7
 
   # What a fuzzer would be given, with the test that is there: no framing layer panics or grows its input,
@@ -132,10 +142,14 @@ jobs:
           key: cargo-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
           restore-keys: cargo-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml') }}-
       - run: scripts/check.sh compare
+      # One file: the checks write file names that an artifact refuses (`<`, `:`).
+      - name: Output of the checks, in one file
+        if: failure()
+        run: tar -czf target/check.tar.gz -C target check
       - name: Output of the checks
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: check-${{ github.job }}
-          path: target/check
+          path: target/check.tar.gz
           retention-days: 7
