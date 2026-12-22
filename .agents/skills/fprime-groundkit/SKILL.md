@@ -55,7 +55,7 @@ kill <pid>                 # SIGTERM to the GDS: it stops, and the flight softwa
 | Uplink a file and wait for the receipt | `fprime-gk file-uplink <file> <destination path>` |
 | Downlink a file | `fprime-gk command-send FileHandling.fileDownlink.SendFile --arguments <source> <destination> --wait` |
 | Downlink a file over CFDP | `fprime-gk command-send FileHandlingCfdp.cfdpManager.SendFile --arguments 0 100 CLASS_1 KEEP 0 <source> <destination>` |
-| List and fetch downlinked files | `fprime-gk files list` (a line per downlink, `finished` when whole), `fprime-gk files download <name>` |
+| List and fetch downlinked files | `fprime-gk files list` (a line per downlink, `finished` when whole), `fprime-gk files download <name>` (the destination name, into the current directory) |
 | Build a command sequence | `fprime-gk seqgen <file.seq> -d <dictionary.json>` (writes `<file>.bin`) |
 | Decode or check a data product | `fprime-gk dp decode -b <file.fdp> -d <dictionary.json>` (writes `<file>.json`), `fprime-gk dp validate -b <file.fdp> -d <dictionary.json>` |
 
@@ -173,7 +173,7 @@ moves it):
 |---|---|
 | `no GDS answers at http://127.0.0.1:5000/api/v1` | No `fprime-gk run` at that address: start one, or give `--url` |
 | `503 Service Unavailable: link down` | The GDS runs and no flight software is connected: see `app.log`, `/status`. No `app.log`: the GDS started none, `run` was given neither `--deployment` nor `--app <executable>` |
-| Link `connected`, no event or channel arrives | Read `counters` of `/api/v1/status`. `bytes_discarded` grows: wrong `--framing` (`ccsds`, the default, `ccsds-space-packet` or `fprime`). `kind.gds.decode_error` grows: the dictionary is not the one of this flight software (`GET /api/v1/records?kind=gds.decode_error` gives the `reason` of each) |
+| Link `connected`, no event or channel arrives | Read `counters` of `/api/v1/status`. `bytes_discarded` grows: wrong `--framing` (`ccsds`, the default, which `check` prints as `ccsds-tm-tc > ccsds-space-packet`; `ccsds-space-packet`; `fprime`). `kind.gds.decode_error` grows: the dictionary is not the one of this flight software (`GET /api/v1/records?kind=gds.decode_error` gives the `reason` of each) |
 | `<name> is not a known command` | Not a full name of the dictionary: `fprime-gk commands --json` |
 | `<name> takes 1 arguments, 0 given` | The arguments follow `--arguments`, in order |
 | `--<option> is an option of fprime-gk run` | That subcommand talks to a running GDS and cannot honour it: drop the option |
