@@ -967,8 +967,8 @@ async fn a_database_with_no_sequence_number_left_is_refused_by_name() {
     for (statement, left) in [
         ("UPDATE records SET seq = 9223372036854775807", false),
         ("UPDATE meta SET value = 9223372036854775807 WHERE key = 'reserved_seq'", false),
-        ("UPDATE meta SET value = 9223372036853775808 WHERE key = 'reserved_seq'", false),
-        ("UPDATE meta SET value = 9223372036853775807 WHERE key = 'reserved_seq'", true),
+        ("UPDATE meta SET value = 9223371036854775808 WHERE key = 'reserved_seq'", false),
+        ("UPDATE meta SET value = 9223371036854775807 WHERE key = 'reserved_seq'", true),
     ] {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("gds.db");

@@ -751,7 +751,7 @@ About the database:
 - So is one with a value no GDS writes: a number outside its type, a text or bytes where the other is read
   (`not a database this GDS reads: the record 3 has an `id` that a GDS does not write; it is left as it is:
   restore a copy or name another file`). Every row is read for it: 0.5 s more for a million records, measured
-  on one machine. A file whose sequence numbers are within 1,000,000 of the last one SQLite holds (2^63 - 1)
+  on one machine. A file whose sequence numbers are within 1,000,000,000,000 of the last one SQLite holds (2^63 - 1)
   is refused for a run (`no sequence number is left for a run`) and still read with `--replay`.
 - While a GDS runs, and after one that was killed, what it stored is in `<file>-wal` beside the database (the
   whole run, up to about 4 MB), not yet in the database file. Copy, archive or attach the two together.
