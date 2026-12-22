@@ -276,13 +276,14 @@ async fn upload(args: &ArgMatches, api: &Client) -> Result<ExitCode> {
         return Ok(ExitCode::SUCCESS);
     }
     let cfdp = json["protocol"] == "cfdp";
-    match wait_sent(api, json["id"].as_str().unwrap_or_default(), &name, cfdp, deadline, cooldown).await? {
+    let id = json["id"].as_str().unwrap_or_default();
+    match wait_sent(api, id, &name, cfdp, deadline, cooldown).await? {
         // With CFDP the GDS matched the event of the transaction of this file: `finished` says it all.
         Some(true) if cfdp => {
             groundkit_core::out!("Flight software confirmed receipt: '{}' for '{name}'", receipt(cfdp));
             Ok(ExitCode::SUCCESS)
         }
-        Some(true) => confirmed(api, after, shown).await,
+        Some(true) => confirmed(api, after, id, shown).await,
         Some(false) => Ok(ExitCode::FAILURE),
         None => Ok(ExitCode::FAILURE),
     }
@@ -380,10 +381,20 @@ async fn wait_sent(
 }
 
 /// The uplink is `finished`: the GDS saw the `FileReceived` of this file. Prints that event, found among
-/// the events after `after` by the destination it names; events of other transfers say nothing of this one.
-async fn confirmed(api: &Client, mut after: String, destination: &str) -> Result<ExitCode> {
+/// the events after `after` and from the start of the uplink `id` on by the destination it names; events
+/// of other transfers say nothing of this one.
+async fn confirmed(api: &Client, mut after: String, id: &str, destination: &str) -> Result<ExitCode> {
+    // The queue starts a file once the one before is answered: the event of this file is the first that
+    // names its destination from its start on, not the first since it was queued.
+    let queue = api.get("/files/uplink", &[]).await?;
+    let entry = queue["files"].as_array().into_iter().flatten().find(|t| t["id"] == id);
+    let started = entry.and_then(|t| t["started"].as_str()).unwrap_or_default().to_string();
     loop {
-        let page = api.get("/records", &[("kind", kinds::EVENT), ("after_seq", &after)]).await?;
+        let mut query = vec![("kind", kinds::EVENT), ("after_seq", after.as_str())];
+        if !started.is_empty() {
+            query.push(("from", &started));
+        }
+        let page = api.get("/records", &query).await?;
         for record in page["records"].as_array().into_iter().flatten() {
             let event: EventBody = kinds::read(&record["body"]);
             let file = event.args["fileName"].as_str().unwrap_or_default();
