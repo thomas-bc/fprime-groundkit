@@ -305,7 +305,7 @@ fn config(matches: &ArgMatches, registry: &Registry) -> Result<Config> {
     let mut config = match &path {
         Some(path) => {
             groundkit_core::err!("configuration: {}", path.display());
-            Config::load(path)?
+            Config::load(path, registry)?
         }
         None => Config::default(),
     };
