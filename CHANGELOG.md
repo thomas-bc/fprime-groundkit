@@ -30,8 +30,6 @@ First version.
 - The `udp` adapter reads its socket in a task of its own and holds up to 16 MiB for the link: a burst of
   datagrams (a 300 kB file downlink) is no longer dropped at the socket while the link decodes and stores.
 - The link and the page listen on this machine only by default.
-- A dictionary of F Prime v3 (by its `frameworkVersion`) gives a packet type field of 4 bytes; an
-  XML dictionary is refused by that name.
 - CCSDS framing refuses at start a value no frame can have, from the option or, with the profile `ccsds`,
   the dictionary: a TM frame size above 65,535 bytes (it took up to 1 MiB, and held that many bytes of a
   link that sends no such frame), a spacecraft identifier above 1023, a virtual channel above 7
@@ -41,8 +39,6 @@ First version.
   the duplicate: two events, channels or parameters of one name, two parameters of one identifier, two
   arguments of one name, an enumeration constant or its value twice, two structure members of one index. It
   was loaded: a command with two arguments of one name was recorded with one, and sent one value twice.
-- `fprime-gk check` prints the size of the packet type field and where it comes from (the dictionary, its
-  F Prime version, or neither).
 - Records stored in SQLite, one database per run or one across runs (`--database`), with migration, retention
   by run and a free-space warning; `--storage memory`.
 - A history request still running when the GDS stops is ended with an error: the stop waited for it, ended
@@ -291,9 +287,6 @@ First version.
 - `seqgen`, `prm-write` and `prm-decode` refuse an output that is the file they read (the default output of
   an input that has its extension already, the input named again, a link to it), as `dp decode` does; the
   input was replaced by the output.
-- `prm-write dat` and `prm-decode` start a `.dat` file as the F Prime version of the dictionary does: no
-  checksum before v4.2, a little-endian one at v4.2 (either order is read), a big-endian one from v4.3. The
-  flight software of an older version refused the file written, and its own file was refused.
 - `fprime-gk command-send`, `commands`, `events`, `channels`, `send-raw`, `file-uplink`, `files`.
 - `fprime-gk commands`, `events --list`, `channels --list` and a `command-send` of an unknown name read each
   definition of the dictionary once: with 30,000 commands they took 24 s.

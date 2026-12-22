@@ -17,8 +17,7 @@ What `fprime-gk` 0.1.0 does not do. Differences from the Python GDS that are del
 
 - `fprime-gk run` starts one application. It does not read `settings.ini` and has no `--root`: a deployment
   is found from the current directory under `build-artifacts` only.
-- The XML dictionary of F Prime before v3.5 is not read. F Prime v3.5 and v3.6 were tried with one project
-  only (the LED blinker workshop at `v3.6.0`: commands, events, channels, files both ways).
+- The supported F Prime is v4.4.0 and later: flight software and dictionaries of an older version are not.
 - `disabled_plugins`, `framing_layers`, `[tab_order]` and `max_body_bytes` can be set in the configuration
   file only.
 - A path that is not UTF-8 is refused by every option (`invalid UTF-8 was detected in one or more arguments`,
@@ -61,9 +60,6 @@ What `fprime-gk` 0.1.0 does not do. Differences from the Python GDS that are del
   "What is stable" promises.
 - The log of the GDS itself goes to the terminal, not to a file.
 - A GDS that a script started with `&` ignores SIGINT, as any such process does: stop it with SIGTERM.
-- `prm-write dat` for a dictionary of F Prime v4.2 writes the checksum little-endian: a flight software of
-  v4.2 on a big-endian processor refuses the file (reverse its first four bytes). v4.3 and newer are not
-  concerned.
 - Telemetry packets are decoded with the first packet set of the dictionary; no option chooses another. With
   more than one set the GDS warns at start. A packet whose values are not the size of its channels in that
   set is a decode error; a packet of another set that has the same identifier and the same size is decoded

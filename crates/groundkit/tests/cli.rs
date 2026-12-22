@@ -50,35 +50,6 @@ fn scratch(name: &str) -> std::path::PathBuf {
     dir
 }
 
-/// A packet type field of another size than the flight software has gives packets no decoder takes: `check`
-/// prints the size and whether the dictionary, its F Prime version or nothing gave it.
-#[test]
-fn check_prints_the_size_of_the_packet_type_field_and_where_it_comes_from() {
-    let dir = scratch("packet-type");
-    let written = std::fs::read_to_string(DICTIONARY).unwrap();
-    let metadata = "\"metadata\": {";
-    assert!(written.contains(metadata) && written.contains("\"typeDefinitions\": ["));
-    let version_3 = written.replacen(metadata, "\"metadata\": {\"frameworkVersion\": \"v3.6.0\",", 1);
-    let alias = "\"typeDefinitions\": [{\"kind\": \"alias\", \"qualifiedName\": \"FwPacketDescriptorType\", \
-         \"type\": {\"name\": \"U16\", \"kind\": \"integer\", \"size\": 16, \"signed\": false}, \
-         \"underlyingType\": {\"name\": \"U16\", \"kind\": \"integer\", \"size\": 16, \"signed\": false}},";
-    let defined = version_3.replacen("\"typeDefinitions\": [", alias, 1);
-    for (name, text, line) in [
-        ("plain.json", &written, "  packet type: 2 bytes (the dictionary does not define FwPacketDescriptorType)"),
-        (
-            "version-3.json",
-            &version_3,
-            "  packet type: 4 bytes (a dictionary of F Prime v3 that does not define FwPacketDescriptorType)",
-        ),
-        ("defined.json", &defined, "  packet type: 2 bytes (FwPacketDescriptorType of the dictionary)"),
-    ] {
-        std::fs::write(dir.join(name), text).unwrap();
-        let (output, stdout, stderr) = fprime_gk(&["check", "--dictionary", name], &dir);
-        assert!(output.status.success(), "{name}: {stderr}");
-        assert!(stdout.lines().any(|printed| printed == line), "{name}: {line:?} is not in:\n{stdout}");
-    }
-}
-
 /// `check` does not listen and its help says so: an address another process holds passes.
 #[test]
 fn check_says_in_its_help_that_it_does_not_listen() {

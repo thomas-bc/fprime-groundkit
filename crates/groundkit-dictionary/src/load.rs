@@ -23,9 +23,6 @@ impl Dictionary {
     /// Parse dictionary text; `file` is used in error messages only.
     pub fn parse(file: &str, text: &str) -> Result<Dictionary, DictError> {
         let err = |problem: String| DictError { file: file.to_string(), problem };
-        if text.trim_start().starts_with('<') {
-            return Err(err("an XML dictionary is not read: F Prime v3.5 and newer build a JSON dictionary".into()));
-        }
         let json: Value = serde_json::from_str(text).map_err(|e| err(e.to_string()))?;
         if !json.is_object() {
             return Err(err("top level is not an object".into()));
@@ -35,9 +32,6 @@ impl Dictionary {
         for name in resolver.defs.keys() {
             let ty = resolver.named(name, &mut Vec::new()).map_err(|e| err(format!("type {name}: {e}")))?;
             types.insert(name.to_string(), ty);
-        }
-        if version_3(&json) {
-            types.entry("FwPacketDescriptorType".into()).or_insert(Type::U32);
         }
 
         let params = |item: &Value| -> Result<Vec<Param>, String> {
@@ -195,14 +189,6 @@ fn read() {
 
 fn list<'a>(v: &'a Value, key: &str) -> Result<&'a Vec<Value>, String> {
     v[key].as_array().ok_or_else(|| format!("missing array \"{key}\""))
-}
-
-/// A dictionary of F Prime v3 (the JSON dictionary is of v3.5 and v3.6), by its `frameworkVersion`: it does
-/// not hold the framework types, and the packet type field of that flight software is 4 bytes, not 2.
-fn version_3(json: &Value) -> bool {
-    let version = json["metadata"]["frameworkVersion"].as_str().unwrap_or("");
-    let major = version.trim_start_matches('v').split('.').next().unwrap_or("");
-    major.parse::<u32>().is_ok_and(|major| major == 3)
 }
 
 fn constant(json: &Value, name: &str, default: u8) -> Result<u8, String> {
