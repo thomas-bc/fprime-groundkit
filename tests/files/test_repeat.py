@@ -13,12 +13,13 @@ from lib.process import start, stop, wait_for
 from transfers import content, read, upload, uplink, write
 
 SIZE = 30_000
-# The seconds between two packets, five times those of the GDS as it is given (0.01). Nothing tells the ground
-# that the queue of Ref is full, so the pause is all that keeps it from overflowing: Ref stopped for 0.15 s
-# during an upload at 0.01 (`kill -STOP`, or a machine that gives it no time, as one that runs the checks
-# may) gets the packets of that time at once and ends on the assert. At 0.05 it takes 0.5 s.
+# The seconds between two packets: those of the GDS as it is given, named here because the checks below are
+# made for this number. Nothing tells the ground that the queue of Ref is full, so the pause is all that keeps
+# it from overflowing: Ref stopped for 0.15 s during an upload at 0.01 (`kill -STOP`, or a machine that gives
+# it no time, as one that runs the checks may) gets the packets of that time at once and ends on the assert.
+# At 0.05 it takes 0.5 s.
 SLOW = ["--files-cooldown", "0.05"]
-# Three packets at once, as with the pause and the delay these checks had before (0.01 and 0.03).
+# Three packets at once, as with a pause of 0.01 and a delay of 0.03.
 HOLD = 0.15
 
 
