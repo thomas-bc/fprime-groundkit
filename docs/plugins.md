@@ -318,6 +318,9 @@ and ends with its default export, which names that element: the last line of
   refused by the stock `fprime-gk`. A `UiBundle` with
   `title: None` has no tab: its module is loaded for what it defines.
 - A module that fails to load, or an element that throws, is replaced by an error panel naming the plugin.
+  A column of a `<gds-table>` whose `text`, `cell` or `rank` throws for a row does not end the tab: that cell
+  reads `(cannot be shown)`, the row is still filtered, sorted and exported, and the console of the browser
+  has the error once for the column.
 
 ## A dashboard widget
 

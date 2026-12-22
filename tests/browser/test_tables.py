@@ -283,6 +283,47 @@ def test_a_sorted_column_has_its_empty_texts_then_its_numbers_by_value_then_its_
     assert ordered == ["", "-10", "-5", "1e-7", "1.25", "1.5", "2", "999", "1e3", "0x1000000", "0x100302b", "12 V", "a9", "a10", "b"], ordered
 
 
+def test_a_column_that_throws_for_one_row_leaves_the_other_rows_and_says_so_once(page, problems):
+    """The text, the cell or the rank of a column of a plugin fails for one row: the row stays, shown, sorted, filtered and exported."""
+    seen = page.evaluate("""async () => {
+        const table = document.createElement("gds-table");
+        const fail = (row) => { if (row.n === 2) throw new Error("column broken"); return row.n; };
+        Object.assign(table, { name: "throws", columns: [
+            { key: "n", title: "N", text: (row) => `n${row.n}` },
+            { key: "text", title: "Text", text: fail },
+            { key: "cell", title: "Cell", text: (row) => row.n, cell: fail },
+            { key: "rank", title: "Rank", text: (row) => row.n, rank: (row) => -fail(row) },
+        ], rows: [1, 2, 3].map((n) => ({ n })) });
+        document.body.append(table);
+        const cells = async () => {
+            await table.updateComplete;
+            return [...table.querySelectorAll("tbody tr")].map((tr) => [...tr.querySelectorAll("td")].map((td) => td.textContent));
+        };
+        const seen = { received: await cells() };
+        table.querySelector("th[data-col=text]").click();
+        seen.byText = await cells();
+        table.querySelector("th[data-col=rank]").click();
+        seen.byRank = await cells();
+        table.text = "cannot";
+        seen.filtered = await cells();
+        seen.csv = table.csv();
+        table.text = "n3";
+        seen.other = await cells();
+        table.remove();
+        return seen; }""")
+    unshown = "(cannot be shown)"
+    assert seen["received"] == [["n1", "1", "1", "1"], ["n2", unshown, unshown, "2"], ["n3", "3", "3", "3"]], seen
+    assert [row[0] for row in seen["byText"]] == ["n1", "n3", "n2"], seen
+    assert [row[0] for row in seen["byRank"]] == ["n2", "n3", "n1"], seen
+    assert seen["filtered"] == [["n2", unshown, unshown, "2"]], seen
+    assert seen["csv"] == f"N,Text,Cell,Rank\r\nn2,{unshown},2,2\r\n", seen
+    assert seen["other"] == [["n3", "3", "3", "3"]], seen
+    # Each column says it once in the console, whatever the number of rows and of times the table is drawn.
+    assert len(problems) == 3 and all("column broken" in problem for problem in problems), problems
+    assert [key for key in ("text", "cell", "rank") if any(f"column {key} " in problem for problem in problems)] == ["text", "cell", "rank"]
+    problems.clear()
+
+
 def test_a_held_table_whose_owner_removes_as_many_rows_as_it_adds_counts_the_rows_that_arrive(page):
     """A tab keeps so many rows: once it has them, it removes an old row for each new one. Newest rows last, then first."""
     counts = page.evaluate("""async () => {

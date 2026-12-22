@@ -114,6 +114,8 @@ First version.
 - A sorted column has its numbers in the order of their values: negative numbers, decimals, exponents and
   `0x` identifiers were ordered as text. A held table counts the rows that arrive when its tab is full, and
   a table setting the browser holds in another type is no longer used.
+- A table column of a plugin that throws for a row no longer ends its tab: the cell reads
+  `(cannot be shown)`, the other rows stay, and the console of the browser has the error once.
 - CSV export: `-Infinity` is written as the table shows it; it had an apostrophe before it, as a text that a
   spreadsheet would run as a formula has.
 - Commanding: a float `-0.0` keeps its sign in the history, in a loaded row and when it is sent again: the

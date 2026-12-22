@@ -7,7 +7,8 @@
 //   columns   [{ key, title, text(row), cell(row)?, rank(row)?, class?, fixed? }]: `text` is what the
 //             filter, the sorting and the export read; `cell` is what is shown when that is
 //             not the text; `rank` is a number to sort by when the text does not sort well; a `fixed`
-//             column (buttons, boxes) is only shown
+//             column (buttons, boxes) is only shown. One of these that throws for a row does not end
+//             the tab: the cell reads `(cannot be shown)` and the console has the error once
 //   rows      the rows, in the order received. A row is not changed once given: the table
 //             remembers its texts
 //   version   changed by the owner when it added rows to, or removed rows from, the same array
@@ -21,6 +22,7 @@ import { LitElement, html, nothing } from "/ui/lit.js";
 import { gds } from "/ui/shell.js";
 
 const SIZES = [50, 200, 1000];
+const UNSHOWN = "(cannot be shown)";
 const collator = new Intl.Collator(undefined, { numeric: true });
 
 // The order of two texts of a column: the empty ones, then the numbers by their value (negative, decimal,
@@ -67,6 +69,7 @@ class GdsTable extends LitElement {
     this.held = null; // the rows as they were when "Follow latest" was switched off
     this.cache = new WeakMap();
     this.view = []; // the rows the filters keep, in the order asked for
+    this.failed = new Set(); // the columns already reported to the console
   }
 
   createRenderRoot() { return this; }
@@ -82,11 +85,24 @@ class GdsTable extends LitElement {
 
   get following() { return !!this.latest && !this.held; }
 
+  // What a column gives for a row, or `instead` when it throws: the error goes to the console once per column.
+  guard(column, give, instead = UNSHOWN) {
+    try {
+      return give();
+    } catch (error) {
+      if (!this.failed.has(column.key)) {
+        this.failed.add(column.key);
+        console.error(`table ${this.name}: column ${column.key} threw for a row`, error);
+      }
+      return instead;
+    }
+  }
+
   // The texts of a row, column by column, and all of them in one line for the filter.
   texts(row) {
     let texts = this.cache.get(row);
     if (!texts) {
-      const cells = this.columns.map((c) => (c.fixed ? "" : String(c.text(row) ?? "")));
+      const cells = this.columns.map((c) => (c.fixed ? "" : this.guard(c, () => String(c.text(row) ?? ""))));
       texts = { cells, line: cells.join(" ") };
       this.cache.set(row, texts);
     }
@@ -106,7 +122,9 @@ class GdsTable extends LitElement {
     if (column >= 0) {
       const direction = this.order.ascending ? 1 : -1;
       const rank = this.columns[column].rank;
-      const compare = rank ? (a, b) => rank(a) - rank(b)
+      // A row whose rank throws is before the others.
+      const ranked = (row) => this.guard(this.columns[column], () => rank(row), -Infinity);
+      const compare = rank ? (a, b) => { const x = ranked(a), y = ranked(b); return x === y ? 0 : x - y; }
         : (a, b) => compareTexts(this.texts(a).cells[column], this.texts(b).cells[column]);
       view = view.slice().sort((a, b) => direction * compare(a, b));
     }
@@ -223,7 +241,7 @@ class GdsTable extends LitElement {
         <tbody>${page.map((row) => {
           const texts = this.texts(row).cells;
           return html`<tr class=${this.rowClass ? this.rowClass(row) : ""} data-row=${this.rowId ? this.rowId(row) : nothing}>${columns.map((c) => html`<td
-            class=${c.class || "text"} data-col=${c.key}>${c.cell ? c.cell(row) : texts[this.columns.indexOf(c)]}</td>`)}</tr>`;
+            class=${c.class || "text"} data-col=${c.key}>${c.cell ? this.guard(c, () => c.cell(row)) : texts[this.columns.indexOf(c)]}</td>`)}</tr>`;
         })}</tbody>
       </table>
       ${page.length ? nothing : html`<div class="muted empty">No rows.</div>`}`;
