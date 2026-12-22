@@ -193,6 +193,21 @@ def test_the_sequence_count_of_file_packets_goes_on_from_both_directions(gds):
         assert "UnexpectedSequenceCount" not in file.read()
 
 
+def test_a_file_sent_up_between_two_downlinks_is_no_gap_of_the_sequence_count(gds):
+    """`Ref` goes on from the count of the last file packet it received, so the first packet of the second
+    downlink does not follow the last one of the first: nothing was lost, and no gap is recorded."""
+    before = len(gds.records("gds.sequence_gap"))
+    for name in ("before-up.bin", "after-up.bin"):
+        gds.send("FileHandling.fileDownlink.SendFile", "down-source.bin", name)
+        wait_for(f"the downlink of {name}", lambda: downlinked(gds, name), 60)
+        assert read(f"{gds.store}/downlink/{name}") == content("down", DOWN_SIZE)
+        write(f"{gds.out}/local/between.bin", content("between.bin", 50_000))
+        upload(gds, "local/between.bin", "--destination", "between.bin")
+        finished(gds, "between.bin")
+    gaps = [r["body"]["reason"] for r in gds.records("gds.sequence_gap")[before:]]
+    assert not gaps, gaps
+
+
 def test_file_uplink_prints_its_progress_once_a_second_into_a_pipe(gds):
     """The output of `file-uplink` that is not a terminal has at most one line of progress a second: a file of
     several seconds gave a line for each percentage, four a second."""

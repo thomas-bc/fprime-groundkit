@@ -260,6 +260,10 @@ tells of frames or packets lost, repeated or out of order. Each is a `gds.sequen
 with the count received and the one expected in its `reason` (`GET /api/v1/records?kind=gds.sequence_gap`,
 the `gds` log), and `sequence_gaps` of the status counts them. Nothing is dropped or put back in order for
 it; the first frame, and the first packet of an application identifier, of a connection follow none.
+F Prime keeps one count per application identifier for both directions (`Svc.Ccsds.ApidManager`): after a
+packet it received, the next one it sends goes on from that count. So a Space Packet whose count follows one
+the GDS sent on its identifier is no gap (a file sent up between two downlinks), which also hides a loss that
+happens to end on such a count. A count that stays the same packet after packet is recorded once.
 A TM frame received twice is kept twice, as by the Python GDS: each record of it is there two times with
 the same flight time, beside the `gds.sequence_gap` records that end with `(repeated or out of order)`.
 

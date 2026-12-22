@@ -24,8 +24,8 @@ use groundkit_core::{
 };
 use groundkit_dictionary::{Dictionary, Type};
 use stage::{Apids, SpaceDataLink, SpacePacket, SpacePacketSplitter, Stage};
-use std::collections::HashMap;
-use std::sync::Arc;
+use std::collections::{HashMap, HashSet, VecDeque};
+use std::sync::{Arc, Mutex};
 
 pub const META_SCID: &str = "ccsds.scid";
 pub const META_VCID: &str = "ccsds.vcid";
@@ -65,7 +65,12 @@ impl Plugin for CcsdsFramingPlugin {
         // One count for the framers and deframers of the run, as the Python GDS.
         for (name, stream) in [("ccsds-space-packet", false), ("ccsds-space-packet-stream", true)] {
             let layer = move |_: &PluginConfig, dict: &Dictionary| -> Result<Arc<dyn FramingLayer>> {
-                Ok(Arc::new(SpacePacketLayer { stream, apids: apids(dict), counts: Default::default() }))
+                Ok(Arc::new(SpacePacketLayer {
+                    stream,
+                    apids: apids(dict),
+                    counts: Default::default(),
+                    sent: Default::default(),
+                }))
             };
             reg.add_framing_layer(name, Arc::new(layer))?;
         }
@@ -238,14 +243,21 @@ pub struct SpacePacketLayer {
     stream: bool,
     apids: Apids,
     counts: stage::SequenceCounts,
+    sent: Sent,
 }
+
+/// The sequence counts of the packets sent on each application identifier that no received packet has
+/// followed yet, oldest first.
+type Sent = Arc<Mutex<HashMap<u16, VecDeque<u16>>>>;
 
 impl SpacePacketLayer {
     fn stage(&self) -> Box<SpacePacketFraming> {
         Box::new(SpacePacketFraming {
             stream: self.stream,
             packet: SpacePacket::sharing(self.apids.clone(), self.counts.clone()),
+            sent: self.sent.clone(),
             received: Default::default(),
+            repeated: Default::default(),
         })
     }
 }
@@ -280,7 +292,9 @@ impl FramingLayer for SpacePacketLayer {
         Box::new(SpacePacketFraming {
             stream: self.stream,
             packet: SpacePacket::sharing(self.apids.clone(), Default::default()),
+            sent: Default::default(),
             received: Default::default(),
+            repeated: Default::default(),
         })
     }
 }
@@ -288,14 +302,52 @@ impl FramingLayer for SpacePacketLayer {
 struct SpacePacketFraming {
     stream: bool,
     packet: SpacePacket,
-    /// The last sequence count this connection received of each application identifier. Not the shared
-    /// counts: those also advance with what is sent.
+    sent: Sent,
+    /// The last sequence count this connection received of each application identifier.
     received: HashMap<u16, u16>,
+    /// The application identifiers whose last count was the one before it again, and was reported.
+    repeated: HashSet<u16>,
+}
+
+impl SpacePacketFraming {
+    /// The count `expected` after the last one received of `apid`, when `count` is another one and so tells
+    /// of a gap. `Svc.Ccsds.ApidManager` of F Prime keeps one count per identifier for both directions and
+    /// goes on from the count of the last packet it received: a count that follows one that was sent is no
+    /// gap. A count that stays the same is reported once.
+    fn gap(&mut self, apid: u16, count: u16) -> Option<u32> {
+        let counts = stage::SEQUENCE_COUNT_MAXIMUM;
+        let last = self.received.insert(apid, count)?;
+        let expected = (u32::from(last) + 1) % counts;
+        if count != last {
+            self.repeated.remove(&apid);
+        }
+        if u32::from(count) == expected {
+            return None;
+        }
+        let mut sent = self.sent.lock().unwrap_or_else(|e| e.into_inner());
+        let sent = sent.entry(apid).or_default();
+        if let Some(at) = sent.iter().position(|sent| (u32::from(*sent) + 1) % counts == u32::from(count)) {
+            sent.drain(..=at);
+            return None;
+        }
+        (count != last || self.repeated.insert(apid)).then_some(expected)
+    }
 }
 
 impl Frame for SpacePacketFraming {
     fn frame(&mut self, packet: &[u8], _: &PacketMeta, out: &mut BytesMut) -> Result<()> {
-        out.put_slice(&self.packet.frame(packet).map_err(Error::Invalid)?);
+        let framed = self.packet.frame(packet).map_err(Error::Invalid)?;
+        {
+            let header = stage::SpacePacketHeader::parse(&framed);
+            let mut sent = self.sent.lock().unwrap_or_else(|e| e.into_inner());
+            let sent = sent.entry(header.apid).or_default();
+            // At most every count there is: an identifier nothing is received on (commands) keeps the last ones.
+            if sent.len() == stage::SEQUENCE_COUNT_MAXIMUM as usize {
+                sent.pop_front();
+            }
+            sent.push_back(header.seq_count);
+        }
+        out.put_slice(&framed);
         Ok(())
     }
 }
@@ -316,12 +368,9 @@ impl Deframe for SpacePacketFraming {
             let step = self.packet.deframe(&whole, &mut warnings);
             discard(step.discarded, out);
             if let (Some(payload), Some(header)) = (step.packet, self.packet.last) {
-                let counts = stage::SEQUENCE_COUNT_MAXIMUM;
-                let expected =
-                    self.received.insert(header.apid, header.seq_count).map(|last| (u32::from(last) + 1) % counts);
-                if let Some(expected) = expected.filter(|expected| *expected != u32::from(header.seq_count)) {
+                if let Some(expected) = self.gap(header.apid, header.seq_count) {
                     let packets = format!("Space Packets of APID {}", header.apid);
-                    out.push(gap(packets, header.seq_count.into(), expected, counts));
+                    out.push(gap(packets, header.seq_count.into(), expected, stage::SEQUENCE_COUNT_MAXIMUM));
                 }
                 let meta = PacketMeta::default()
                     .with(META_APID, MetaValue::U64(header.apid.into()))
@@ -344,7 +393,12 @@ mod tests {
     #[test]
     fn finding_the_largest_packet_takes_no_sequence_count() {
         let counts = stage::SequenceCounts::default();
-        let packets = SpacePacketLayer { stream: false, apids: Apids::default(), counts: counts.clone() };
+        let packets = SpacePacketLayer {
+            stream: false,
+            apids: Apids::default(),
+            counts: counts.clone(),
+            sent: Default::default(),
+        };
         let dictionary = groundkit_core::testing::empty_dictionary();
         let frames = SpaceDataLinkLayer::new(&PluginConfig::default(), &dictionary).unwrap();
         let layers: Vec<Arc<dyn FramingLayer>> = vec![Arc::new(frames), Arc::new(packets)];
@@ -569,7 +623,12 @@ mod tests {
 
     #[test]
     fn a_sequence_count_that_does_not_follow_the_last_one_of_its_identifier_is_reported() {
-        let layer = SpacePacketLayer { stream: false, apids: Apids::default(), counts: Default::default() };
+        let layer = SpacePacketLayer {
+            stream: false,
+            apids: Apids::default(),
+            counts: Default::default(),
+            sent: Default::default(),
+        };
         let packet = |apid: u16, count: u16| {
             let mut packet = space_packet(apid, 12, 0x5A);
             packet[2..4].copy_from_slice(&(0xC000 | count).to_be_bytes());
@@ -587,16 +646,55 @@ mod tests {
                 format!("{} 19 received, 20 expected (repeated or out of order)", of(1)),
             ]
         );
-        // A packet sent on an identifier takes a count of the run, and none of what is received.
+        // A peer that does not count: the count that stays is reported once, until it moves again.
+        let received = [packet(4, 0), packet(4, 0), packet(4, 0), packet(4, 0), packet(4, 1), packet(4, 1)];
+        assert_eq!(
+            gaps(&layer, &received),
+            [
+                format!("{} 0 received, 1 expected (repeated or out of order)", of(4)),
+                format!("{} 1 received, 2 expected (repeated or out of order)", of(4)),
+            ]
+        );
+    }
+
+    /// `Svc.Ccsds.ApidManager` of F Prime has one count per identifier for both directions: after a packet
+    /// it received, the next one it sends has the count that follows, which is not a loss.
+    #[test]
+    fn a_sequence_count_that_follows_one_sent_on_its_identifier_is_not_reported() {
+        let layer = SpacePacketLayer {
+            stream: false,
+            apids: Apids::default(),
+            counts: Default::default(),
+            sent: Default::default(),
+        };
         let mut deframer = layer.deframer(&PeerInfo::default());
         let mut framer = layer.framer();
-        let mut out = Vec::new();
-        for count in 7..10 {
-            deframer.deframe(&mut BytesMut::from(&packet(3, count)[..]), &mut out).unwrap();
-            framer.frame(&[0, 3, 0xAA], &PacketMeta::default(), &mut BytesMut::new()).unwrap();
-        }
-        let kinds: Vec<&str> =
-            out.iter().map(|item| if let Deframed::Packet { .. } = item { "packet" } else { "other" }).collect();
-        assert_eq!(kinds, ["packet"; 3]);
+        let mut receive = |count: u16| {
+            let mut packet = space_packet(3, 12, 0x5A);
+            packet[2..4].copy_from_slice(&(0xC000 | count).to_be_bytes());
+            let mut out = Vec::new();
+            deframer.deframe(&mut BytesMut::from(&packet[..]), &mut out).unwrap();
+            out.into_iter()
+                .filter_map(|item| if let Deframed::Gap { reason } = item { Some(reason) } else { None })
+                .collect::<Vec<_>>()
+        };
+        let mut send = || {
+            let mut out = BytesMut::new();
+            framer.frame(&[0, 3, 0xAA], &PacketMeta::default(), &mut out).unwrap();
+            u16::from_be_bytes([out[2], out[3]]) & 0x3FFF
+        };
+        let none: [&str; 0] = [];
+        // Received up to 8; 9, 10 and 11 are sent; the flight side goes on with 12.
+        assert_eq!((receive(7), receive(8)), (vec![], vec![]));
+        assert_eq!([send(), send(), send()], [9, 10, 11]);
+        assert_eq!(receive(12), none);
+        assert_eq!(receive(13), none);
+        // Both sides send at once: the flight side sent 14 before it received the 14 of the ground, then 15.
+        assert_eq!(send(), 14);
+        assert_eq!((receive(14), receive(15)), (vec![], vec![]));
+        // A count that follows neither the last one received nor one that was sent is a gap, also after one
+        // that was sent has been followed.
+        assert_eq!(receive(18), ["Space Packets of APID 3: count 18 received, 16 expected (2 missing)"]);
+        assert_eq!(receive(16), ["Space Packets of APID 3: count 16 received, 19 expected (repeated or out of order)"]);
     }
 }
