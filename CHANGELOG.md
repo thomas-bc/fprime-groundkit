@@ -284,6 +284,9 @@ First version.
   `cmd` refuses a line that names a parameter twice (`arg1=a arg1=b`); the last value was sent.
 - `fprime-gk tui`: a paste of several lines runs nothing before Enter, as at the prompt of `fprime-gk repl`;
   the first line was sent. The screen asks the terminal for bracketed paste and puts it back when it leaves.
+- `fprime-gk tui`: a line feed (Ctrl-J) outside the marks of a paste is Enter, as a carriage return is and as
+  at the prompt of `fprime-gk repl`; a carriage return and the line feed after it are one Enter. The line
+  feed was dropped: lines pasted with it on a terminal without bracketed paste were joined and none ran.
 - `fprime-gk repl` and `fprime-gk tui`: Tab counts an argument in quotes that holds spaces as one argument; it
   offered the values of the wrong parameter after one.
 - `fprime-gk seqgen`, `prm-write`, `prm-decode`, `merge-dictionary`, `dp decode`, `dp validate`.

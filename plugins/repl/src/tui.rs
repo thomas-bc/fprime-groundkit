@@ -234,6 +234,8 @@ struct Editor {
     /// The line of `history` shown; `history.len()` is the line being typed.
     at: usize,
     offers: Vec<String>,
+    /// The last key was a carriage return: the line feed that follows it is of the same line break.
+    returned: bool,
 }
 
 enum Asked {
@@ -302,7 +304,15 @@ impl Editor {
         if key.code != KeyCode::Tab {
             self.offers.clear();
         }
-        match key.code {
+        // A line feed (0x0a) comes as Ctrl-J: it is Enter, as a carriage return is, when a terminal sends it
+        // for a line break outside the marks of a paste. After a carriage return it is the same line break.
+        let after_return = std::mem::replace(&mut self.returned, key.code == KeyCode::Enter);
+        let code = match key.code {
+            KeyCode::Char('j') if control && after_return => return Asked::Nothing,
+            KeyCode::Char('j') if control => KeyCode::Enter,
+            code => code,
+        };
+        match code {
             KeyCode::Char('c') if control => self.set(String::new()),
             KeyCode::Char('d') if control && self.line.is_empty() => return Asked::Quit,
             KeyCode::Char('a') if control => self.pos = 0,
@@ -763,6 +773,33 @@ mod tests {
         editor.paste("help\n");
         assert!(editor.line.starts_with("help cmd A.disp.GO"));
         assert!(matches!(press(&mut editor, KeyCode::Enter), Asked::Run(line) if line.starts_with("help cmd ")));
+    }
+
+    /// The byte 0x0a, which the terminal library gives as Ctrl-J: what a terminal without bracketed paste
+    /// sends for a line break of a paste, when it does not send a carriage return.
+    fn line_feed(editor: &mut Editor) -> Asked {
+        editor.key(KeyEvent::new(KeyCode::Char('j'), KeyModifiers::CONTROL), &names())
+    }
+
+    #[test]
+    fn a_line_feed_is_enter_and_the_one_of_a_carriage_return_is_not_a_second() {
+        let mut editor = Editor::default();
+        // Lines that arrive with a line feed between them run in order, as with a carriage return.
+        for line in ["cmd A.disp.GO", "cmd A.disp.CMD_NO_OP"] {
+            typed(&mut editor, line);
+            assert!(matches!(line_feed(&mut editor), Asked::Run(ran) if ran == line));
+            assert_eq!((editor.line.as_str(), editor.pos), ("", 0));
+        }
+        assert_eq!(editor.history, ["cmd A.disp.GO", "cmd A.disp.CMD_NO_OP"]);
+        // A carriage return and its line feed are one Enter; the line feed after that is one more.
+        typed(&mut editor, "help");
+        assert!(matches!(press(&mut editor, KeyCode::Enter), Asked::Run(ran) if ran == "help"));
+        assert!(matches!(line_feed(&mut editor), Asked::Nothing));
+        assert!(matches!(line_feed(&mut editor), Asked::Run(ran) if ran.is_empty()));
+        // A key between the two: the line feed is an Enter of its own.
+        press(&mut editor, KeyCode::Enter);
+        typed(&mut editor, "quit");
+        assert!(matches!(line_feed(&mut editor), Asked::Run(ran) if ran == "quit"));
     }
 
     #[test]

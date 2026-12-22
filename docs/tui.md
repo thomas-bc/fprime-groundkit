@@ -37,13 +37,15 @@ fprime-gk tui --url http://127.0.0.1:5000                  # a GDS at another ad
   rule of the prompt: a line break or a tab becomes a space, so nothing pasted runs before Enter
   is pressed, and what would not be shown as it is does not enter the line. On a terminal
   without bracketed paste, or after an end mark held by the pasted text itself on a terminal
-  that does not take it out, a pasted line break is Enter.
+  that does not take it out, a pasted line break is Enter: a carriage return, a line feed, or
+  the two together as one. Each line runs in order as if typed, so a `cmd` or `raw-uplink` line that
+  comes while another waits for the GDS is refused and not kept.
 
 ## Keys
 
 | Key | Does |
 |---|---|
-| Enter | Runs the line |
+| Enter, Ctrl-J (a line feed) | Runs the line |
 | Tab | Completes |
 | Up, Down | Lines typed before, in this session |
 | Left, Right, Home, End, Ctrl-A, Ctrl-E | Move in the line |
