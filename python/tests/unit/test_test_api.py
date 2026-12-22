@@ -64,6 +64,14 @@ def test_non_finite_floats_are_numbers(gds, api):
     assert (ratios[0], math.isnan(ratios[1]), ratios[2], name) == (-math.inf, True, 1.5, "Infinity")
 
 
+def test_the_arguments_of_a_sent_command_are_numbers(gds, api):
+    usage = {"name": "34", "sizes": ["1", "2"], "pair": ["3", "18446744073709551615"]}
+    gds.publish("fprime.command", "a.b.STORE", {"args": {"usage": usage, "ratio": "-Infinity"}})
+    history = api.get_command_test_history()
+    assert api.find_history_item(predicates.always_true(), history, timeout=5) is not None
+    assert history[0].get_args() == [{"name": "34", "sizes": [1, 2], "pair": [3, 2**64 - 1]}, -math.inf]
+
+
 def test_send_and_assert_command_checks_dispatch_events_and_completion(gds, api):
     completes(gds, [("a.b.Done", {"code": 3})])
     results = api.send_and_assert_command("a.b.RUN", [1], max_delay=5, events=[api.get_event_pred("Done", [3])])

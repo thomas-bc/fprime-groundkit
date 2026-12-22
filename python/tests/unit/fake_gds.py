@@ -8,7 +8,8 @@ import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 DEFINITIONS = {
-    "commands": [{"name": "a.cmdDisp.CMD_NO_OP", "opcode": 0x10}, {"name": "a.b.RUN", "opcode": 0x11}],
+    "commands": [{"name": "a.cmdDisp.CMD_NO_OP", "opcode": 0x10}, {"name": "a.b.RUN", "opcode": 0x11},
+                 {"name": "a.b.STORE", "opcode": 0x12}],
     "events": [
         {"name": "a.cmdDisp.OpCodeDispatched", "id": 0x20},
         {"name": "a.cmdDisp.OpCodeCompleted", "id": 0x21},
@@ -34,6 +35,7 @@ DICTIONARY = {
             "pair": {"type": U64, "size": 2}}},
         {"kind": "array", "qualifiedName": "a.Floats", "elementType": F32},
     ],
+    "commands": [{"name": "a.b.STORE", "opcode": 0x12, "formalParams": [{"name": "usage", "type": {"name": "a.Usage", "kind": "qualifiedIdentifier"}}, {"name": "ratio", "type": F32}]}],
     "telemetryChannels": [{"name": "a.b.Usage", "id": 9, "type": {"name": "a.Usage", "kind": "qualifiedIdentifier"}},
                           {"name": "a.b.Ratio", "id": 10, "type": F32}],
     "events": [{"name": "a.b.Stored", "id": 0x103, "formalParams": [{"name": "size", "type": U64}, {"name": "name", "type": {"name": "string", "kind": "string"}}]},

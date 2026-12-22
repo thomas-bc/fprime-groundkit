@@ -118,6 +118,8 @@ class Dictionaries:
         self._types: Dict[Any, Any] = {("fprime.channel", d["id"]): d["type"] for d in self._dictionary.get("telemetryChannels", [])}
         self._types.update({("fprime.event", d["id"]): {p["name"]: p["type"] for p in d["formalParams"]}
                             for d in self._dictionary.get("events", [])})
+        self._types.update({("fprime.command", d["opcode"]): {p["name"]: p["type"] for p in d["formalParams"]}
+                            for d in self._dictionary.get("commands", [])})
 
     def exact(self, record: Dict[str, Any]) -> Dict[str, Any]:
         """The record with its 64-bit integers as `int` and its non-finite floats as `float`: the API gives both as text."""
