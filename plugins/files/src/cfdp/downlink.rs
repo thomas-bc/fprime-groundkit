@@ -17,14 +17,19 @@ use groundkit_core::serde_json::{self, json};
 use groundkit_core::{async_trait, Context, Filter, Handler, NewRecord, Record, RecordStream, Result};
 use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
+use std::time::Duration;
 use tokio::fs::File;
 use tokio::time::Instant;
 
 /// Transfers in progress, at most: each has a partial file. `CfdpManager` sends one file at a time on a
 /// channel.
 const MAX_ACTIVE: usize = 16;
-/// Ended transfers remembered, so that a PDU that comes after the end does not start one again.
+/// Ended transfers remembered, so that a PDU that comes after the end does not start one again: four times
+/// the transfers that can be in progress, and a search of that many numbers for a PDU of no transfer.
 const REMEMBERED: usize = 64;
+/// How long a Metadata PDU of an ended transfer is taken for a late or repeated one. Reordering on a link
+/// delays a PDU by less; flight software that restarted, and counts from 1 again, sends its first file later.
+const LATE: Duration = Duration::from_secs(2);
 
 /// Source entity and transaction sequence number.
 type Key = (u64, u64);
@@ -49,7 +54,28 @@ pub(crate) struct DownlinkHandler {
     options: Options,
     ground: u64,
     active: HashMap<Key, Active>,
-    ended: VecDeque<Key>,
+    ended: Ended,
+}
+
+/// The transfers that ended, the oldest first, each with the time of its end.
+#[derive(Default)]
+struct Ended(VecDeque<(Key, Instant)>);
+
+impl Ended {
+    fn push(&mut self, key: Key, now: Instant) {
+        self.0.retain(|(ended, _)| *ended != key);
+        self.0.push_back((key, now));
+        if self.0.len() > REMEMBERED {
+            self.0.pop_front();
+        }
+    }
+
+    /// Whether a PDU of `key` that comes at `now` belongs to a transfer that ended. A Metadata PDU does
+    /// for `LATE` only: after that it starts a transfer, as `CfdpManager` counts from 1 again each time
+    /// the flight software starts.
+    fn holds(&self, key: Key, metadata: bool, now: Instant) -> bool {
+        self.0.iter().any(|(ended, at)| *ended == key && !(metadata && now.duration_since(*at) >= LATE))
+    }
 }
 
 #[async_trait]
@@ -91,7 +117,7 @@ impl Handler for DownlinkHandler {
 
 impl DownlinkHandler {
     pub fn new(shared: Arc<Shared>, options: Options, ground: u32) -> Self {
-        DownlinkHandler { shared, options, ground: u64::from(ground), active: HashMap::new(), ended: VecDeque::new() }
+        DownlinkHandler { shared, options, ground: u64::from(ground), active: HashMap::new(), ended: Ended::default() }
     }
 
     async fn pdu(&mut self, ctx: &Context, record: &Record) {
@@ -109,17 +135,13 @@ impl DownlinkHandler {
             return self.problem(ctx, key, format!("{directive} PDU ignored: only class 1 is supported")).await;
         }
         if !self.active.contains_key(&key) {
-            // A Metadata PDU starts a transfer even with a number that has ended: `CfdpManager` counts
-            // from 1 again each time the flight software starts.
-            let restarted = matches!(pdu, Pdu::Metadata { .. });
-            if self.ended.contains(&key) && !restarted {
+            if self.ended.holds(key, matches!(pdu, Pdu::Metadata { .. }), Instant::now()) {
                 return self.problem(ctx, key, "CFDP PDU of a transfer that has ended".into()).await;
             }
             if self.active.len() >= MAX_ACTIVE {
                 let reason = format!("CFDP PDU of a new transfer while {MAX_ACTIVE} are in progress; ignored");
                 return self.problem(ctx, key, reason).await;
             }
-            self.ended.retain(|ended| *ended != key);
             self.start(ctx, key, &header).await;
         }
         let Some(active) = self.active.get_mut(&key) else { return };
@@ -300,10 +322,7 @@ impl DownlinkHandler {
     }
 
     fn forget(&mut self, key: Key) -> Option<Active> {
-        self.ended.push_back(key);
-        if self.ended.len() > REMEMBERED {
-            self.ended.pop_front();
-        }
+        self.ended.push(key, Instant::now());
         self.active.remove(&key)
     }
 
@@ -317,5 +336,32 @@ impl DownlinkHandler {
         ctx.status.count("file_packet_problems", 1);
         let body = json!({"reason": reason, "seq": key.1, "source_entity": key.0, "name": name, "transfer": entity});
         publish(ctx, NewRecord::new(KIND_PROBLEM, body)).await;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_ended_transfer_is_remembered_for_a_time_and_among_a_number() {
+        let (mut ended, now) = (Ended::default(), Instant::now());
+        ended.push((42, 1), now);
+        let just_before = now + LATE - Duration::from_millis(1);
+        assert!(ended.holds((42, 1), true, now) && ended.holds((42, 1), true, just_before));
+        // After a restart of the flight software the number is that of a new file.
+        assert!(!ended.holds((42, 1), true, now + LATE));
+        // File data and EOF PDUs start nothing, however late.
+        assert!(ended.holds((42, 1), false, now + LATE * 1000));
+        assert!(!ended.holds((42, 2), true, now) && !ended.holds((43, 1), false, now));
+
+        // A transfer that ended again is remembered from its last end, once.
+        ended.push((42, 1), now + LATE);
+        assert!(ended.holds((42, 1), true, now + LATE) && ended.0.len() == 1);
+        for transaction in 2..=REMEMBERED as u64 + 1 {
+            ended.push((42, transaction), now);
+        }
+        assert_eq!(ended.0.len(), REMEMBERED);
+        assert!(!ended.holds((42, 1), false, now) && ended.holds((42, 2), false, now));
     }
 }

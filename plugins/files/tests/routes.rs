@@ -1294,6 +1294,38 @@ async fn cfdp_downlinks_with_pdus_lost_reordered_or_wrong_end_as_the_right_file_
     server.healthy();
 }
 
+/// FIL-8: a Metadata PDU that comes after its file is finished, the last of its transfer or a second one,
+/// starts no transfer: the list has the files that were sent and no other.
+#[tokio::test]
+async fn cfdp_metadata_pdu_that_comes_after_the_end_starts_no_transfer() {
+    let server = Server::start("cfdp-late-metadata", &[("protocol", "cfdp"), ("timeout", "0.5")]).await;
+    let (a, c) = (&[b'A'; 300][..], &[b'C'; 77][..]);
+    let packets = [
+        file_data(1, 0, a),
+        eof(1, &[a]),
+        metadata(1, 300, "late.bin"),
+        metadata(2, 77, "twice.bin"),
+        file_data(2, 0, c),
+        eof(2, &[c]),
+        metadata(2, 77, "twice.bin"),
+        // A file after them: once it is finished the PDUs before it have been handled.
+        metadata(3, 77, "after.bin"),
+        file_data(3, 0, c),
+        eof(3, &[c]),
+    ];
+    for packet in &packets {
+        server.gds.receive(packet).await;
+    }
+    server.downlink("after.bin", "finished").await;
+    let shown: Vec<String> =
+        server.downlinks().await.iter().map(|t| format!("{} {}", t["name"].as_str().unwrap(), t["state"])).collect();
+    assert_eq!(shown, ["cfdp-42-1 \"finished\"", "twice.bin \"finished\"", "after.bin \"finished\""]);
+    let reports = server.reports().await;
+    assert_eq!(reports.iter().filter(|report| report.contains("a transfer that has ended")).count(), 2, "{reports:?}");
+    assert_eq!(names(&server.store.join("downlink/.partial")), Vec::<String>::new());
+    server.healthy();
+}
+
 /// No PDU makes the decoder panic. Every transfer here has one PDU cut at some length or with
 /// one byte changed: nothing faults, and every file kept is the file that was sent.
 #[tokio::test]

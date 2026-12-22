@@ -46,6 +46,8 @@ First version.
   `--files-cfdp-ground-entity` and `--files-cfdp-flight-entity`. Uplink through the same queue and
   `file-uplink`; a downlink is started by the flight command `SendFile`
   ([user-guide.md](docs/user-guide.md#file-transfer-over-cfdp)).
+- A CFDP Metadata PDU that comes within 2 s after its transfer has ended (the last PDU of a reordered
+  transfer, or a second one) is reported as a problem and no longer adds a transfer that fails.
 - A dictionary with `cfdpManager` commands and the files protocol `fprime`, or with `fileDownlink` commands
   only and `cfdp`, gives one warning at start, in the log and in the status. The protocol stays as configured.
 - Bytes that wait for the rest of a frame when a connection ends, and with CCSDS framing the parts of a
