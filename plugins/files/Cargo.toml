@@ -16,7 +16,9 @@ groundkit-client = { workspace = true }
 serde = { workspace = true }
 tokio = { workspace = true, features = ["fs"] }
 futures-util = { workspace = true }
+spacepackets = { workspace = true }
 
 [dev-dependencies]
+sha2 = { workspace = true }
 groundkit-shell = { workspace = true }
 reqwest = { workspace = true }

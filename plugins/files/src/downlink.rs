@@ -187,7 +187,7 @@ impl DownlinkHandler {
         }
         let Some(active) = &self.active else { return };
         let percent = |done: u64| done * 100 / active.transfer.size.max(1);
-        let before = self.set(&active.transfer);
+        let before = set(&self.shared, &active.transfer);
         // One record per percent, not one per packet.
         if percent(before) != percent(active.transfer.done) {
             publish(ctx, active.transfer.record(KIND_DOWNLINK)).await;
@@ -219,41 +219,11 @@ impl DownlinkHandler {
         self.end(ctx, state, reason).await;
     }
 
-    /// Store the transfer in the shared list; returns the bytes it had there.
-    fn set(&self, transfer: &Transfer) -> u64 {
-        let mut state = self.shared.state();
-        match state.downlinks.iter_mut().find(|t| t.id == transfer.id) {
-            Some(listed) => std::mem::replace(listed, transfer.clone()).done,
-            None => 0,
-        }
-    }
-
     async fn end(&mut self, ctx: &Context, state: TransferState, reason: Option<String>) {
         let Some(mut active) = self.active.take() else { return };
         // A transfer whose file could not be created has failed already.
-        if let Some(mut file) = active.file.take() {
-            // What was received is in the file before anyone is told that the transfer ended.
-            let _ = file.flush().await;
-            drop(file);
-            (active.transfer.state, active.transfer.reason) = (state, reason);
-            // Only a finished file takes a name in the downlink directory: nothing lists or serves any
-            // other, so it is removed.
-            if state != TransferState::Finished {
-                let _ = tokio::fs::remove_file(&active.part).await;
-            } else {
-                // `part` is `<downlink>/<PARTIAL>/<name>`.
-                let directory = active.part.ancestors().nth(2).unwrap_or(std::path::Path::new("."));
-                match keep(&active.part, directory, &active.transfer.name).await {
-                    Ok(name) => active.transfer.name = name,
-                    Err(e) => {
-                        active.transfer.state = TransferState::Failed;
-                        active.transfer.reason = Some(format!("the received file could not be named: {e}"));
-                    }
-                }
-            }
-            active.transfer.ended = Transfer::now();
-            self.set(&active.transfer);
-            publish(ctx, active.transfer.record(KIND_DOWNLINK)).await;
+        if let Some(file) = active.file.take() {
+            close(&self.shared, ctx, &mut active.transfer, file, &active.part, state, reason).await;
         }
     }
 
@@ -275,10 +245,52 @@ impl DownlinkHandler {
     }
 }
 
+/// Store the transfer in the shared list; returns the bytes it had there.
+pub(crate) fn set(shared: &Shared, transfer: &Transfer) -> u64 {
+    let mut state = shared.state();
+    match state.downlinks.iter_mut().find(|t| t.id == transfer.id) {
+        Some(listed) => std::mem::replace(listed, transfer.clone()).done,
+        None => 0,
+    }
+}
+
+/// End a transfer whose bytes are in `file`, at `<downlink>/<PARTIAL>/<name of the partial file>`.
+pub(crate) async fn close(
+    shared: &Shared,
+    ctx: &Context,
+    transfer: &mut Transfer,
+    mut file: File,
+    part: &std::path::Path,
+    state: TransferState,
+    reason: Option<String>,
+) {
+    // What was received is in the file before anyone is told that the transfer ended.
+    let _ = file.flush().await;
+    drop(file);
+    (transfer.state, transfer.reason) = (state, reason);
+    // Only a finished file takes a name in the downlink directory: nothing lists or serves any
+    // other, so it is removed.
+    if state != TransferState::Finished {
+        let _ = tokio::fs::remove_file(part).await;
+    } else {
+        let directory = part.ancestors().nth(2).unwrap_or(std::path::Path::new("."));
+        match keep(part, directory, &transfer.name).await {
+            Ok(name) => transfer.name = name,
+            Err(e) => {
+                transfer.state = TransferState::Failed;
+                transfer.reason = Some(format!("the received file could not be named: {e}"));
+            }
+        }
+    }
+    transfer.ended = Transfer::now();
+    set(shared, transfer);
+    publish(ctx, transfer.record(KIND_DOWNLINK)).await;
+}
+
 /// Write `data` at `offset` of a file of `length` bytes and keep `checksum` that of the file. The
 /// checksum is a sum: bytes that are replaced are read back and taken out of it, so a packet costs its
 /// own size wherever it is written (a hole reads as zeros, which add nothing).
-async fn write_at(
+pub(crate) async fn write_at(
     file: &mut File,
     offset: u64,
     data: &[u8],

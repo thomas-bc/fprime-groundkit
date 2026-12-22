@@ -1,5 +1,7 @@
-//! The uplink queue (FIL-1, FIL-4, FIL-5): one file at a time, as file packets.
+//! The uplink queue (FIL-1, FIL-4, FIL-5): one file at a time, as file packets, or as the PDUs of a
+//! CFDP class 1 transaction with the option `protocol = cfdp`.
 
+use crate::cfdp::pdu::{self, Pdu};
 use crate::packet::{self, Checksum, FilePacket};
 use crate::{publish, Options, Shared, Transfer, TransferState, KIND_UPLINK};
 use groundkit_core::kinds::{self, EventBody};
@@ -14,7 +16,14 @@ const POLL: Duration = Duration::from_millis(100);
 /// How long after the end packet the flight side is watched for its answer; the next file of the queue
 /// is sent meanwhile. `FileReceived` of `Svc.FileUplink` for the destination ends the wait as `finished`,
 /// a refusal as `failed`; without either the transfer ends as `sent`: nothing says the file arrived.
+/// With CFDP the events are `RxFileTransferCompleted` and `RxFileTransferFailed` of `CfdpManager`.
 const CONFIRM: Duration = Duration::from_secs(2);
+
+/// CFDP: `CfdpManager` holds at most `MaxSimultaneousRx` (5) receptions, drops the PDUs of any further
+/// one, and holds one that ended for twice its `ack_timer` (2 s), counted in its 1 Hz cycles: a
+/// transaction starts when fewer than `CFDP_HELD` of the last ones ended less than `CFDP_HOLD` ago.
+const CFDP_HELD: usize = 5;
+const CFDP_HOLD: Duration = Duration::from_secs(5);
 
 /// The warnings of `Svc.FileUplink` that say a file is not received as sent.
 const REFUSALS: [&str; 7] = [
@@ -70,12 +79,26 @@ pub(crate) struct UplinkHandler {
     pub options: Options,
     /// Transfers whose end packet is sent and whose outcome is not known yet.
     pub unconfirmed: Vec<Unconfirmed>,
+    /// CFDP: the sequence number of the last transaction, and when the last `CFDP_HELD` ended.
+    transaction: u32,
+    ended: std::collections::VecDeque<tokio::time::Instant>,
 }
 
 pub(crate) struct Unconfirmed {
     id: String,
     destination: String,
+    /// CFDP: the sequence number of its transaction.
+    transaction: u32,
     until: tokio::time::Instant,
+}
+
+/// What is sent so far of the file being sent.
+#[derive(Default)]
+struct Progress {
+    /// F Prime: the index of the next packet. CFDP: the sequence number of the transaction.
+    seq: u32,
+    offset: u64,
+    checksum: Checksum,
 }
 
 /// Why a transfer stopped before its end packet.
@@ -108,7 +131,9 @@ impl Handler for UplinkHandler {
             was_connected = connected;
             let next = {
                 let mut state = self.shared.state();
-                let paused = state.paused || !connected;
+                // CFDP: the flight software has no room yet for one more transaction; the queue waits.
+                let held = self.ended.len() == CFDP_HELD && self.ended[CFDP_HELD - 1].elapsed() < CFDP_HOLD;
+                let paused = state.paused || !connected || held;
                 state.uplinks.iter_mut().find(|t| t.state == TransferState::Queued && !paused).map(|t| {
                     t.state = TransferState::Transferring;
                     t.started = Transfer::now();
@@ -133,7 +158,13 @@ impl Handler for UplinkHandler {
                 continue;
             };
             publish(&ctx, transfer.record(KIND_UPLINK)).await;
-            let outcome = self.transfer(&ctx, &transfer, &mut records).await;
+            let transaction = self.transaction.wrapping_add(1);
+            self.transaction = transaction;
+            let outcome = self.transfer(&ctx, &transfer, transaction, &mut records).await;
+            if self.options.cfdp.is_some() {
+                self.ended.truncate(CFDP_HELD - 1);
+                self.ended.push_front(tokio::time::Instant::now());
+            }
             if matches!(outcome, Err(Stop::LinkLost)) {
                 self.shared.state().paused = true;
             }
@@ -157,13 +188,28 @@ impl Handler for UplinkHandler {
             publish(&ctx, ended.record(KIND_UPLINK)).await;
             if !ended.ended() {
                 let until = tokio::time::Instant::now() + CONFIRM;
-                self.unconfirmed.push(Unconfirmed { id: ended.id, destination: ended.destination, until });
+                self.unconfirmed.push(Unconfirmed { id: ended.id, destination: ended.destination, transaction, until });
             }
         }
     }
 }
 
 impl UplinkHandler {
+    pub fn new(shared: Arc<Shared>, options: Options) -> Self {
+        // CFDP: `CfdpManager` remembers an ended transaction for a while and ignores its sequence number
+        // meanwhile, so the numbers of this run do not start where those of the last run did.
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+        UplinkHandler { shared, options, unconfirmed: Vec::new(), transaction: now as u32, ended: Default::default() }
+    }
+
+    /// What an event record says about an uplink.
+    fn seen(&self, record: &Record, destination: &str, transaction: u32) -> Option<Seen> {
+        match self.options.cfdp {
+            Some(entities) => crate::cfdp::seen(record, entities.ground, transaction),
+            None => seen(record, destination),
+        }
+    }
+
     /// Change the transfer in the shared list and return its new value.
     fn update(&self, id: &str, change: impl FnOnce(&mut Transfer)) -> Transfer {
         let mut state = self.shared.state();
@@ -173,9 +219,40 @@ impl UplinkHandler {
     }
 
     /// Send one packet. No answer within the time-out is no progress (FIL-5).
-    async fn send(&self, ctx: &Context, seq: &mut u32, file_packet: FilePacket) -> Result<(), Stop> {
-        let bytes = packet::encode(packet::descriptor_bytes(&ctx.dictionary), *seq, &file_packet);
-        *seq = seq.wrapping_add(1);
+    async fn send(&self, ctx: &Context, sent: &mut Progress, file_packet: FilePacket) -> Result<(), Stop> {
+        let descriptor = packet::descriptor_bytes(&ctx.dictionary);
+        let bytes = match self.options.cfdp {
+            None => packet::encode(descriptor, sent.seq, &file_packet),
+            // The same packet type field, then the PDU: `CfdpManager` takes it off before it reads the PDU.
+            Some(entities) => {
+                let header = pdu::Header {
+                    source_entity: entities.ground.into(),
+                    destination_entity: entities.flight.into(),
+                    transaction: sent.seq.into(),
+                    acknowledged: false,
+                };
+                let eof = |condition| Pdu::Eof { condition, checksum: sent.checksum.0, size: sent.offset };
+                let (pdu, data) = match file_packet {
+                    FilePacket::Start { size, source, destination } => {
+                        let text = |bytes| String::from_utf8(bytes).unwrap_or_default();
+                        let (source, destination) = (text(source), text(destination));
+                        (Pdu::Metadata { size: size.into(), source, destination, modular_checksum: true }, Vec::new())
+                    }
+                    FilePacket::Data { offset, data } => {
+                        (Pdu::FileData { offset: offset.into(), length: data.len() }, data)
+                    }
+                    FilePacket::End { .. } => (eof(0), Vec::new()),
+                    FilePacket::Cancel => (eof(pdu::CANCELED), Vec::new()),
+                };
+                let mut bytes = packet::encode(descriptor, 0, &FilePacket::Cancel);
+                bytes.truncate(descriptor);
+                bytes.extend(pdu::encode(&header, &pdu, &data).map_err(Stop::Failed)?);
+                bytes
+            }
+        };
+        if self.options.cfdp.is_none() {
+            sent.seq = sent.seq.wrapping_add(1);
+        }
         let meta = PacketMeta::default();
         let sending = ctx.uplink.send_packet(&bytes, &meta, "files", false);
         match tokio::time::timeout(self.options.timeout, sending).await {
@@ -193,7 +270,7 @@ impl UplinkHandler {
         let now = tokio::time::Instant::now();
         let mut waiting = Vec::new();
         for item in std::mem::take(&mut self.unconfirmed) {
-            let outcome = match record.and_then(|r| seen(r, &item.destination)) {
+            let outcome = match record.and_then(|r| self.seen(r, &item.destination, item.transaction)) {
                 _ if !connected => Some(Err(Some("the link is not connected".to_string()))),
                 Some(Seen::Received) => Some(Ok(())),
                 Some(Seen::Failed(reason)) => Some(Err(Some(reason))),
@@ -218,18 +295,27 @@ impl UplinkHandler {
     }
 
     /// Start packet, data packets, end packet.
-    async fn transfer(&mut self, ctx: &Context, transfer: &Transfer, records: &mut RecordStream) -> Result<(), Stop> {
+    async fn transfer(
+        &mut self,
+        ctx: &Context,
+        transfer: &Transfer,
+        transaction: u32,
+        records: &mut RecordStream,
+    ) -> Result<(), Stop> {
         let failed = |e: std::io::Error| Stop::Failed(format!("{}: {e}", transfer.name));
         let path = self.options.uplink_dir().map_err(Stop::Failed)?.join(&transfer.id);
         let mut file = tokio::fs::File::open(&path).await.map_err(failed)?;
-        let mut seq = 0;
+        let mut sent_so_far = Progress::default();
+        if self.options.cfdp.is_some() {
+            sent_so_far.seq = transaction;
+        }
         let start = FilePacket::Start {
             size: transfer.size as u32,
             source: transfer.source.clone().into_bytes(),
             destination: transfer.destination.clone().into_bytes(),
         };
-        self.send(ctx, &mut seq, start).await?;
-        let (mut checksum, mut offset, mut percent) = (Checksum::default(), 0u64, 0);
+        self.send(ctx, &mut sent_so_far, start).await?;
+        let (mut offset, mut percent) = (0u64, 0);
         let size = transfer.chunk.unwrap_or(self.options.chunk);
         let cooldown = transfer.cooldown.unwrap_or(self.options.cooldown);
         let mut chunk = vec![0; size];
@@ -260,13 +346,13 @@ impl UplinkHandler {
             }
             while let Ok(Some(record)) = tokio::time::timeout(Duration::ZERO, records.next()).await {
                 self.settle(ctx, Some(&record)).await;
-                if let Some(Seen::Failed(reason)) = seen(&record, &transfer.destination) {
+                if let Some(Seen::Failed(reason)) = self.seen(&record, &transfer.destination, transaction) {
                     return Err(Stop::Failed(reason));
                 }
             }
             // Pausing the queue cancels the file being sent.
             if stopped {
-                self.send(ctx, &mut seq, FilePacket::Cancel).await?;
+                self.send(ctx, &mut sent_so_far, FilePacket::Cancel).await?;
                 return Err(Stop::Canceled);
             }
             let length = match listed.as_mut().map(Iterator::next) {
@@ -281,13 +367,15 @@ impl UplinkHandler {
             // The size is in the start packet: never send more, even if the file grew.
             let length = length.min(transfer.size.saturating_sub(offset) as usize);
             if length == 0 {
-                self.send(ctx, &mut seq, FilePacket::End { checksum: checksum.0 }).await?;
+                let end = FilePacket::End { checksum: sent_so_far.checksum.0 };
+                self.send(ctx, &mut sent_so_far, end).await?;
                 return Ok(());
             }
-            checksum.update(&chunk[..length], offset);
-            self.send(ctx, &mut seq, FilePacket::Data { offset: offset as u32, data: chunk[..length].to_vec() })
-                .await?;
+            sent_so_far.checksum.update(&chunk[..length], offset);
+            let data = FilePacket::Data { offset: offset as u32, data: chunk[..length].to_vec() };
+            self.send(ctx, &mut sent_so_far, data).await?;
             offset += length as u64;
+            sent_so_far.offset = offset;
             sent += 1;
             // Of a list of packets, the part of the list that is sent.
             let done = match &transfer.packets {
@@ -359,5 +447,32 @@ mod tests {
         // A warning of another component says nothing about the file.
         assert_eq!(seen(&event("f.cmdDisp.OpCodeError", "WARNING_HI", json!({})), to), None);
         assert!(matches!(seen(&event("f.x.Stop", "FATAL", json!({})), to), Some(Seen::Failed(_))));
+    }
+
+    #[test]
+    fn only_an_event_of_its_own_transaction_ends_an_uplink() {
+        use crate::cfdp::seen;
+        let event =
+            |name: &str, severity: &str, args| event(&format!("FileHandlingCfdp.cfdpManager.{name}"), severity, args);
+        let ours = json!({"cfdpClass": "CLASS_1", "seqNum": 7, "srcEid": 100, "destFile": "a.bin"});
+        let says = |name: &str, args| seen(&event(name, "WARNING_LO", args), 100, 7);
+        assert_eq!(says("RxFileTransferCompleted", ours.clone()), Some(Seen::Received));
+        assert!(
+            matches!(says("RxFileTransferFailed", ours.clone()), Some(Seen::Failed(reason)) if reason.contains("text"))
+        );
+        let dropped = json!({"srcEid": 100, "transactionSeq": 7});
+        assert!(matches!(says("RxTransactionLimitReached", dropped), Some(Seen::Failed(_))));
+        // Another transaction, another entity, a downlink, and an event that ends nothing.
+        for (name, args) in [
+            ("RxFileTransferCompleted", json!({"seqNum": 8, "srcEid": 100})),
+            ("RxFileTransferFailed", json!({"seqNum": 7, "srcEid": 42})),
+            ("TxFileTransferCompleted", ours.clone()),
+            ("MetadataReceived", json!({"transactionSeq": 7})),
+            ("RxCrcMismatch", ours.clone()),
+        ] {
+            assert_eq!(says(name, args), None, "{name}");
+        }
+        // The flight software stopped: whatever it was receiving is lost.
+        assert!(matches!(seen(&event("Assert", "FATAL", json!({})), 100, 7), Some(Seen::Failed(_))));
     }
 }
