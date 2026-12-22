@@ -140,16 +140,16 @@ no overflow, and where it drops them was not found.
 - Retention is by run (`--storage-sqlite-keep-runs`), applied at start. There is no size limit: a disk that
   fills is a storage failure, with a warning before it.
 - Records received while storage has failed are shown live and are not stored afterwards.
-- A database or a raw log removed, renamed or replaced during a run is noticed when the next record or the
-  next bytes of the link are written, not before: an idle GDS goes on saying `ok`. Only the database file itself
-  is watched, not the `-wal` and `-shm` files beside it. On a system without device and file numbers (not
-  Unix), a file replaced by another under the same name is not noticed.
 - A database or a write-ahead log made shorter during a run is noticed at the next record, and damage that
   only SQLite sees (bytes written over in place) at the next read and then the next record: until then the
   status says `ok`. What the database held is not repaired, and a clean stop does not make it readable.
   A program that makes these files shorter for a good reason during a run (`VACUUM`,
   `PRAGMA wal_checkpoint(TRUNCATE)` from another connection) ends storage for that run in the same way.
   `gds.db-shm` emptied during a run ends the GDS (a bus error in SQLite's mapped file).
+- A run directory removed during a run is not noticed: the status stays `ok`.
+- A `gds.db` copied without its `gds.db-wal` is refused by `--read-only` as `not a GDS database`, with no
+  mention of the log.
+- A database with a view or with other columns than the GDS makes is opened.
 - While storage does not answer (a file system that takes no write), a read is refused after 10 s, not
   answered from memory: the records delivered meanwhile are read from a stream only. `events` and `channels`
   started then end with the error, also with `--timeout`, since they read the stored records first. At most
@@ -160,10 +160,6 @@ no overflow, and where it drops them was not found.
   says when the reservation is passed. After a GDS that was killed, or that stopped while storage had failed,
   the numbers of the next run start up to 1,000,000,000,000 higher.
 - The text logs are served for the live run only.
-- A database replaced during a run has the write-ahead log of the lost one beside it until the next record
-  arrives or the GDS stops, and the GDS puts that log aside: a program that opens the replacement in between
-  applies the log to it and loses its records, as does one that opens it after a GDS that was killed first. The log put aside is not applied to anything by the GDS: the records in it
-  that were not yet in the database file are read only by hand.
 - `raw.log` is written by a thread of its own, from a queue of at most 16 MiB of lines. While the file system
   of the log directory takes no write, the lines beyond that are not written: the log says `raw log not written`
   with their number, then `raw log written again` once no line waits any more. Until the queue is full

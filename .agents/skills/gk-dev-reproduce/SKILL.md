@@ -22,7 +22,7 @@ URL=$(sed -n 's/.*"url": "\(.*\)".*/\1/p' target/dev/gds/gds.json)
 | Options of `fprime-gk run` | after `--`, for instance `-- --no-page` |
 | A second GDS at the same time | `--out target/dev/<name>` |
 | A bad link | `--link ...`: the skill `gk-dev-link` |
-| A `gds.db` is attached | `--replay <gds.db>`: serves a copy, without `Ref`; see below. Put the `gds.db-wal` that came with it beside it: it is copied too |
+| A `gds.db` is attached | `--replay <gds.db>`: serves a copy, without `Ref`; see below |
 
 `gds.json` names everything: `url`, `run` (the run directory, with `gds.db` and `raw.log`), `gds_log` (what
 the GDS printed), `ref_log` (what `Ref` printed; with `--deployment` the GDS writes that to `app.log`

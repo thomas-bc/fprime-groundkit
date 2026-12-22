@@ -100,12 +100,6 @@ struct Open {
     writer: Option<Mutex<Connection>>,
     readers: Vec<Mutex<Connection>>,
     path: PathBuf,
-    /// The file written to, to notice that it is no longer at `path`; `None` when opened read-only.
-    opened: Option<groundkit_core::OpenedFile>,
-    /// The write-ahead log and its index beside it, by the suffix of their names.
-    beside: Vec<(&'static str, groundkit_core::OpenedFile)>,
-    /// Set once the files of `beside` were put aside: what a commit refuses with from then on.
-    aside: Mutex<Option<String>>,
     /// Set once the database is damaged (an error of SQLite that says so, or a file shorter than what was
     /// written to it): what every read and every commit is refused with for the rest of the run.
     damaged: Mutex<Option<String>>,
@@ -186,15 +180,6 @@ fn sql(e: rusqlite::Error) -> Error {
 
 fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|e| e.into_inner())
-}
-
-/// Whether the file is a database in write-ahead mode (bytes 18 and 19 of its header) with no log beside it.
-fn log_is_absent(path: &Path) -> bool {
-    use std::io::Read;
-    let mut header = [0u8; 20];
-    let in_wal_mode =
-        std::fs::File::open(path).and_then(|mut file| file.read_exact(&mut header)).is_ok() && header[18..20] == [2, 2];
-    in_wal_mode && !has_wal(path)
 }
 
 /// The file of the database: the one given, or `gds.db` in the run's log directory (STO-3).
@@ -280,83 +265,6 @@ fn check_integrity(conn: &Connection, path: &Path, full: bool) -> Result<()> {
             path.display()
         ))),
         Err(e) => Err(Error::Config(format!("{}: {e}", path.display()))),
-    }
-}
-
-/// Refuse a file that holds a view or a trigger: a GDS writes tables and indexes only, and a view named as
-/// one of its tables computes what it likes, of any size and for any time, each time it is read.
-fn tables_only(conn: &Connection, path: &Path) -> Result<()> {
-    let other = "SELECT type, name FROM sqlite_schema WHERE type NOT IN ('table', 'index') LIMIT 1";
-    let found: rusqlite::Result<Option<(String, String)>> =
-        conn.query_row(other, [], |row| Ok((row.get(0)?, row.get(1)?))).optional();
-    match found {
-        Ok(None) => Ok(()),
-        Ok(Some((object, name))) => Err(Error::Config(format!(
-            "{}: not a database written by a GDS: it holds the {object} `{name}`",
-            path.display()
-        ))),
-        Err(e) => Err(Error::Config(format!("{}: {e}", path.display()))),
-    }
-}
-
-/// The tables of `SCHEMA`.
-const TABLES: [&str; 4] = ["meta", "dictionaries", "runs", "records"];
-
-/// The columns of a table, in order, each with its declaration (`TEXT NOT NULL`); none when there is no such table.
-fn columns(conn: &Connection, table: &str) -> rusqlite::Result<Vec<(String, String)>> {
-    let column = |row: &rusqlite::Row| {
-        let (name, mut declared): (String, String) = (row.get("name")?, row.get("type")?);
-        declared.make_ascii_uppercase();
-        if row.get("notnull")? {
-            declared.push_str(" NOT NULL");
-        }
-        if row.get::<_, i64>("pk")? != 0 {
-            declared.push_str(" PRIMARY KEY");
-        }
-        Ok((name, declared))
-    };
-    conn.prepare("SELECT * FROM pragma_table_info(?1)")?.query_map([table], column)?.collect()
-}
-
-/// Refuse a file whose tables are not those of `SCHEMA`, with what differs: a query that names a column
-/// which is not there, or reads one as a type it is not declared, fails each time for as long as the GDS runs.
-/// A file that holds none of the tables is a new database when `new` is accepted.
-fn check_tables(conn: &Connection, path: &Path, new: bool) -> Result<()> {
-    let sqlite = |e: rusqlite::Error| Error::Config(format!("{}: {e}", path.display()));
-    let written = Connection::open_in_memory().and_then(|written| written.execute_batch(SCHEMA).map(|()| written));
-    let written = written.map_err(sqlite)?;
-    let mut found = Vec::new();
-    for table in TABLES {
-        found.push((table, columns(conn, table).map_err(sqlite)?, columns(&written, table).map_err(sqlite)?));
-    }
-    if new && found.iter().all(|(_, columns, _)| columns.is_empty()) {
-        return Ok(());
-    }
-    let differs = found.iter().find_map(|(table, found, written)| {
-        let named = |columns: &[(String, String)], name: &str| columns.iter().find(|c| c.0 == name).cloned();
-        if found.is_empty() {
-            return Some(format!("it has no table `{table}`"));
-        }
-        for (name, declared) in written {
-            match named(found, name) {
-                None => return Some(format!("the table `{table}` has no column `{name}`")),
-                Some((_, other)) if other != *declared => {
-                    return Some(format!("the column `{name}` of the table `{table}` is `{other}`, not `{declared}`"))
-                }
-                Some(_) => {}
-            }
-        }
-        if let Some((name, _)) = found.iter().find(|(name, _)| named(written, name).is_none()) {
-            return Some(format!("the table `{table}` has the column `{name}`, which a GDS does not write"));
-        }
-        (found != written).then(|| format!("the columns of the table `{table}` are not in the order a GDS writes them"))
-    });
-    match differs {
-        None => Ok(()),
-        Some(differs) => Err(Error::Config(format!(
-            "{}: not a database this GDS reads: {differs}; it is left as it is: restore a copy or name another file",
-            path.display()
-        ))),
     }
 }
 
@@ -509,15 +417,11 @@ impl Open {
         conn.pragma_update(None, "synchronous", "FULL").map_err(|e| at(&e))?;
         conn.busy_timeout(std::time::Duration::from_secs(5)).map_err(|e| at(&e))?;
         let (keep_runs, min_free_mb) = options(&cfg.options)?;
-        tables_only(&conn, &path)?;
         let written = conn.prepare("SELECT 1 FROM meta").is_ok();
         if written {
             schema_version(&conn, &path)?;
             check_integrity(&conn, &path, unclean)?;
             migrate(&mut conn, &path, MIGRATIONS)?;
-        }
-        check_tables(&conn, &path, true)?;
-        if written {
             warn_unreadable(&conn, &path)?;
         }
         let tx = conn.transaction().map_err(sql)?;
@@ -566,20 +470,9 @@ impl Open {
         let readers =
             readers(&path, || Connection::open_with_flags_and_vfs(&path, OpenFlags::SQLITE_OPEN_READ_ONLY, VFS))?;
         tracing::info!(database = %path.display(), run, first_seq, "sqlite storage open");
-        let opened = Some(groundkit_core::OpenedFile::at(&path).map_err(|e| at(&e))?);
-        let beside = ["wal", "shm"]
-            .into_iter()
-            .filter_map(|suffix| {
-                let file = PathBuf::from(format!("{}-{suffix}", path.display()));
-                Some((suffix, groundkit_core::OpenedFile::at(&file).ok()?))
-            })
-            .collect();
         let open = Open {
             writer: Some(Mutex::new(conn)),
             readers,
-            opened,
-            beside,
-            aside: Mutex::new(None),
             damaged: Mutex::new(None),
             sizes: Mutex::new([0; 2]),
             path,
@@ -621,15 +514,7 @@ impl Open {
         }
         let last = {
             let reader = locked(&readers[0]);
-            tables_only(&reader, &path)?;
-            reader.prepare("SELECT 1 FROM meta").map_err(|_| match log_is_absent(&path) {
-                true => at(&format!(
-                    "not a GDS database: it holds no table, and what a GDS that was killed or still runs \
-                     has stored is in {}-wal, which is not beside it: copy the two files together",
-                    path.display()
-                )),
-                false => at(&"not a GDS database"),
-            })?;
+            reader.prepare("SELECT 1 FROM meta").map_err(|_| at(&"not a GDS database"))?;
             let version = schema_version(&reader, &path)?;
             if version < SCHEMA_VERSION {
                 let message = format!(
@@ -639,7 +524,6 @@ impl Open {
                 return Err(at(&message));
             }
             check_integrity(&reader, &path, true)?;
-            check_tables(&reader, &path, false)?;
             warn_unreadable(&reader, &path)?;
             read_runs(&reader)?.pop().ok_or_else(|| at(&"the database holds no run"))?
         };
@@ -647,9 +531,6 @@ impl Open {
             writer: None,
             readers,
             path,
-            opened: None,
-            beside: Vec::new(),
-            aside: Mutex::new(None),
             damaged: Mutex::new(None),
             sizes: Mutex::new([0; 2]),
             min_free_bytes: 0,
@@ -683,27 +564,6 @@ impl Open {
         let room = rustix::fs::statvfs(directory).map_err(|e| Error::Io(e.into()))?;
         let free_bytes = room.f_bavail.saturating_mul(room.f_frsize);
         Ok(StorageInfo { size_bytes, free_bytes, low_space: free_bytes < self.min_free_bytes })
-    }
-
-    /// The database is no longer at its path, and its write-ahead log may still be: the next program to open
-    /// what is at the path now would apply that log to it, and lose records of its own. The log and its index
-    /// are renamed, when they are still the files of this storage, to names that no database reads; nothing
-    /// is deleted. What was done, to say.
-    fn put_aside(&self) -> Option<String> {
-        let mut names = Vec::new();
-        for (suffix, file) in &self.beside {
-            if file.check().is_err() {
-                continue;
-            }
-            let from = PathBuf::from(format!("{}-{suffix}", self.path.display()));
-            let to = PathBuf::from(format!("{}.lost-run-{}-{suffix}", self.path.display(), self.run));
-            match std::fs::rename(&from, &to) {
-                Ok(()) => names.push(to.display().to_string()),
-                Err(e) => tracing::warn!(file = %from.display(), error = %e, "not renamed"),
-            }
-        }
-        (!names.is_empty())
-            .then(|| format!("the write-ahead log of run {} is kept beside it as {}", self.run, names.join(" and ")))
     }
 
     fn files(&self) -> [PathBuf; 2] {
@@ -743,21 +603,7 @@ impl Open {
     }
 
     fn append(&self, batch: &[Record]) -> Result<()> {
-        // SQLite goes on writing to a file that was removed: a commit there is a record lost.
-        if let Some(opened) = &self.opened {
-            let mut aside = self.aside.lock().unwrap_or_else(|e| e.into_inner());
-            if let Some(said) = &*aside {
-                return Err(Error::storage(said));
-            }
-            if let Err(e) = opened.check() {
-                let Some(kept) = self.put_aside() else {
-                    return Err(Error::storage(e));
-                };
-                // The log now has another name: this file is not written to again, even given its name back.
-                return Err(Error::storage(aside.insert(format!("{e}; {kept}"))));
-            }
-        }
-        if self.opened.is_some() {
+        if self.writer.is_some() {
             self.shortened()?;
         }
         let mut conn = self.writer()?;
@@ -1159,20 +1005,11 @@ impl Storage for SqliteStorage {
             tokio::time::sleep(std::time::Duration::from_millis(5)).await;
         }
         tokio::task::spawn_blocking(move || {
-            // No record may have come since the database left its path: its log is put aside before the
-            // stop too, or it would stay there for the next program to apply to another database.
-            let left = open.opened.as_ref().and_then(|opened| opened.check().err());
-            if let Some(e) = &left {
-                if let Some(kept) = open.put_aside() {
-                    tracing::error!(error = %format!("{e}; {kept}"), "storage failed at the stop");
-                }
-            }
             // The write-ahead log is folded into the file, so the file alone is the database:
             // a replay of another process, or a query still running here, keeps the log open.
             // A replay in the middle of a query is waited for 1 s, less than a stop gives storage:
             // past that the log keeps its content, which the next open reads.
-            // A log put aside keeps its content: it is all that is left of its records.
-            if let (None, Ok(writer)) = (&left, open.writer()) {
+            if let Ok(writer) = open.writer() {
                 let _ = writer.busy_timeout(std::time::Duration::from_secs(1));
                 let _ = writer.execute_batch("PRAGMA wal_checkpoint(TRUNCATE)");
             }

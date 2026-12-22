@@ -49,8 +49,6 @@ First version.
   `docs/known-limitations.md` says how long a large database takes to open (21 s for 8.1 GB) and why.
   The cursor of a GDS that only serves a database (`--replay`, `--read-only`) is the last record stored of
   its run, so `fprime-gk events --history --no-follow` prints the run.
-- A database whose tables are not those a GDS writes (a table or a column missing, added or declared
-  otherwise) is refused when it is opened, with what differs; a missing table is no longer made again.
 - A command is written to the link within 10 s of the request or dropped: `POST /api/v1/commands` then
   answers the new error 504 `not_sent_in_time`, the record has `outcome: "rejected"` with the reason, and
   nothing is sent later. `?deadline=<seconds>` gives a shorter one (`fprime-gk command-send --deadline`,
@@ -80,10 +78,6 @@ First version.
   `docs/known-limitations.md` says what follows from that order: what the application wrote stays when storage
   then refuses the database, and the application runs unread while a large database is opened.
 - A failing decoder, handler, adapter or storage is reported and contained; the rest keeps running.
-- A database replaced or removed during a run no longer leaves its write-ahead log for the next database of
-  that name, which lost its own records to it: `<file>-wal` and `<file>-shm` are renamed to
-  `<file>.lost-run-<run>-wal` and `-shm`, and the storage failure names them; at the stop too, when no
-  record came after the database left its path.
 - A log directory whose file system stops taking writes (a frozen or hung mount) no longer holds the whole GDS:
   the raw log is written by a thread of its own, the link, the API and commanding go on, and storage is `failed`
   after 2 s as for any commit that does not finish. Up to 16 MiB of raw log lines wait for the file; the lines
@@ -103,9 +97,7 @@ First version.
 - A read of storage is waited for 10 s at most: `/records`, `/records/latest`, `/runs` and a `/stream` with
   `after_seq` then answer 503 `storage_failed`, and `events` and `channels` end with that error. On a log file
   system that takes no write they were held until it took writes again, `--timeout` or not.
-- A run directory, a database or a raw log removed, renamed or replaced during a run is reported: storage is
-  `failed` in the status and records are marked as not stored, where they were lost while the status said `ok`.
-  A storage failure of any cause is now also listed in the `warnings` of the status, until the GDS stops.
+- A storage failure of any cause is also listed in the `warnings` of the status, until the GDS stops.
 - The packet types are those of the dictionary: a project whose `ComCfg.Apid` gives `FW_PACKET_PACKETIZED_TLM`
   or another type a value of its own has its packets decoded and its commands and files sent with that value
   (`PacketType::in_dictionary`); they were `gds.unknown_packet` records.

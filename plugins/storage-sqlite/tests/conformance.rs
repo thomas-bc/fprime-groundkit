@@ -3,7 +3,6 @@ use groundkit_core::{
     Error, Filter, KindSpec, NewRecord, Query, Record, Records, RunInfo, Status, Storage, StorageConfig, Timestamp,
 };
 use groundkit_storage_sqlite::SqliteStorage;
-use std::path::PathBuf;
 use std::sync::Arc;
 
 fn make() -> Arc<dyn Storage> {
@@ -255,42 +254,6 @@ async fn a_database_in_use_is_refused_and_read_only_changes_no_byte() {
     assert!(!dir.path().join("none.db").exists());
 }
 
-/// A GDS that is killed leaves its records in the write-ahead log: the database copied without it
-/// holds no table, and the refusal says which file is missing.
-#[tokio::test]
-async fn a_database_copied_without_its_log_is_refused_with_the_name_of_the_log() {
-    let dir = tempfile::tempdir().unwrap();
-    let storage = make();
-    let run = storage.open(&config(&dir)).await.unwrap();
-    storage.append(&[record(run.first_seq, run.run)]).await.unwrap();
-    let copy = dir.path().join("copy.db");
-    std::fs::copy(dir.path().join("gds.db"), &copy).unwrap();
-    let before = std::fs::read(&copy).unwrap();
-    let alone = StorageConfig { read_only: true, database: Some(copy.clone()), ..Default::default() };
-    let refused = make().open(&alone).await.unwrap_err().to_string();
-    assert!(refused.contains("copy.db: not a GDS database"), "{refused}");
-    assert!(refused.contains("copy.db-wal"), "{refused}");
-    assert_eq!(std::fs::read(&copy).unwrap(), before);
-
-    // With the log beside it the copy is read.
-    std::fs::copy(dir.path().join("gds.db-wal"), dir.path().join("copy.db-wal")).unwrap();
-    let read = make();
-    read.open(&alone).await.unwrap();
-    assert_eq!(read.query(&Query { limit: 10, ..Default::default() }).await.unwrap().records.len(), 1);
-    read.close().await.unwrap();
-    storage.close().await.unwrap();
-
-    // A database that never was in write-ahead mode has no log to name.
-    let other = dir.path().join("other.db");
-    rusqlite::Connection::open(&other).unwrap().execute_batch("CREATE TABLE t (a)").unwrap();
-    let refused = make()
-        .open(&StorageConfig { read_only: true, database: Some(other), ..Default::default() })
-        .await
-        .unwrap_err()
-        .to_string();
-    assert!(refused.ends_with("other.db: not a GDS database"), "{refused}");
-}
-
 #[tokio::test]
 async fn a_file_that_is_not_a_database_is_refused_by_name_and_left_as_it_is() {
     let dir = tempfile::tempdir().unwrap();
@@ -301,109 +264,6 @@ async fn a_file_that_is_not_a_database_is_refused_by_name_and_left_as_it_is() {
         let refused = make().open(&StorageConfig { read_only, ..config(&dir) }).await.unwrap_err().to_string();
         assert!(refused.contains("gds.db"), "{refused}");
         assert_eq!(std::fs::read(&path).unwrap(), before);
-    }
-}
-
-/// A view reads as a table and computes what it likes when it is read: one over `dictionaries` gave a
-/// 900 MB dictionary, one joining `records` with itself a query that did not end.
-#[tokio::test]
-async fn a_database_that_holds_a_view_or_a_trigger_is_refused_by_name_and_left_as_it_is() {
-    let hostile = [
-        ("view", "ALTER TABLE records RENAME TO r; CREATE VIEW records AS SELECT a.* FROM r a, r b, r c, r d"),
-        (
-            "view",
-            "ALTER TABLE dictionaries RENAME TO d; CREATE VIEW dictionaries AS SELECT hash, zeroblob(9) AS json FROM d",
-        ),
-        ("view", "CREATE VIEW other AS SELECT 1"),
-        ("trigger", "CREATE TRIGGER t AFTER INSERT ON records BEGIN DELETE FROM runs; END"),
-    ];
-    for (object, statements) in hostile {
-        let dir = tempfile::tempdir().unwrap();
-        let storage = make();
-        storage.open(&config(&dir)).await.unwrap();
-        storage.close().await.unwrap();
-        drop(storage);
-        let path = dir.path().join("gds.db");
-        rusqlite::Connection::open(&path).unwrap().execute_batch(statements).unwrap();
-        let before = std::fs::read(&path).unwrap();
-        for read_only in [true, false] {
-            let opened = make().open(&StorageConfig { read_only, ..config(&dir) }).await;
-            let refused = opened.map(|_| ()).expect_err(statements).to_string();
-            assert!(refused.contains("gds.db") && refused.contains(&format!("holds the {object} ")), "{refused}");
-            assert_eq!(std::fs::read(&path).unwrap(), before, "{statements}");
-        }
-    }
-}
-
-/// A table that is not as a GDS writes it made the routes that read it answer 500 for the whole run, and
-/// a missing one was made again, empty, by a GDS that writes.
-#[tokio::test]
-async fn a_database_whose_tables_are_not_those_of_a_gds_is_refused_by_name_and_left_as_it_is() {
-    let retyped = "CREATE TABLE r AS SELECT * FROM records; DROP TABLE records; ALTER TABLE r RENAME TO records";
-    let hostile = [
-        ("DROP TABLE records", "has no table `records`"),
-        ("DROP TABLE runs", "has no table `runs`"),
-        ("DROP TABLE dictionaries", "has no table `dictionaries`"),
-        ("ALTER TABLE records DROP COLUMN body", "the table `records` has no column `body`"),
-        ("ALTER TABLE records ADD COLUMN evil TEXT", "the table `records` has the column `evil`"),
-        ("ALTER TABLE records RENAME COLUMN entity TO thing", "the table `records` has no column `entity`"),
-        (retyped, "the column `seq` of the table `records` is `INT`, not `INTEGER PRIMARY KEY`"),
-        (
-            "DROP TABLE dictionaries; CREATE TABLE dictionaries (hash TEXT PRIMARY KEY, json BLOB) WITHOUT ROWID",
-            "the column `json` of the table `dictionaries` is `BLOB`, not `BLOB NOT NULL`",
-        ),
-        (
-            "DROP TABLE runs; CREATE TABLE runs (run INTEGER PRIMARY KEY, gds_version TEXT NOT NULL, \
-             started INTEGER NOT NULL, dictionary_version TEXT NOT NULL, dictionary_hash TEXT NOT NULL, \
-             plugins TEXT NOT NULL, first_seq INTEGER NOT NULL)",
-            "the columns of the table `runs` are not in the order",
-        ),
-    ];
-    for (statements, reason) in hostile {
-        let dir = tempfile::tempdir().unwrap();
-        let storage = make();
-        storage.open(&config(&dir)).await.unwrap();
-        storage.close().await.unwrap();
-        drop(storage);
-        let path = dir.path().join("gds.db");
-        rusqlite::Connection::open(&path).unwrap().execute_batch(statements).unwrap();
-        let before = std::fs::read(&path).unwrap();
-        for read_only in [true, false] {
-            let opened = make().open(&StorageConfig { read_only, ..config(&dir) }).await;
-            let refused = opened.map(|_| ()).expect_err(statements).to_string();
-            assert!(refused.contains("gds.db: not a database this GDS reads: "), "{refused}");
-            assert!(refused.contains(reason) && refused.contains("it is left as it is"), "{refused}");
-            assert_eq!(std::fs::read(&path).unwrap(), before, "{statements}");
-        }
-    }
-    // The table of the schema version is the one that says a file is of a GDS: without it the file is
-    // not made one by a GDS that writes, when it holds another of the tables.
-    let dir = tempfile::tempdir().unwrap();
-    let storage = make();
-    storage.open(&config(&dir)).await.unwrap();
-    storage.close().await.unwrap();
-    drop(storage);
-    let path = dir.path().join("gds.db");
-    rusqlite::Connection::open(&path).unwrap().execute_batch("DROP TABLE meta").unwrap();
-    let before = std::fs::read(&path).unwrap();
-    for read_only in [true, false] {
-        let opened = make().open(&StorageConfig { read_only, ..config(&dir) }).await;
-        let refused = opened.map(|_| ()).expect_err("no table meta").to_string();
-        assert!(refused.contains("gds.db") && refused.contains("not a"), "{refused}");
-        assert_eq!(std::fs::read(&path).unwrap(), before);
-    }
-    // A database that holds other tables and indexes beside those of the GDS is opened as before.
-    let dir = tempfile::tempdir().unwrap();
-    let storage = make();
-    storage.open(&config(&dir)).await.unwrap();
-    storage.close().await.unwrap();
-    drop(storage);
-    let own = "CREATE TABLE notes (text TEXT); CREATE INDEX records_entity ON records (entity)";
-    rusqlite::Connection::open(dir.path().join("gds.db")).unwrap().execute_batch(own).unwrap();
-    for read_only in [true, false] {
-        let storage = make();
-        storage.open(&StorageConfig { read_only, ..config(&dir) }).await.unwrap();
-        storage.close().await.unwrap();
     }
 }
 
@@ -502,56 +362,6 @@ async fn a_damaged_database_is_refused_by_name_and_left_as_it_is() {
     }
 }
 
-/// SQLite goes on writing to a file that is no longer at its path, and what it commits there is lost
-/// with the file: such a commit is refused, so that the records are reported as not stored (STO-9).
-#[tokio::test]
-async fn a_database_no_longer_at_its_path_takes_no_record() {
-    let top = tempfile::tempdir().unwrap();
-    let (dir, moved) = (top.path().join("run"), top.path().join("moved"));
-    let path = dir.join("gds.db");
-    let opened = || async {
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir(&dir).unwrap();
-        let storage = make();
-        let cfg = StorageConfig { database: Some(path.clone()), ..config(&top) };
-        let run = storage.open(&cfg).await.unwrap();
-        storage.append(&[record(run.first_seq, run.run)]).await.unwrap();
-        (storage, record(run.first_seq + 1, run.run))
-    };
-    let refused = |result: groundkit_core::Result<()>, why: &str| {
-        let said = result.expect_err(why).to_string();
-        assert!(said.contains(path.to_str().unwrap()) && said.contains(why), "{said}");
-    };
-
-    // The directory of the run removed, as by `rm -rf`.
-    let (storage, next) = opened().await;
-    std::fs::remove_dir_all(&dir).unwrap();
-    refused(storage.append(std::slice::from_ref(&next)).await, "removed or renamed");
-    drop(storage);
-
-    // The database alone removed, the files beside it left.
-    let (storage, next) = opened().await;
-    std::fs::remove_file(&path).unwrap();
-    refused(storage.append(std::slice::from_ref(&next)).await, "removed or renamed");
-    drop(storage);
-
-    // Another file put under its name.
-    let (storage, next) = opened().await;
-    std::fs::rename(&path, dir.join("kept")).unwrap();
-    std::fs::write(&path, "").unwrap();
-    refused(storage.append(std::slice::from_ref(&next)).await, "replaced by another");
-    drop(storage);
-
-    // The directory renamed: nothing is stored until it has its name again, and then it holds both records.
-    let (storage, next) = opened().await;
-    std::fs::rename(&dir, &moved).unwrap();
-    refused(storage.append(std::slice::from_ref(&next)).await, "removed or renamed");
-    std::fs::rename(&moved, &dir).unwrap();
-    storage.append(std::slice::from_ref(&next)).await.unwrap();
-    assert_eq!(storage.query(&Query { limit: 10, ..Default::default() }).await.unwrap().records.len(), 2);
-    storage.close().await.unwrap();
-}
-
 /// SQLite writes on without an error to a database or a write-ahead log that someone emptied, and what is
 /// stored then cannot be read (STO-9): the next commit is refused, and so is every read and commit after it.
 #[tokio::test]
@@ -636,102 +446,6 @@ async fn a_read_that_finds_the_database_damaged_fails_the_commits_after_it() {
     assert_eq!(next.to_string(), said);
     assert_eq!(storage.query(&all).await.expect_err("a later query").to_string(), said);
     let _ = storage.close().await;
-}
-
-/// The write-ahead log of a database that is no longer at its path would be applied, by the next program to
-/// open it, to whatever database was put there: it is renamed, and the database put there keeps its records.
-#[tokio::test]
-async fn the_log_of_a_database_replaced_is_put_aside_and_the_other_database_keeps_its_records() {
-    let top = tempfile::tempdir().unwrap();
-    let records = |run: &groundkit_core::RunInfo, count: u64| -> Vec<Record> {
-        (0..count).map(|n| record(run.first_seq + n, run.run)).collect()
-    };
-    // Another database, closed, of 300 records.
-    let other = top.path().join("other.db");
-    let cfg = StorageConfig { database: Some(other.clone()), ..config(&top) };
-    let storage = make();
-    let run = storage.open(&cfg).await.unwrap();
-    storage.append(&records(&run, 300)).await.unwrap();
-    storage.close().await.unwrap();
-
-    let path = top.path().join("gds.db");
-    let cfg = config(&top);
-    let storage = make();
-    let run = storage.open(&cfg).await.unwrap();
-    storage.append(&records(&run, 50)).await.unwrap();
-    std::fs::rename(&other, &path).unwrap();
-
-    let next = record(run.first_seq + 50, run.run);
-    let said = storage.append(std::slice::from_ref(&next)).await.unwrap_err().to_string();
-    let aside = |suffix: &str| PathBuf::from(format!("{}.lost-run-1-{suffix}", path.display()));
-    assert!(said.contains("replaced by another") && said.contains(aside("wal").to_str().unwrap()), "{said}");
-    for suffix in ["wal", "shm"] {
-        assert!(aside(suffix).exists(), "{suffix}");
-        assert!(!PathBuf::from(format!("{}-{suffix}", path.display())).exists(), "{suffix}");
-    }
-    // The same answer from then on, and nothing more to rename.
-    assert_eq!(storage.append(std::slice::from_ref(&next)).await.unwrap_err().to_string(), said);
-
-    // What another program finds there, while this one still runs and after its end.
-    let count = || {
-        let conn = rusqlite::Connection::open(&path).unwrap();
-        conn.query_row("SELECT count(*) FROM records", [], |row| row.get::<_, i64>(0)).unwrap()
-    };
-    assert_eq!(count(), 300);
-    drop(storage);
-    assert_eq!(count(), 300);
-}
-
-/// No record may arrive between the replacement and the stop: the log is put aside at the stop as well,
-/// or it would stay beside the other database for the next program to apply.
-#[tokio::test]
-async fn the_log_of_a_database_replaced_is_put_aside_at_the_stop_when_no_record_came_after() {
-    let top = tempfile::tempdir().unwrap();
-    let records = |run: &groundkit_core::RunInfo, count: u64| -> Vec<Record> {
-        (0..count).map(|n| record(run.first_seq + n, run.run)).collect()
-    };
-    let other = top.path().join("other.db");
-    let cfg = StorageConfig { database: Some(other.clone()), ..config(&top) };
-    let storage = make();
-    let run = storage.open(&cfg).await.unwrap();
-    storage.append(&records(&run, 300)).await.unwrap();
-    storage.close().await.unwrap();
-
-    let path = top.path().join("gds.db");
-    let beside = |suffix: &str| PathBuf::from(format!("{}-{suffix}", path.display()));
-    let aside = |suffix: &str| PathBuf::from(format!("{}.lost-run-1-{suffix}", path.display()));
-    let storage = make();
-    let run = storage.open(&config(&top)).await.unwrap();
-    storage.append(&records(&run, 50)).await.unwrap();
-    let log = std::fs::read(beside("wal")).unwrap();
-    std::fs::rename(&other, &path).unwrap();
-    storage.close().await.unwrap();
-    drop(storage);
-
-    for suffix in ["wal", "shm"] {
-        assert!(aside(suffix).exists(), "{suffix}");
-        assert!(!beside(suffix).exists(), "{suffix}");
-    }
-    assert_eq!(std::fs::read(aside("wal")).unwrap(), log);
-    let conn = rusqlite::Connection::open(&path).unwrap();
-    assert_eq!(conn.query_row("SELECT count(*) FROM records", [], |row| row.get::<_, i64>(0)).unwrap(), 300);
-}
-
-/// A database given its name back after its log was put aside is not written to again: a commit would go to
-/// a log that is no longer beside it.
-#[tokio::test]
-async fn a_database_whose_log_was_put_aside_takes_no_record_when_it_has_its_name_again() {
-    let top = tempfile::tempdir().unwrap();
-    let path = top.path().join("gds.db");
-    let storage = make();
-    let run = storage.open(&config(&top)).await.unwrap();
-    storage.append(&[record(run.first_seq, run.run)]).await.unwrap();
-    std::fs::rename(&path, top.path().join("kept")).unwrap();
-    let next = record(run.first_seq + 1, run.run);
-    let said = storage.append(std::slice::from_ref(&next)).await.unwrap_err().to_string();
-    assert!(said.contains("removed or renamed") && said.contains("lost-run-1-wal"), "{said}");
-    std::fs::rename(top.path().join("kept"), &path).unwrap();
-    assert_eq!(storage.append(std::slice::from_ref(&next)).await.unwrap_err().to_string(), said);
 }
 
 /// A query with a text reads at most 100,000 rows for a page. The page that is full when it stops there

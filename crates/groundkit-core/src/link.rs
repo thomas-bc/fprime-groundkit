@@ -118,11 +118,7 @@ impl RawLog {
     /// How long the end of the link waits for the lines still queued.
     const END: Duration = Duration::from_secs(2);
 
-    /// `check` says whether `file` is still where its lines are kept.
-    pub(crate) fn new(
-        file: impl std::io::Write + Send + 'static,
-        check: impl Fn() -> std::io::Result<()> + Send + 'static,
-    ) -> std::io::Result<RawLog> {
+    pub(crate) fn new(file: impl std::io::Write + Send + 'static) -> std::io::Result<RawLog> {
         let (lines, queue) = std::sync::mpsc::channel::<String>();
         let (ended, done) = std::sync::mpsc::channel::<()>();
         let state = Arc::new(RawLogState::default());
@@ -132,8 +128,7 @@ impl RawLog {
             let _ended = ended;
             let mut file = file;
             for line in queue {
-                // A line written to a file that is no longer at its path is a line lost.
-                let result = check().and_then(|()| file.write_all(line.as_bytes()));
+                let result = file.write_all(line.as_bytes());
                 shared.queued.fetch_sub(line.len(), Ordering::SeqCst);
                 let mut unwritten = shared.unwritten.lock().unwrap_or_else(|e| e.into_inner());
                 match result {
@@ -250,13 +245,9 @@ impl Link {
     }
 
     /// A link that also writes every chunk received and sent to `raw_log` (LNK-7).
-    pub fn with_raw_log(
-        layers: Vec<Layer>,
-        status: Status,
-        raw_log: Option<(std::fs::File, crate::OpenedFile)>,
-    ) -> Link {
-        let raw_log = raw_log.and_then(|(file, opened)| {
-            RawLog::new(file, move || opened.check())
+    pub fn with_raw_log(layers: Vec<Layer>, status: Status, raw_log: Option<std::fs::File>) -> Link {
+        let raw_log = raw_log.and_then(|file| {
+            RawLog::new(file)
                 .inspect_err(|e| tracing::warn!(error = %e, "raw log not written: no thread to write it"))
                 .ok()
         });
@@ -714,7 +705,7 @@ mod tests {
     fn a_raw_log_that_stalls_holds_no_one_and_drops_what_it_cannot_queue() {
         let (let_through, stalled) = mpsc::channel();
         let (written, lines) = mpsc::channel();
-        let log = RawLog::new(Stalled { let_through: stalled, written }, || Ok(())).unwrap();
+        let log = RawLog::new(Stalled { let_through: stalled, written }).unwrap();
         // The writes of the link task, on a thread: before, the first one waited for the file.
         let (returned, writes) = mpsc::channel();
         let chunk = vec![0xab_u8; 1 << 20];
@@ -753,7 +744,7 @@ mod tests {
     fn a_line_written_with_others_waiting_does_not_start_the_warnings_again() {
         let (let_through, stalled) = mpsc::channel();
         let (written, lines) = mpsc::channel();
-        let log = RawLog::new(Stalled { let_through: stalled, written }, || Ok(())).unwrap();
+        let log = RawLog::new(Stalled { let_through: stalled, written }).unwrap();
         let chunk = vec![0xab_u8; 1 << 20];
         for _ in 0..12 {
             log.write("recv", &chunk);

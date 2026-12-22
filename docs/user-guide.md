@@ -698,18 +698,7 @@ About the database:
   not stop properly (its `gds.db-wal` is still there) also compare every index with its table, and the log
   says `checking the database and its indexes`: about 1.6 s for a million records (260 MB) already in the
   cache of the operating system, against 0.4 s for the check of the other starts.
-  A damaged file is refused by name and left as it is; so is one
-  that holds a view or a trigger, which no GDS writes (`not a database written by a GDS: it holds the view ...`).
-  So is one whose tables are not those a GDS writes: a table or a column that is missing, added, declared
-  as another type or in another order (`not a database this GDS reads: the table `records` has no column
-  `body`; it is left as it is: restore a copy or name another file`). A table that is missing is not made
-  again. Tables and indexes of yours beside those of the GDS are accepted.
-- While a GDS runs, and after one that was killed, what it stored is in `<file>-wal` beside the database (the
-  whole run, up to about 4 MB), not yet in the database file. Copy, archive or attach the two together.
-  `gds.db` alone is then a database with no table, or one that lacks its last records: `--replay` refuses the
-  first by name (`not a GDS database: it holds no table, and what a GDS that was killed or still runs has
-  stored is in <file>-wal, which is not beside it: copy the two files together`) and cannot tell the
-  second. A GDS that stopped in order leaves one file.
+  A damaged file is refused by name and left as it is.
 - A record whose stored body is not JSON, or whose stored meta is not a JSON object, is served with
   `storage_error` in its place ([API](api.md#records)), and the log counts these records in one warning when
   the database is opened.
@@ -723,11 +712,6 @@ About the database:
   next one, so the gap records of the database cover every record that is not in it. The key
   `commit_timeout_ms` of the configuration file changes the 2 s (2000): 1 or more; 0 is refused at start and
   by `check`, since no commit would be in time.
-- A database that is no longer at its path (the run directory or the file removed, renamed, or replaced by
-  another file during the run) is a failed storage too, from the next record on: the status says
-  `failed: <path>: the file was removed or renamed`, the log says so once (as does a warning of the status), and records are shown live, marked
-  as not stored. The GDS neither stops nor makes the file again. The raw log is treated the same way, with
-  the warning `raw log not written`. A directory that is given its name back is written to again.
 - A database or a write-ahead log that is shorter than after the last commit (emptied by another program),
   or that SQLite reports as malformed, as not a database or with a disk I/O error, is damaged: the status says
   `failed: <path>: the file was made shorter (...)` or `failed: <path>: sqlite: ...`, and the GDS neither
@@ -739,11 +723,6 @@ About the database:
   takes no write (frozen, a network mount that hangs), such a request answers 503 `storage_failed` after
   that time, `events` and `channels` end with the error, and the status, commanding and the streams of new
   records go on.
-- When the database file alone is no longer at its path and its write-ahead log still is, the log would be
-  applied to whatever database is put there. The GDS renames `<file>-wal` and `<file>-shm` to
-  `<file>.lost-run-<run>-wal` and `<file>.lost-run-<run>-shm`, deletes nothing, names them in the storage
-  failure, and does not write to that database again in this run, even if it is given its name back. When
-  no record arrives before the GDS stops, it renames them as it stops and names them in the log.
 - `raw.log` is written behind the link, by a thread of its own, so that a file system that stalls does not
   hold the link. Up to 16 MiB of lines wait for the file; beyond that, lines are dropped, and the log says
   `raw log not written` with their number at most every 10 seconds, then `raw log written again`. A stop
@@ -756,9 +735,7 @@ With `--logs <directory>` (default `logs`) every run has its own directory, `<lo
 | File | Content |
 |---|---|
 | `gds.db` | The records, unless `--database` names another file |
-| `gds.db-wal`, `gds.db-shm` | While the GDS runs and after it was killed: the write-ahead log of `gds.db`, which holds the records not yet moved into it. A stop in order moves them and removes both |
 | `raw.log` | The bytes received from and sent to the link |
-| `gds.db.lost-run-<run>-wal`, `-shm` | Only after `gds.db` was removed or replaced during the run: the write-ahead log of the lost database, put aside so that no other database takes it |
 | `app.log` | The output of the application started with `--app` or `--deployment` |
 | `files/downlink/` | Downlinked files. The name is the path the flight software gives, without a leading `./` or `/` and with `_` for each `/` (`./DpCat/a.fdp` is `DpCat_a.fdp`); a name that would start with a dot takes a `_` before it |
 | `files/uplink/` | Each file uploaded through the page or the API while it waits and is sent; removed when its uplink ends |

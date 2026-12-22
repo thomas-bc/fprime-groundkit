@@ -113,27 +113,6 @@ def test_dev_gds_replays_a_database_and_page_shot_pictures_its_tabs(groundkit_bi
     assert Path(database).stat().st_size and not os.path.exists(f"{database}-wal"), "the database given was opened"
 
 
-def test_dev_gds_replays_the_database_of_a_killed_gds_with_its_log(groundkit_bin, ref_bin, dictionary, out):
-    gds = Gds(groundkit_bin, f"{out}/recorded", dictionary=dictionary)
-    ref = start_ref(ref_bin, gds)
-    try:
-        gds.wait_for_telemetry()
-        after = gds.client.cursor()
-        gds.send(NO_OP)
-        gds.wait_for_event("OpCodeCompleted", after)
-        database = f"{gds.run_dir()}/gds.db"
-    finally:
-        stop(ref)
-        gds.kill()
-    assert os.path.getsize(f"{database}-wal"), "a killed GDS leaves its records in the log"
-    tool, state = dev_gds(groundkit_bin, out, "--replay", database)
-    try:
-        listed = subprocess.run([groundkit_bin, "events", "--url", state["url"], "--history", "--no-follow"], capture_output=True, text=True)
-        assert "OpCodeCompleted" in listed.stdout, listed
-    finally:
-        stop(tool)
-
-
 def test_a_degraded_link_loses_and_corrupts_bytes_and_the_gds_keeps_decoding(groundkit_bin, ref_bin, dictionary, out):
     gds = Gds(groundkit_bin, out, dictionary=dictionary)
     proxy = Proxy(gds.link_port, Faults(drop=0.05, corrupt=0.2))
