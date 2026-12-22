@@ -170,6 +170,11 @@ asked for them: a client that closes its connection during a write leaves no par
 send without a record. The record is numbered before the next write can start, so the records of sends made at
 once are in the order of their bytes on the link.
 
+One rule holds for every sender, in the link writer: a frame is written whole, or the connection is dropped and
+opened again, with a `status` record that says why. A write that fails, passes its time limit, or is given up
+by its caller part-way (`write abandoned`) all end so: no later frame follows part of one. A file uplink
+that ends with `no progress` while a packet is being written is such a case.
+
 A command sent while the link is down is refused, never queued. File uplink is a handler that owns its queue
 and sends packets with `Uplink::send_packet`; a raw send is recorded as `raw.sent`.
 

@@ -171,6 +171,10 @@ First version.
 - A send whose client goes away during the write (a `POST /raw` whose connection is closed) is finished
   and recorded, or fails and drops the connection as any failed write: part of a frame was left on the link
   with no record. The records of sends made at once by several clients are in the order of their bytes on the link.
+- A file uplink that ends with `no progress for ... s` while one of its packets is being written (`--files-timeout`
+  under the 5 s of a write, a receiver that stopped reading) no longer leaves part of a frame on the link
+  with the next command inside it: the write ends as any failed write, the connection is dropped and opened
+  again, and the `raw.sent` record of the packet says `failed`. The same holds for any write given up part-way.
 
 ### Page
 
