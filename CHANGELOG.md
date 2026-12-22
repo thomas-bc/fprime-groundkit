@@ -144,6 +144,7 @@ First version.
   problems of another GDS at the same address whose run has the same number. `gds.run` has `started`.
 - A value the browser holds for what `Clear All` cleared that is not a sequence number is not used: it
   ended the Advanced tab.
+- Advanced keeps the last 200,000 problems in the page, as Events keeps its events; it kept every one.
 
 ### Tools
 

@@ -16,7 +16,7 @@ error or a console error.
 | `test_sequences.py` | the editor and its errors; Build; a sequence uplinked and run; completion |
 | `test_dashboard.py` | a definition file refused or shown live; the dashboard last loaded; what a definition names wrongly; a channels widget whose read of the latest values failed |
 | `test_plugins.py` | `examples/browser-gds` (the stock GDS plus a tab whose element throws and a widget type): an error panel names the plugin, the other tabs work |
-| `test_tables.py` | no `Ref`: the test is the flight side. 120,000 events in the shared table, the order of a sorted column, a held table that is full, a stored setting of another type, a column that throws for a row, CSV export, the theme, the problems of the Advanced tab, a stored run, a stream the server ends, a restart without `--database`, `Clear All` before another GDS at the address, the link going down |
+| `test_tables.py` | no `Ref`: the test is the flight side. 120,000 events in the shared table, the order of a sorted column, a held table that is full, a stored setting of another type, a column that throws for a row, CSV export, the theme, the problems of the Advanced tab, a stored run, a stream the server ends, a restart without `--database`, `Clear All` before another GDS at the address, 200,500 problems, the link going down |
 
 `pages.py` holds what the tests do in the page (show a tab, read a table); `conftest.py` the GDS, `Ref` and
 the page. Screenshots are written to the output directory of the test (`target/check/tests/browser/...`).

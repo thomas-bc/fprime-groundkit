@@ -4,6 +4,7 @@ import { LitElement, html } from "/ui/lit.js";
 
 // The record kinds that tell of a problem: the error list.
 const PROBLEMS = ["gds.decode_error", "gds.unknown_packet", "raw.discarded", "gds.plugin_fault", "gds.storage_gap"];
+const KEEP = 200000; // problems kept in the page; older ones stay in the record API
 
 class AdvancedTab extends LitElement {
   static properties = { status: { state: true }, kinds: { state: true }, runs: { state: true }, message: { state: true }, version: { state: true } };
@@ -61,6 +62,7 @@ class AdvancedTab extends LitElement {
     };
     this.stopProblems = this.gds.records.follow({ kinds: PROBLEMS, afterSeq: 0 }, (records) => {
       this.problems.push(...records.filter((r) => BigInt(r.seq) > cleared()));
+      if (this.problems.length > KEEP) this.problems.splice(0, this.problems.length - KEEP);
       this.version += 1;
     });
     this.gds.api.get("/kinds").then((kinds) => { this.kinds = kinds; }).catch((e) => { this.message = e.message; });

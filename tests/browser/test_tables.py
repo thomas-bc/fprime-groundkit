@@ -602,6 +602,21 @@ def test_a_page_that_cannot_read_the_list_of_tabs_says_so(browser, gds):
         page.close()
 
 
+def test_the_problems_of_advanced_are_limited_as_the_events_are(page, gds):
+    """Events, the command history and a chart keep 200,000 rows in the page. The problems had no limit: a
+    page left open on a link that carries noise kept every one of them."""
+    keep = 200000
+    known = gds.client.status()["counters"].get("kind.gds.unknown_packet", 0)
+    gds.link.sendall(b"".join(frame(struct.pack(">HI", 99, n)) for n in range(keep + 500)))
+    wait_for("the problems", lambda: gds.client.status()["counters"].get("kind.gds.unknown_packet", 0) == known + keep + 500, 120)
+    newest = gds.client.status()["cursor"]
+    page.reload()
+    page.wait_for_selector("body[data-ready=true]")
+    show(page, "advanced")
+    page.wait_for_function(f"() => (document.querySelector('advanced-tab').problems.at(-1) || {{}}).seq === '{newest}'", timeout=120000)
+    assert page.evaluate("document.querySelector('advanced-tab').problems.length") == keep
+
+
 def test_the_header_says_so_when_the_link_goes_down(page, gds):
     """Last in this file: the flight side leaves."""
     gds.link.close()
