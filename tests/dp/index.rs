@@ -33,6 +33,23 @@ impl Watched {
         Watched { dir, index: Index::new(options), dict, start: Instant::now() }
     }
 
+    /// The same, with a dictionary whose time context has 64 bits.
+    fn with_a_wide_time_context(name: &str) -> Watched {
+        let mut watched = Watched::new(name);
+        let text = std::fs::read_to_string(data_dir().join("dictionary_ref.json")).unwrap();
+        let mut json: Value = groundkit_core::serde_json::from_str(&text).unwrap();
+        let wide = json!({"name": "U64", "kind": "integer", "size": 64, "signed": false});
+        let definitions = json["typeDefinitions"].as_array_mut().unwrap();
+        let context = definitions.iter_mut().find(|d| d["qualifiedName"] == "FwTimeContextStoreType").unwrap();
+        context["type"] = wide.clone();
+        context["underlyingType"] = wide;
+        let file = watched.dir.join("dictionary.json");
+        std::fs::write(&file, json.to_string()).unwrap();
+        watched.dict = DpDictionary::load(file.to_str().unwrap()).unwrap();
+        std::fs::remove_file(file).unwrap();
+        watched
+    }
+
     fn write(&self, name: &str, content: &[u8]) {
         std::fs::write(self.dir.join(name), content).unwrap();
     }
@@ -179,6 +196,42 @@ fn products_that_fail_validation_are_listed_with_the_error() {
     assert_eq!(error("large.fdp"), "Data product is over the size limit of 4096 bytes");
     // A product of another deployment: its header does not fit this dictionary.
     assert!(!error("other-dictionary.fdp").is_empty());
+}
+
+/// `product` with a time context of 8 bytes holding `context`, and the header checksum that goes with it.
+fn with_time_context(product: &[u8], context: u64) -> Vec<u8> {
+    // Descriptor (2), identifier (4), priority (4), time base (2), then the context.
+    let (at, header) = (12, 61);
+    let mut wide = product[..at].to_vec();
+    wide.extend_from_slice(&context.to_be_bytes());
+    wide.extend_from_slice(&product[at + 1..header - 4]);
+    let checksum = crc32(&wide);
+    wide.extend_from_slice(&checksum.to_be_bytes());
+    wide.extend_from_slice(&product[header..]);
+    wide
+}
+
+#[test]
+fn a_time_beyond_32_bits_is_listed_as_an_error_and_one_within_is_the_flight_time() {
+    let mut watched = Watched::with_a_wide_time_context("wide-time");
+    let good = product("DpDemoUncompressed.fdp");
+    watched.write("within.fdp", &with_time_context(&good, u64::from(u32::MAX)));
+    watched.write("beyond.fdp", &with_time_context(&good, 1 << 32));
+    watched.scan_at(0.0);
+    let records = watched.scan_at(2.0);
+    assert_eq!(records.len(), 2);
+    let record = |name: &str| records.iter().find(|record| record.body["name"] == name).unwrap();
+    let within = record("within.fdp");
+    assert_eq!(within.body["error"], Value::Null);
+    assert_eq!(within.body["valid"], true);
+    assert_eq!(within.flight_time.map(|time| time.context), Some(u32::MAX));
+    let beyond = record("beyond.fdp");
+    assert_eq!(beyond.body["error"], "Flight time: context 4294967296 does not fit 32 bits");
+    assert_eq!(beyond.body["valid"], false);
+    assert_eq!(beyond.flight_time, None);
+    // The header fields are kept as they are in the file.
+    assert_eq!(beyond.body["time"]["context"], 4294967296u64);
+    assert_eq!(beyond.body["records"], within.body["records"]);
 }
 
 #[cfg(unix)]

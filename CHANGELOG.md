@@ -29,7 +29,8 @@ First version.
 - `fprime-gk skill` prints an Agent Skill (`SKILL.md`) on operating a GDS, for the AI agent of a user to install.
 - A failing decoder, handler, adapter or storage is reported and contained; the rest keeps running.
 - The time base and the time context of a flight time are kept up to 32 bits (`FwTimeBaseStoreType`,
-  `FwTimeContextStoreType`); a value beyond 32 bits is a decode error.
+  `FwTimeContextStoreType`); a value beyond 32 bits is a decode error, and a data product with such a value
+  is listed as not valid, with that error.
 - File transfer over CFDP class 1 with `Svc.Ccsds.CfdpManager`: `--files-protocol cfdp`, with
   `--files-cfdp-ground-entity` and `--files-cfdp-flight-entity`. Uplink through the same queue and
   `file-uplink`; a downlink is started by the flight command `SendFile`
