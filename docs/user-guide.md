@@ -263,6 +263,10 @@ returns at once. With the defaults (256 bytes per packet, 0.05 s between two pac
 more takes longer than that: give a larger `--timeout`. When the wait ends the file is still in the queue and
 its uplink goes on; `fprime-gk files queue` shows it.
 
+A file of the queue starts when the flight software has answered for the one before. When the flight software
+sends no `FileReceived` (a deployment whose events are filtered, for one), each file starts up to 2 s after
+the one before.
+
 When the link drops, the file being sent fails and the queue is paused. It stays paused when the link is back,
 until `fprime-gk files resume` or `Unpause` in the Uplink tab: a file queued meanwhile is not sent, and
 `fprime-gk file-uplink` ends at its timeout. `fprime-gk files queue` and the Uplink tab say `paused`.

@@ -134,6 +134,8 @@ First version.
   429 `queue_full` beyond 100 files or 1 GiB waiting or arriving; without `--logs` and `--files-directory` transfers are refused.
 - Uplink with file packets: a file for a destination whose previous file the flight software has not answered
   for yet waits for that answer (2 s at most), so each of two uplinks to one destination gets its own outcome.
+- Uplink with file packets: every file of the queue waits for the answer of the flight software about the one
+  before. When the flight software sends no `FileReceived`, each file starts up to 2 s after the one before.
 - A request with the header `x-groundkit-run` that names a run that is no longer the live one answers 409
   `run_changed`; a file route of a GDS that has no directory for files answers 507 `no_directory`.
 - Page modules: a tab module exports `{ element, live? }`; `gds.records.follow` is the one way to read
