@@ -216,8 +216,8 @@ meets in part:
 | CLI-4 | There is no bridge (`fprime-comm-bridge`) |
 | CLI-6 | `fprime-gk --version` prints the version of the GDS only |
 | DP-1 | Data products are indexed from the watched directory only. A downlinked product is listed when `--data-products-dir` is the downlink directory |
-| API-2 | There is no OpenAPI document. [api.md](api.md) is written by hand |
 | STO-12 | On macOS, and for a database in a directory that cannot be written, a replay does not follow a GDS that starts on its database ([Checks](#checks)) |
+| API-2 | There is no OpenAPI document. [api.md](api.md) is written by hand |
 | SEC-5 | The address of the client is not recorded |
 | MNT-9 | On macOS the release workflow builds the wheels and runs a part of the tests, not all of them, and not on every change |
 
