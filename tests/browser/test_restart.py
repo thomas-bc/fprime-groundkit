@@ -41,7 +41,7 @@ def test_a_page_open_across_a_restart_moves_to_the_new_live_run_and_a_stored_run
     expect(page.locator("#gds-state .badge")).to_have_text("unreachable", timeout=10000)
     gds.start()
     # Run 2 is the live one everywhere: the notice, the selector, the footer, the events, the command sent.
-    expect(page.locator("#notice")).to_contain_text("run 1 is over", timeout=30000)
+    expect(page.locator("#notice")).to_contain_text(re.compile(r"run 1, started [-0-9]{10} [:0-9]{8}, is over"), timeout=30000)
     page.wait_for_selector("body[data-ready=true]")
     expect(page.locator("#run-select option:checked")).to_have_text("Run 2 (live)")
     expect(page.locator("#status")).to_contain_text("Run 2")
@@ -252,3 +252,15 @@ def test_the_restart_is_said_once_and_not_over_a_run_chosen_later_or_in_a_new_wi
     expect(page.locator("#stored-run")).to_be_visible()
     page.wait_for_selector("body[data-ready=true]")
     expect(page.locator("#notice")).to_be_hidden()
+
+
+
+def test_the_restart_notice_names_the_run_that_is_over_by_the_time_it_started(page, gds):
+    """It said `run 1 is over` and no more: without `--database` the new live run is run 1 as well."""
+    was = gds.client.status()
+    over = f"run {was['run']}, started {was['started'][:19].replace('T', ' ')}, is over"
+    gds.stop()
+    gds.start()
+    expect(page.locator("#notice")).to_contain_text("The GDS was restarted: " + over, timeout=30000)
+    page.wait_for_selector("body[data-ready=true]")
+    assert gds.client.status()["started"] != was["started"]

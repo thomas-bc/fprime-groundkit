@@ -301,7 +301,8 @@ one filled with orange.
   the page then shows the records and the dictionary of that run, read only. Nothing new arrives and nothing
   can be sent. Uplink, Downlink, Charts, Logs and Sequences work on the live GDS only; in a stored run each says
   so in place of its content. When the GDS is restarted, with or without `--database`, a page left open is
-  loaded again on the new live run and says so, once: the notice goes with `Dismiss`, when the page is loaded
+  loaded again on the new live run and says so, once, naming the run that is over with the time it started
+  (without `--database` the new run is run 1 as well): the notice goes with `Dismiss`, when the page is loaded
   again or another run is chosen, and is not in a window opened from the page. One that shows a stored run
   stays on it. What is pressed in the page before it learns of the restart is refused by the GDS and not
   sent. An address that names a run the database does not hold says so; the run selector offers the runs it
