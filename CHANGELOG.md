@@ -64,6 +64,9 @@ First version.
   field with a width above 512.
 - A field of a format string that does not fit its value (`{c}` with -1) is left as written, and the fields
   after it are filled: they were left as written too.
+- The text of a channel that is an array or a structure (`display_text`, which `fprime-gk channels`, the
+  REPL and the TUI print) has each member without a format string as the record has it: `[0,1]`, where it
+  was `["0","1"]`. A 64-bit integer stays text, as in the value.
 
 ### Page
 

@@ -329,8 +329,32 @@ fn element_and_member_format_strings_are_applied_to_channel_values() {
     ];
     let ty = Type::Struct { name: "S".into(), members };
     let value = json!({"ratio": 1.5, "pair": [1, 2], "inner": [1, 2], "plain": 7});
-    let expected = r#"{"ratio":"1.50 V","pair":["001","002"],"inner":["0x1","0x2"],"plain":"7"}"#;
+    let expected = r#"{"ratio":"1.50 V","pair":["001","002"],"inner":["0x1","0x2"],"plain":7}"#;
     assert_eq!(dict.display_channel(&ty, &value), expected);
+    let members = json!({"ratio": "1.50 V", "pair": ["001", "002"], "inner": ["0x1", "0x2"], "plain": "7"});
+    assert_eq!(dict.display_channel_members(&ty, &value), Some(members));
+}
+
+/// Without a format string the text of an array or a struct is its value: `[0,1]`, not `["0","1"]`.
+/// A 64-bit integer is text in the value (API-4), and stays so.
+#[test]
+fn members_without_a_format_string_are_shown_as_the_record_has_them() {
+    let dict = dict();
+    let array = |element: Type| Type::Array { name: "A".into(), size: 2, element: Box::new(element), format: None };
+    assert_eq!(dict.display_channel(&array(Type::U32), &json!([0, 1])), "[0,1]");
+    assert_eq!(dict.display_channel(&array(Type::Float { bits: 32 }), &json!([0.5, "NaN"])), r#"[0.5,"NaN"]"#);
+    assert_eq!(dict.display_channel(&array(Type::Bool), &json!([true, false])), "[true,false]");
+    assert_eq!(dict.display_channel(&array(Type::String { max: 8 }), &json!(["a", "b"])), r#"["a","b"]"#);
+    let wide = dict.decode(&array(Type::Int { bits: 64, signed: false }), &mut Reader::new(&[0xff; 16])).unwrap();
+    let text = r#"["18446744073709551615","18446744073709551615"]"#;
+    assert_eq!(
+        (
+            wide.to_string().as_str(),
+            dict.display_channel(&array(Type::Int { bits: 64, signed: false }), &wide).as_str()
+        ),
+        (text, text)
+    );
+    assert_eq!(dict.display_channel_members(&array(Type::U32), &json!([0, 1])), Some(json!(["0", "1"])));
 }
 
 #[test]
