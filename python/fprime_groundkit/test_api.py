@@ -241,9 +241,16 @@ class TestApi:
 
     def _read(self):
         """File every record after the starting cursor, resuming after the last one seen."""
-        failures = 0
+        failures, connected = 0, False
         while not self._stop.is_set():
             try:
+                newest = self.client.cursor() if connected else None
+                if newest is not None and newest < self._last_seq:
+                    self.__reader_ended(ConnectionError(
+                        f"the GDS was restarted with another database (its newest record is {newest}, "
+                        f"the last one received was {self._last_seq})"))
+                    return
+                connected = True
                 self._stream = self.client.stream(list(KINDS), after_seq=self._last_seq)
                 for record in self._stream:
                     failures = 0
@@ -262,11 +269,14 @@ class TestApi:
             except Exception as error:  # noqa: BLE001 - reported to the test thread
                 failures += 1
                 if failures > 20:
-                    self._reader_error = error
-                    with self._changed:
-                        self._changed.notify_all()
+                    self.__reader_ended(error)
                     return
             self._stop.wait(0.1)
+
+    def __reader_ended(self, error):
+        self._reader_error = error
+        with self._changed:
+            self._changed.notify_all()
 
     def _alive(self):
         if self._reader_error is not None:
@@ -692,6 +702,7 @@ class TestApi:
     def __search(self, name, history, start, timeout, accept, result):
         """Feed `accept` the history from `start`, then new arrivals, until it returns True or time runs out."""
         with self._changed:
+            self._alive()
             current = [] if start == self.NOW else history._from(start)
             seen = len(history.arrivals)
         if accept(current, True):

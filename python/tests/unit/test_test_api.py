@@ -169,6 +169,18 @@ def test_an_awaited_sequence_has_nothing_before_its_start_time(gds, api):
     assert api.telemetry_history.size() == 2
 
 
+def test_a_gds_restarted_with_an_empty_database_is_reported(gds, api):
+    for code in (1, 2, 3):
+        gds.event("a.b.Done", {"code": code})
+    api.assert_event_count(3, "a.b.Done", timeout=5)
+    gds.restart()
+    with pytest.raises(ConnectionError, match="restarted with another database"):
+        api.await_event("a.b.Done", timeout=5)
+    gds.event("a.b.Done", {"code": 4})
+    with pytest.raises(ConnectionError):
+        api.assert_event_count(0, "a.b.Done", start=3)
+
+
 def test_histories_clear_and_report_new_items(gds, api):
     gds.event("a.b.Done", {"code": 1}, seconds=50)
     gds.event("a.b.Done", {"code": 2}, seconds=40)

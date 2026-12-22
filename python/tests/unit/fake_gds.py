@@ -2,6 +2,7 @@
 import base64
 import hashlib
 import json
+import socket
 import struct
 import threading
 import urllib.parse
@@ -74,6 +75,14 @@ class FakeGds:
     def close(self):
         self.server.shutdown()
         self.server.server_close()
+
+    def restart(self):
+        """Forget the records and cut the streams, as a GDS started again does."""
+        with self.lock:
+            self.records.clear()
+            sockets, self.sockets = self.sockets, []
+        for _, connection in sockets:
+            connection.shutdown(socket.SHUT_RDWR)
 
     # What the test publishes.
 
