@@ -24,6 +24,7 @@ use groundkit_core::{
 };
 use groundkit_dictionary::{Dictionary, Type};
 use stage::{Apids, SpaceDataLink, SpacePacket, SpacePacketSplitter, Stage};
+use std::collections::HashMap;
 use std::sync::Arc;
 
 pub const META_SCID: &str = "ccsds.scid";
@@ -175,6 +176,16 @@ impl FramingLayer for SpaceDataLinkLayer {
     }
 }
 
+/// A count that does not follow the one before; `counts` is how many values the count has.
+fn gap(of: String, received: u32, expected: u32, counts: u32) -> Deframed {
+    let ahead = (received + counts - expected) % counts;
+    let meaning = match ahead < counts / 2 {
+        true => format!("{ahead} missing"),
+        false => "repeated or out of order".to_string(),
+    };
+    Deframed::Gap { reason: format!("{of}: count {received} received, {expected} expected ({meaning})") }
+}
+
 fn warn(warnings: Vec<String>) {
     for warning in warnings {
         tracing::warn!("{}", warning.trim_start_matches("[WARNING] "));
@@ -203,6 +214,10 @@ impl Deframe for SpaceDataLink {
                 };
                 out.push(Deframed::Discarded { bytes: step.discarded.into(), reason: reason.to_string() });
             }
+            for (received, expected) in self.jumps.drain(..) {
+                let frames = format!("TM frames of virtual channel {}", self.vcid);
+                out.push(gap(frames, received.into(), expected.into(), 1 << 8));
+            }
             for (bytes, reason) in self.incomplete.drain(..) {
                 out.push(Deframed::Discarded { bytes: bytes.into(), reason: reason.to_string() });
             }
@@ -230,6 +245,7 @@ impl SpacePacketLayer {
         Box::new(SpacePacketFraming {
             stream: self.stream,
             packet: SpacePacket::sharing(self.apids.clone(), self.counts.clone()),
+            received: Default::default(),
         })
     }
 }
@@ -264,6 +280,7 @@ impl FramingLayer for SpacePacketLayer {
         Box::new(SpacePacketFraming {
             stream: self.stream,
             packet: SpacePacket::sharing(self.apids.clone(), Default::default()),
+            received: Default::default(),
         })
     }
 }
@@ -271,6 +288,9 @@ impl FramingLayer for SpacePacketLayer {
 struct SpacePacketFraming {
     stream: bool,
     packet: SpacePacket,
+    /// The last sequence count this connection received of each application identifier. Not the shared
+    /// counts: those also advance with what is sent.
+    received: HashMap<u16, u16>,
 }
 
 impl Frame for SpacePacketFraming {
@@ -296,6 +316,13 @@ impl Deframe for SpacePacketFraming {
             let step = self.packet.deframe(&whole, &mut warnings);
             discard(step.discarded, out);
             if let (Some(payload), Some(header)) = (step.packet, self.packet.last) {
+                let counts = stage::SEQUENCE_COUNT_MAXIMUM;
+                let expected =
+                    self.received.insert(header.apid, header.seq_count).map(|last| (u32::from(last) + 1) % counts);
+                if let Some(expected) = expected.filter(|expected| *expected != u32::from(header.seq_count)) {
+                    let packets = format!("Space Packets of APID {}", header.apid);
+                    out.push(gap(packets, header.seq_count.into(), expected, counts));
+                }
                 let meta = PacketMeta::default()
                     .with(META_APID, MetaValue::U64(header.apid.into()))
                     .with(META_SEQ_COUNT, MetaValue::U64(header.seq_count.into()));
@@ -361,6 +388,7 @@ mod tests {
                 match item {
                     Deframed::Packet { bytes, .. } => packets.extend_from_slice(&bytes),
                     Deframed::Discarded { bytes, reason } => discarded.push((bytes.to_vec(), reason)),
+                    Deframed::Gap { .. } => {}
                 }
             }
         }
@@ -487,5 +515,88 @@ mod tests {
         assert_eq!(layer(&[("scid", "0x3FF")], None).unwrap().scid, 0x3FF);
         assert_eq!(layer(&[], Some(("ComCfg.SpacecraftId", 0x3FF))).unwrap().scid, 0x3FF);
         assert_eq!(layer(&[("scid", "0x44")], Some(("ComCfg.SpacecraftId", 0x444))).unwrap().scid, 0x44);
+    }
+
+    /// The gaps the layer reports for what is received, each call one read of the link.
+    fn gaps(layer: &dyn FramingLayer, received: &[Vec<u8>]) -> Vec<String> {
+        let mut deframer = layer.deframer(&PeerInfo::default());
+        let mut gaps = Vec::new();
+        for bytes in received {
+            let (mut buffer, mut out) = (BytesMut::from(&bytes[..]), Vec::new());
+            deframer.deframe(&mut buffer, &mut out).unwrap();
+            gaps.extend(out.into_iter().filter_map(|item| match item {
+                Deframed::Gap { reason } => Some(reason),
+                _ => None,
+            }));
+        }
+        gaps
+    }
+
+    #[test]
+    fn a_tm_frame_count_that_does_not_follow_the_last_one_is_reported() {
+        let mut cfg = PluginConfig::default();
+        cfg.set("frame-size", "32");
+        let layer = SpaceDataLinkLayer::new(&cfg, &groundkit_core::testing::empty_dictionary()).unwrap();
+        let frames = |counts: &[u8]| -> Vec<Vec<u8>> {
+            counts
+                .iter()
+                .map(|count| tm(*count, 0, &[space_packet(1, 12, 0x5A), space_packet(2, 12, 0xB2)].concat()))
+                .collect()
+        };
+        let of = "TM frames of virtual channel 1: count";
+        // The first frame of a connection follows none; the count goes from 255 to 0.
+        assert_eq!(gaps(&layer, &frames(&[254, 255, 0, 1])), [""; 0]);
+        // Three frames lost, without a packet cut by the loss.
+        assert_eq!(gaps(&layer, &frames(&[7, 11, 12])), [format!("{of} 11 received, 8 expected (3 missing)")]);
+        assert_eq!(gaps(&layer, &frames(&[255, 2])), [format!("{of} 2 received, 0 expected (2 missing)")]);
+        // A frame received twice; two frames swapped.
+        assert_eq!(
+            gaps(&layer, &frames(&[7, 7, 8])),
+            [format!("{of} 7 received, 8 expected (repeated or out of order)")]
+        );
+        assert_eq!(
+            gaps(&layer, &frames(&[5, 7, 6, 8])),
+            [
+                format!("{of} 7 received, 6 expected (1 missing)"),
+                format!("{of} 6 received, 8 expected (repeated or out of order)"),
+                format!("{of} 8 received, 7 expected (1 missing)"),
+            ]
+        );
+        // Every packet of the frames is given: a gap drops nothing.
+        let (packets, discarded) = deframed(&frames(&[5, 7, 6, 8, 8]));
+        assert_eq!((packets.len(), discarded), (5 * 24, vec![]));
+    }
+
+    #[test]
+    fn a_sequence_count_that_does_not_follow_the_last_one_of_its_identifier_is_reported() {
+        let layer = SpacePacketLayer { stream: false, apids: Apids::default(), counts: Default::default() };
+        let packet = |apid: u16, count: u16| {
+            let mut packet = space_packet(apid, 12, 0x5A);
+            packet[2..4].copy_from_slice(&(0xC000 | count).to_be_bytes());
+            packet
+        };
+        let of = |apid: u16| format!("Space Packets of APID {apid}: count");
+        // The first packet of an identifier in a connection follows none; the count goes from 16383 to 0.
+        let received = [packet(1, 16382), packet(2, 40), packet(1, 16383), packet(1, 0), packet(2, 41)];
+        assert_eq!(gaps(&layer, &received), [""; 0]);
+        let received = [packet(1, 16), packet(2, 40), packet(1, 19), packet(2, 41), packet(1, 19), packet(1, 20)];
+        assert_eq!(
+            gaps(&layer, &received),
+            [
+                format!("{} 19 received, 17 expected (2 missing)", of(1)),
+                format!("{} 19 received, 20 expected (repeated or out of order)", of(1)),
+            ]
+        );
+        // A packet sent on an identifier takes a count of the run, and none of what is received.
+        let mut deframer = layer.deframer(&PeerInfo::default());
+        let mut framer = layer.framer();
+        let mut out = Vec::new();
+        for count in 7..10 {
+            deframer.deframe(&mut BytesMut::from(&packet(3, count)[..]), &mut out).unwrap();
+            framer.frame(&[0, 3, 0xAA], &PacketMeta::default(), &mut BytesMut::new()).unwrap();
+        }
+        let kinds: Vec<&str> =
+            out.iter().map(|item| if let Deframed::Packet { .. } = item { "packet" } else { "other" }).collect();
+        assert_eq!(kinds, ["packet"; 3]);
     }
 }

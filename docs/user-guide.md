@@ -255,6 +255,12 @@ bytes discarded, or 8192 bytes received, on a connection that gave no packet a d
 says so once, in its log and in the warnings of its status (in the second case the dictionary may be the
 cause as well, and the warning names both).
 
+With CCSDS framing, a TM frame count or a Space Packet sequence count that does not follow the one before it
+tells of frames or packets lost, repeated or out of order. Each is a `gds.sequence_gap` record of the run,
+with the count received and the one expected in its `reason` (`GET /api/v1/records?kind=gds.sequence_gap`,
+the `gds` log), and `sequence_gaps` of the status counts them. Nothing is dropped or put back in order for
+it; the first frame, and the first packet of an application identifier, of a connection follow none.
+
 ### The configuration file
 
 The options of the GDS can be set in a TOML file, `fprime-gk.toml` in the current directory or the one named

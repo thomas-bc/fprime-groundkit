@@ -137,3 +137,65 @@ def test_a_link_that_damages_bytes_costs_the_frames_it_touched_and_is_read_again
     assert all(event in rest for event in got), "an event is decoded that Ref did not send, or out of order"
     assert not gds.records(PROBLEMS), "a damaged packet reached a decoder"
     gds.healthy()
+
+
+class Frames:
+    """A link that passes whole TM frames and, after `begin`, loses or swaps the frames at chosen places."""
+
+    def __init__(self, size, harm, at):
+        self.size, self.harm, self.at = size, harm, at
+        self.held, self.count, self.since, self.swapped, self.harmed = b"", 0, None, None, []
+
+    def begin(self):
+        self.since = self.count
+
+    def done(self):
+        return self.since is not None and self.count > self.since + max(self.at) + 3
+
+    def __call__(self, data):
+        self.held += data
+        out = []
+        while len(self.held) >= self.size:
+            frame, self.held = self.held[:self.size], self.held[self.size:]
+            place = None if self.since is None else self.count - self.since
+            self.count += 1
+            if self.swapped is not None:
+                out += [frame, self.swapped]
+                self.swapped = None
+            elif place in self.at:
+                self.harmed.append(frame)
+                if self.harm == "swap":
+                    self.swapped = frame
+            else:
+                out.append(frame)
+        return out
+
+
+@pytest.mark.parametrize("harm, at, reasons", [
+    ("lose", (5, 9, 13), ["(1 missing)"] * 3),
+    ("lose", (5, 6, 7), ["(3 missing)"]),
+    ("swap", (5,), ["(1 missing)", "(repeated or out of order)", "(1 missing)"]),
+])
+def test_whole_tm_frames_lost_or_out_of_order_are_recorded(harm, at, reasons, groundkit_bin, ref_bin, dictionary, out):
+    gds = Gds(groundkit_bin, out, dictionary=dictionary)
+    frames = Frames(wire.tm_frame_size(dictionary), harm, at)
+    proxy = wire.Proxy(gds.link_port, frames)
+    ref = start([ref_bin, "-a", "127.0.0.1", "-p", str(proxy.port)], f"{out}/ref.log", cwd=out)
+    try:
+        gds.wait_for_telemetry()
+        assert not gds.records("gds.sequence_gap"), "a gap is recorded on a link that lost nothing"
+        frames.begin()
+        wait_for("the harmed frames to pass", frames.done, 60)
+        no_op(gds)
+        gaps = [r["body"]["reason"] for r in gds.records("gds.sequence_gap")]
+        of_frames = [reason for reason in gaps if reason.startswith("TM frames of virtual channel 1: count ")]
+        assert [reason[reason.index("("):] for reason in of_frames] == reasons, gaps
+        # The packets of the frames that went have sequence counts, which the next ones do not follow.
+        lost = harm == "lose" and any(wire.downlink_packets(frame, "ccsds", frames.size) for frame in frames.harmed)
+        assert not lost or any(reason.startswith("Space Packets of APID ") for reason in gaps), gaps
+        assert gds.client.status()["counters"]["sequence_gaps"] == len(gaps)
+        assert not gds.records(PROBLEMS), "a packet of a frame that arrived was not decoded"
+        gds.healthy()
+    finally:
+        gds.stop()
+        stop(ref)

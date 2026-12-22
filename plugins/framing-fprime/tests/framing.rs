@@ -38,6 +38,7 @@ fn deframe(input: &[u8], step: usize) -> (Vec<Vec<u8>>, Vec<u8>, Vec<String>) {
                 discarded.extend_from_slice(&bytes);
                 reasons.push(reason);
             }
+            Deframed::Gap { reason } => panic!("{reason}"),
         }
     }
     (packets, discarded, reasons)

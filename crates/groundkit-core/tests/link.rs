@@ -86,6 +86,8 @@ impl Plugin for TestPlugin {
         )?;
         reg.add_adapter("waits", Arc::new(|_| Ok(Box::new(WaitingAdapter))))?;
         reg.add_framing_profile("none", &[])?;
+        reg.add_framing_layer("numbered", Arc::new(|_, _| Ok(Arc::new(Numbered(None)))))?;
+        reg.add_framing_profile("numbered", &["numbered"])?;
         reg.add_adapter("panics", Arc::new(|_| Ok(Box::new(PanickingAdapter))))
     }
 }
@@ -97,6 +99,32 @@ struct WaitingAdapter;
 impl Adapter for WaitingAdapter {
     async fn connect(&mut self) -> Result<(Box<dyn LinkReader>, Box<dyn LinkWriter>, PeerInfo)> {
         std::future::pending().await
+    }
+}
+
+/// Packets of one byte, the number of the packet: a number that is not the next one is a gap.
+struct Numbered(Option<u8>);
+
+impl FramingLayer for Numbered {
+    fn deframer(&self, _: &PeerInfo) -> Box<dyn Deframe> {
+        Box::new(Numbered(None))
+    }
+    fn framer(&self) -> Box<dyn Frame> {
+        Box::new(LengthFraming)
+    }
+}
+
+impl Deframe for Numbered {
+    fn deframe(&mut self, input: &mut bytes::BytesMut, out: &mut Vec<Deframed>) -> Result<()> {
+        while !input.is_empty() {
+            let bytes = input.split_to(1).freeze();
+            if let Some(expected) = self.0.map(|last| last + 1).filter(|expected| *expected != bytes[0]) {
+                out.push(Deframed::Gap { reason: format!("{} received, {expected} expected", bytes[0]) });
+            }
+            self.0 = Some(bytes[0]);
+            out.push(Deframed::Packet { bytes, meta: PacketMeta::default() });
+        }
+        Ok(())
     }
 }
 
@@ -343,6 +371,24 @@ async fn records_received_before_the_link_closes_are_kept_across_the_reconnectio
     assert_eq!(lengths(&gds, 2).await, [json!(2), json!(3)]);
     let states: Vec<_> = status_records(&gds).await.iter().map(|s| s["link"].clone()).collect();
     assert_eq!(states, ["connected", "disconnected", "connected"]);
+}
+
+#[tokio::test]
+async fn a_gap_a_framing_layer_reports_is_recorded_and_counted_and_drops_no_packet() {
+    let gds = gds_with(Config { framing: "numbered".into(), ..FakeGds::config() }).await;
+    gds.wait_for_link(groundkit_core::LinkState::Connected).await;
+    gds.link.push(&[4, 5, 8, 7]);
+    assert_eq!(lengths(&gds, 4).await, vec![json!(1); 4]);
+    let records = gds.records(&["t.packet", KIND_SEQUENCE_GAP]).await;
+    let found: Vec<_> = records.iter().map(|r| (r.kind.as_str(), r.body["reason"].as_str().unwrap_or(""))).collect();
+    let (gap, packet) = (KIND_SEQUENCE_GAP, ("t.packet", ""));
+    assert_eq!(
+        found,
+        [packet, packet, (gap, "8 received, 6 expected"), packet, (gap, "7 received, 9 expected"), packet]
+    );
+    assert!(records.iter().all(|r| r.kind != KIND_SEQUENCE_GAP || r.raw.is_empty()));
+    let counters = gds.core.status.snapshot()["counters"].clone();
+    assert_eq!((&counters["sequence_gaps"], &counters["packets_received"]), (&json!(2), &json!(4)));
 }
 
 async fn counted(gds: &FakeGds, counter: &str, value: u64) {

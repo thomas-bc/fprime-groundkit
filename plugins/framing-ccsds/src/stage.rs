@@ -39,7 +39,7 @@ pub fn deframe_all(stage: &mut dyn Stage, data: &[u8], warnings: &mut Vec<String
 
 pub const SPACE_PACKET_HEADER: usize = 6;
 pub const IDLE_APID: u16 = 0x7FF;
-const SEQUENCE_COUNT_MAXIMUM: u32 = 1 << 14;
+pub const SEQUENCE_COUNT_MAXIMUM: u32 = 1 << 14;
 
 /// The fields of a Space Packet primary header.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -232,6 +232,8 @@ pub struct SpaceDataLink {
     /// Parts of packets the last `deframe` could not complete, each with the reason. Not in
     /// `Step::discarded`: the Python GDS only warns of them.
     pub incomplete: Vec<(Vec<u8>, &'static str)>,
+    /// The frame counts of the last `deframe` that did not follow the one before: (received, expected).
+    pub jumps: Vec<(u8, u8)>,
 }
 
 const NO_END: &str = "start of a packet whose end was not received";
@@ -247,6 +249,7 @@ impl SpaceDataLink {
             last_vc_count: None,
             checksum_failed: false,
             incomplete: Vec::new(),
+            jumps: Vec::new(),
         }
     }
 
@@ -267,9 +270,13 @@ impl SpaceDataLink {
         vc_count: u8,
         warnings: &mut Vec<String>,
     ) -> Vec<u8> {
-        if self.last_vc_count.is_some_and(|last| vc_count != last.wrapping_add(1)) && !self.pending.is_empty() {
-            warnings.push("[WARNING] TM frame loss detected. Discarding partial packet data.".into());
-            self.give_up(&[], NO_END);
+        let expected = self.last_vc_count.map(|last| last.wrapping_add(1));
+        if let Some(expected) = expected.filter(|expected| *expected != vc_count) {
+            self.jumps.push((vc_count, expected));
+            if !self.pending.is_empty() {
+                warnings.push("[WARNING] TM frame loss detected. Discarding partial packet data.".into());
+                self.give_up(&[], NO_END);
+            }
         }
         self.last_vc_count = Some(vc_count);
         if first_header_pointer == FHP_IDLE_DATA_ONLY {
@@ -355,6 +362,7 @@ impl Stage for SpaceDataLink {
         let mut step = Step::default();
         self.checksum_failed = false;
         self.incomplete.clear();
+        self.jumps.clear();
         if self.frame_size < TM_HEADER + TM_TRAILER {
             return step;
         }

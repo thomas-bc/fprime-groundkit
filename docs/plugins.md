@@ -435,7 +435,9 @@ impl Frame for StationFramer {
   the constant when the dictionary does not have it. An adapter factory gets the options only.
 - `deframe` takes what it can from `input` and leaves the rest for the next call. It pushes
   `Deframed::Packet { bytes, meta }` for each unit and `Deframed::Discarded { bytes, reason }` for what it
-  skips; discarded bytes are recorded as `raw.discarded`.
+  skips; discarded bytes are recorded as `raw.discarded`. A layer whose frames or packets carry a count pushes
+  `Deframed::Gap { reason }` when a count does not follow the one before: it is recorded as
+  `gds.sequence_gap` and counted in `sequence_gaps` of the status, and drops nothing.
 - `meta` is how a layer tells decoders what it knows (a station number, an application identifier).
 - For a frame that ends with the CRC-32 of the F Prime frame, `groundkit::core::crc32(bytes)` computes it (the
   one of zlib). It is outside the prelude ([What is stable](#what-is-stable)).

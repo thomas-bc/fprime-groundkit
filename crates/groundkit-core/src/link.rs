@@ -1,7 +1,8 @@
 use crate::supervisor::{caught, panic_message};
 use crate::{
     Adapter, Deframe, Deframed, Frame, FramingLayer, LinkState, NewRecord, PacketMeta, PeerInfo, Records, Result,
-    Router, ShutdownToken, Status, KIND_DECODE_ERROR, KIND_DISCARDED, KIND_STATUS, KIND_UNKNOWN_PACKET,
+    Router, ShutdownToken, Status, KIND_DECODE_ERROR, KIND_DISCARDED, KIND_SEQUENCE_GAP, KIND_STATUS,
+    KIND_UNKNOWN_PACKET,
 };
 use bytes::{Bytes, BytesMut};
 use groundkit_dictionary::Dictionary;
@@ -593,6 +594,10 @@ impl Downlink {
                     discarded += bytes.len();
                     vec![NewRecord { raw: bytes, ..NewRecord::new(KIND_DISCARDED, json!({"reason": reason})) }]
                 }
+                Deframed::Gap { reason } => {
+                    status.count("sequence_gaps", 1);
+                    vec![NewRecord::new(KIND_SEQUENCE_GAP, json!({"reason": reason}))]
+                }
             };
             for record in records {
                 if let Err(e) = self.records.publish(record).await {
@@ -680,7 +685,7 @@ impl<'a> Chain<'a> {
                         self.level(level + 1, &merged, out);
                     }
                 }
-                discarded => out.push(discarded),
+                other => out.push(other),
             }
         }
     }

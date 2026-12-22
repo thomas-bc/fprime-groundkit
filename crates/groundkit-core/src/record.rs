@@ -13,6 +13,7 @@ pub const KIND_DISCARDED: &str = "raw.discarded";
 pub const KIND_DECODE_ERROR: &str = "gds.decode_error";
 pub const KIND_UNKNOWN_PACKET: &str = "gds.unknown_packet";
 pub const KIND_PLUGIN_FAULT: &str = "gds.plugin_fault";
+pub const KIND_SEQUENCE_GAP: &str = "gds.sequence_gap";
 pub const KIND_STORAGE_GAP: &str = "gds.storage_gap";
 pub const KIND_STORAGE_RECOVERED: &str = "gds.storage_recovered";
 /// A change of the link state: `link`, `peer`, `error`.
@@ -227,6 +228,7 @@ pub(crate) fn core_kinds() -> Vec<KindSpec> {
         text(KIND_STORAGE_GAP, "Records that were broadcast but could not be stored"),
         text(KIND_STATUS, "The link changed state"),
         text(KIND_STORAGE_RECOVERED, "Storage accepts records again"),
+        text(KIND_SEQUENCE_GAP, "A frame or packet count of the link that does not follow the one before"),
         KindSpec {
             fields: &[
                 FieldSpec { name: "client", pointer: "/client", ty: FieldType::Text },

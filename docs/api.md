@@ -66,7 +66,7 @@ warning of its log when it opens the database (`--replay`, `--read-only`, `--dat
 The kinds of the stock binary: `fprime.event`, `fprime.channel`, `fprime.command`, `fprime.file.packet`,
 `fprime.file.uplink`, `fprime.file.downlink`, `fprime.file.problem`, `fprime.data_product`, `raw.sent`,
 `raw.discarded`, `gds.status`, `gds.decode_error`, `gds.unknown_packet`, `gds.plugin_fault`, `gds.storage_gap`,
-`gds.storage_recovered`.
+`gds.storage_recovered`, `gds.sequence_gap`.
 
 `fprime.file.packet` is a transient kind (`"transient": true` in `GET /kinds`): one record per packet of a file
 transfer, sent to the streams and never stored. Its records take sequence numbers, so the stored history has

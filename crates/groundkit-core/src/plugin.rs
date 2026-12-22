@@ -122,8 +122,19 @@ pub trait Frame: Send {
 }
 
 pub enum Deframed {
-    Packet { bytes: Bytes, meta: PacketMeta },
-    Discarded { bytes: Bytes, reason: String },
+    Packet {
+        bytes: Bytes,
+        meta: PacketMeta,
+    },
+    Discarded {
+        bytes: Bytes,
+        reason: String,
+    },
+    /// A count of the link did not follow the one before: frames or packets were lost, repeated or came
+    /// out of order. Nothing is dropped for it.
+    Gap {
+        reason: String,
+    },
 }
 
 // Data

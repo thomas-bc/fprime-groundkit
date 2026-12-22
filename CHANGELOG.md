@@ -151,6 +151,11 @@ First version.
 - Bytes that wait for the rest of a frame when a connection ends, and with CCSDS framing the parts of a
   packet that a lost or wrong TM frame leaves without its start or its end, are `raw.discarded` records
   with a reason and are in `bytes_discarded`; they were in no record.
+- With CCSDS framing, a TM frame count or a Space Packet sequence count that does not follow the one before
+  (frames or packets lost, repeated or out of order) is a `gds.sequence_gap` record with the counts in its
+  `reason`, and is counted in `sequence_gaps` of the status; it was only a line of the log. No packet is
+  dropped or reordered for it. A framing layer reports one with the new `Deframed::Gap { reason }`: a
+  `match` on `Deframed` in a project binary needs an arm for it.
 - A dictionary with a number in escaped braces in a format string (`{{0..1023}}`) loads: it was refused as a
   field with a width above 512.
 - A field of a format string that does not fit its value (`{c}` with -1) is left as written, and the fields
