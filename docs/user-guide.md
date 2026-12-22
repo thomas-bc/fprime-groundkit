@@ -114,6 +114,9 @@ it writes are there, and a relative destination of a file uplink is relative to 
 a directory kept for that.
 What it prints is in `app.log` of the run directory. If it ends, the GDS says so in its log and keeps running.
 Ctrl-C, SIGTERM, SIGHUP (the terminal is closed) or SIGQUIT stops the link, stores what was accepted, then asks the application to end and kills it after 2 s. The whole stop has 5 s: when it is not finished by then (a storage that is slow to write what is left, plugin code that blocks) the GDS exits all the same, kills the application and logs how many records were not written.
+A GDS that a script started in the background (`fprime-gk run ... &`) is started by the shell ignoring SIGINT,
+as any such process is: `kill -INT <pid>` does not stop it. Stop it with SIGTERM (`kill <pid>`), which does
+all of the above.
 
 Without them, start the flight software by hand: with the defaults the GDS listens on `127.0.0.1:50000`.
 
