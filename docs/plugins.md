@@ -27,7 +27,9 @@ tokio = { version = "1", features = ["net", "io-util", "macros", "rt-multi-threa
 
 The second line is for a project that names something of a stock plugin, as the decoder below does. The crates are
 not on crates.io; a tag is a [release](https://github.com/thomas-bc/fprime-groundkit/releases), and
-`rev = "<commit>"` in its place takes any commit. Every `groundkit` and `groundkit-*` line has the same tag: with two, Cargo builds two versions of
+`rev = "<commit>"` in its place takes any commit. Until the first release there is no tag `v0.1.0` and Cargo
+refuses these lines (`failed to find tag`): write `rev = "<commit>"` with a commit of `main`. Every `groundkit` and
+`groundkit-*` line has the same tag: with two, Cargo builds two versions of
 `groundkit-core`, and a plugin of one is not a plugin of the other. The Python client of the same version is in the
 wheel of the release ([Installing](user-guide.md#installing)), with the stock `fprime-gk`.
 

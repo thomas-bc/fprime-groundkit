@@ -38,7 +38,7 @@ fprime_gk=$PWD/target/debug/fprime-gk
 # (each has its hash there; tests/requirements.in says how the file is made).
 test_tools() {
     if ! cmp -s tests/requirements.txt "$tools/requirements.txt"; then
-        python3 -m venv "$tools"
+        python3 -m venv --clear "$tools"
         "$tools/bin/pip" install --quiet --require-hashes -r tests/requirements.txt
         cp tests/requirements.txt "$tools/requirements.txt"
     fi
@@ -54,7 +54,9 @@ run_tests() {
     "$tools/bin/python" -m pytest -c tests/pytest.ini -q -n "${CHECK_JOBS:-auto}" -m "$1" tests
 }
 
-# F Prime, and Ref built from it with each framing.
+# F Prime, and Ref built from it with each framing, once in a run: `ref` is empty until then, whatever the
+# environment of the caller holds under that name.
+ref= ref_fprime= venv=
 flight_software() {
     [ -n "${ref:-}" ] && return
     if [ -z "${FPRIME:-}" ]; then
@@ -155,8 +157,10 @@ if [ -n "$left" ]; then
     echo "files left in the repository tree:"; echo "$left"; exit 1
 fi
 echo "  ok: no file left in the repository tree"
-# A process started by a check and still running would disturb the next run.
-left=$(pgrep -af "$PWD/target/|fprime_gds|fprime-gds" | grep -v -e "scripts/check.sh" -e pgrep || true)
+# A process started by a check and still running would disturb the next run: one whose command line names
+# a file under target/ of this checkout, or the virtual environment of F Prime (the Python GDS).
+running=$(ps -eww -o pid=,args=)
+left=$(grep -F -e "$PWD/target/" ${venv:+-e "$venv/"} <<< "$running" | grep -v -e "scripts/check.sh" || true)
 if [ -n "$left" ]; then
     echo "processes left running:"; echo "$left"; exit 1
 fi
