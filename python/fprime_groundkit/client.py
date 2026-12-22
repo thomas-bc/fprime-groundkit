@@ -33,6 +33,22 @@ def _wire(value: Any) -> Any:
     return value
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """No redirect is followed: urllib sends a redirected POST again as a GET, whose answer is not that of the POST."""
+
+    def redirect_request(self, *_: Any) -> None:
+        return None
+
+
+_OPENER = urllib.request.build_opener(_NoRedirect)
+
+
+def _redirect(status: int, to: Optional[str]) -> "ApiError":
+    """The error of an address that redirects, worded as `fprime-gk` words it."""
+    to = to or "an address it does not name"
+    return ApiError(status, "redirect", f"the address redirects to {to}: no redirect is followed, give the address of the GDS")
+
+
 class ApiError(Exception):
     """An error answer of the API: HTTP status, error code and message."""
 
@@ -99,9 +115,11 @@ class Client:
                    "x-groundkit-client": self.name}
         request = urllib.request.Request(url, data=data, method=method, headers=headers)
         try:
-            with urllib.request.urlopen(request, timeout=self.timeout) as answer:
+            with _OPENER.open(request, timeout=self.timeout) as answer:
                 text = answer.read()
         except urllib.error.HTTPError as error:
+            if 300 <= error.code < 400:
+                raise _redirect(error.code, error.headers.get("location")) from None
             text = error.read()
             try:
                 detail = json.loads(text)["error"]
@@ -175,7 +193,7 @@ class Client:
             if error.status != 404:
                 raise
             try:
-                with urllib.request.urlopen(self.api.rsplit("/", 1)[0], timeout=self.timeout) as answer:
+                with _OPENER.open(self.api.rsplit("/", 1)[0], timeout=self.timeout) as answer:
                     server = json.loads(answer.read())["versions"]
             except (OSError, ValueError, KeyError, TypeError):
                 server = "unknown"
@@ -316,16 +334,21 @@ class WebSocket:
         head, self.buffer = self.buffer.split(b"\r\n\r\n", 1)
         status = head.split(b"\r\n", 1)[0].decode(errors="replace")
         if " 101 " not in status + " ":
-            length = 0
+            length, to = 0, None
             for line in head.split(b"\r\n")[1:]:
                 if line.lower().startswith(b"content-length:"):
                     length = int(line.split(b":")[1])
+                if line.lower().startswith(b"location:"):
+                    to = line.split(b":", 1)[1].strip().decode(errors="replace")
             while len(self.buffer) < length:
                 chunk = self.sock.recv(4096)
                 if not chunk:
                     break
                 self.buffer += chunk
             self.sock.close()
+            code = status.split()[1:2]
+            if code and code[0].isdigit() and code[0].startswith("3"):
+                raise _redirect(int(code[0]), to)
             try:
                 detail = json.loads(self.buffer)["error"]
                 raise ApiError(int(status.split()[1]), detail["code"], detail["message"])

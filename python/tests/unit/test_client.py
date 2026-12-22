@@ -175,3 +175,68 @@ def test_the_stream_of_an_ipv6_address_names_the_host_in_brackets():
     finally:
         server.close()
     assert f"Host: [::1]:{port}" in requests[0].split("\r\n")
+
+
+@pytest.fixture
+def front(request):
+    """An address that redirects every request to `/elsewhere`, where a GET is answered as a GDS lists its uplink queue."""
+    seen, status = [], getattr(request, "param", 302)
+
+    class Handler(BaseHTTPRequestHandler):
+        def answer(self):
+            self.rfile.read(int(self.headers.get("content-length", 0)))
+            seen.append((self.command, self.path.split("?")[0]))
+            if self.path.startswith("/elsewhere"):
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(json.dumps({"queue": [], "paused": False}).encode())
+            else:
+                self.send_response(status)
+                self.send_header("location", "/elsewhere")
+                self.send_header("content-length", "0")
+                self.end_headers()
+
+        do_GET = do_POST = answer
+
+        def log_message(self, *_):
+            pass
+
+    server = HTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    yield f"http://127.0.0.1:{server.server_port}", seen
+    server.shutdown()
+
+
+@pytest.mark.parametrize("front", [301, 302, 303, 307, 308], indirect=True)
+def test_a_redirect_is_an_error_that_names_where_and_nothing_is_sent_again(front, tmp_path, request):
+    """A POST followed as a GET would be answered by the list of the queue, as if the file were queued."""
+    url, seen = front
+    client, status = Client(url, check_version=False), request.node.callspec.params["front"]
+    (tmp_path / "a.bin").write_bytes(b"content")
+    calls = {
+        "/api/v1/files/uplink": lambda: client.upload(tmp_path / "a.bin", "/tmp/a.bin"),
+        "/api/v1/commands": lambda: client.send_command("a.b.RUN", [1]),
+        "/api/v1/version": client.version,
+        "/api/v1/files/downlink/a.bin": lambda: client.download("a.bin"),
+    }
+    for call in calls.values():
+        with pytest.raises(ApiError, match="redirects to /elsewhere: no redirect is followed") as error:
+            call()
+        assert (error.value.status, error.value.code) == (status, "redirect")
+    assert seen == [("POST", "/api/v1/files/uplink"), ("POST", "/api/v1/commands"), ("GET", "/api/v1/version"),
+                    ("GET", "/api/v1/files/downlink/a.bin")]
+
+
+def test_a_stream_that_is_redirected_is_an_error_that_names_where(front):
+    url, seen = front
+    with pytest.raises(ApiError, match="redirects to /elsewhere: no redirect is followed") as error:
+        Client(url, check_version=False).stream("fprime.event")
+    assert (error.value.status, error.value.code) == (302, "redirect")
+    assert seen == [("GET", "/api/v1/stream")]
+
+
+def test_a_redirect_where_the_versions_are_listed_is_not_followed(front):
+    url, seen = front
+    with pytest.raises(ApiError, match="redirects to /elsewhere"):
+        Client(url)
+    assert seen == [("GET", "/api/v1/version")]
