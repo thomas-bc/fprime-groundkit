@@ -310,6 +310,9 @@ First version.
 - `command-send --wait` reads an outcome that the GDS numbered before the send it answers (the GDS numbers
   a send after it wrote it to the link): it said that the flight software said nothing, and exited 1,
   although the command had completed.
+- `command-send`, `events` and `channels` refuse `--dictionary` without `--list`, and say that the dictionary
+  is then the one of the running GDS: the file was read and not used, so `command-send --dry-run -d <file>`
+  printed the packet of the dictionary of the GDS. The help of `-d` on the three says so.
 - `fprime-gk command-send --wait` says that the command was sent when the wait fails after the send (the
   GDS stopped, or could not be read): `nothing was reported: <name> was sent, its outcome could not be
   followed: <why>`, exit 1. It printed only the error, as if nothing had been sent.

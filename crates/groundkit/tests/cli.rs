@@ -462,6 +462,37 @@ fn a_filter_of_the_listing_is_refused_with_a_command_to_send() {
     assert!(output.status.success() && stdout.contains("NO_OP"), "{stdout}{stderr}");
 }
 
+/// `--dictionary` without `--list` is refused by `command-send`, `events` and `channels`, and the file is not
+/// read: what is encoded, sent or followed is of the running GDS, so `command-send --dry-run -d <file>`
+/// printed the packet of another dictionary than the one named.
+#[test]
+fn a_dictionary_is_refused_where_it_would_not_be_used() {
+    let dir = scratch("dictionary-unused");
+    let cases: [&[&str]; 4] = [
+        &["command-send", "T.c.NO_OP", "--dry-run"],
+        &["command-send", "T.c.NO_OP"],
+        &["events", "--timeout", "1"],
+        &["channels", "--timeout", "1"],
+    ];
+    for case in cases {
+        // A file that is no dictionary: it is not opened, and no GDS is asked.
+        for dictionary in [DICTIONARY, "missing.json"] {
+            let (output, stdout, stderr) = fprime_gk(&[case, &["-d", dictionary][..]].concat(), &dir);
+            assert_eq!(output.status.code(), Some(1), "{case:?}: {stdout}{stderr}");
+            assert!(
+                stdout.is_empty() && stderr.contains("--dictionary is read with --list only"),
+                "{case:?}: {stderr}"
+            );
+            // The option is refused before the subcommand as after it.
+            let (output, _, stderr) = fprime_gk(&[&["-d", dictionary][..], case].concat(), &dir);
+            assert!(output.status.code() == Some(1) && stderr.contains("with --list only"), "{case:?}: {stderr}");
+        }
+        let (_, help, _) = fprime_gk(&[&case[..1], &["--help"][..]].concat(), &dir);
+        let line = help.lines().find(|line| line.contains("-d, --dictionary <")).unwrap_or_default();
+        assert!(line.contains("--list"), "{case:?}: {line}");
+    }
+}
+
 /// `seqgen`, `prm-write` and `prm-decode` do not write their output over the file they read: the default
 /// output of a file that has its extension already, the input named again, a link to it.
 #[cfg(unix)]
@@ -987,7 +1018,7 @@ fn a_timeout_too_long_to_wait_is_refused_with_a_message() {
     for subcommand in ["events", "channels"] {
         // `1e19` is a duration, but not one that can be added to now.
         for timeout in ["1e300", "1e19"] {
-            let (output, _, stderr) = fprime_gk(&[subcommand, "--dictionary", DICTIONARY, "--timeout", timeout], &dir);
+            let (output, _, stderr) = fprime_gk(&[subcommand, "--timeout", timeout], &dir);
             assert_eq!(output.status.code(), Some(1), "{stderr}");
             assert!(
                 stderr.contains("--timeout: 1") && stderr.contains("is not between 0 and 1000000000 seconds"),

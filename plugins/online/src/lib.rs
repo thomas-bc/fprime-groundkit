@@ -44,6 +44,16 @@ fn not_done(what: &str, missing: impl std::fmt::Display) -> ExitCode {
     ExitCode::FAILURE
 }
 
+/// `--dictionary` with the help of the subcommands that list: it is read with `--list` only
+/// (`named_dictionary`).
+fn dictionary_arg() -> Arg {
+    Arg::new("dictionary")
+        .short('d')
+        .long("dictionary")
+        .value_name("dictionary")
+        .help("With --list: list from this F Prime JSON dictionary instead of the one of a running GDS")
+}
+
 fn filter_args() -> [Arg; 4] {
     [
         Arg::new("ids")
@@ -80,8 +90,15 @@ fn print(item: &Item, json: bool) {
 }
 
 /// The dictionary `--dictionary` names on the command line, for the listings: they then need no running GDS.
+/// Without `--list`, where the subcommand has it, it is refused and not read: the running GDS would encode,
+/// send or follow with its own, and the answer would pass for one of the file named. `commands` only lists.
 fn named_dictionary(args: &ArgMatches) -> std::result::Result<Option<Dictionary>, String> {
     let Some(path) = args.try_get_one::<String>("dictionary").ok().flatten() else { return Ok(None) };
+    if args.try_get_one::<bool>("list").ok().flatten() == Some(&false) {
+        return Err("--dictionary is read with --list only; without --list the dictionary is the one of the \
+                    running GDS"
+            .into());
+    }
     Dictionary::load(std::path::Path::new(path)).map(Some).map_err(|e| e.to_string())
 }
 
@@ -106,6 +123,7 @@ impl Subcommand for Records {
         Command::new(self.name)
             .about(format!("Print the {} a running GDS receives, as they arrive", self.what))
             .arg(url_arg())
+            .arg(dictionary_arg())
             .arg(
                 Arg::new("list")
                     .long("list")
@@ -145,7 +163,7 @@ impl Subcommand for Records {
     fn run(&self, args: &ArgMatches, env: &CliEnv) -> Result<ExitCode> {
         let listing = args.get_flag("list");
         let given = match named_dictionary(args) {
-            Ok(given) => given.filter(|_| listing),
+            Ok(given) => given,
             Err(missing) => return Ok(not_done(if listing { "listed" } else { "read" }, missing)),
         };
         let api = api(args, env)?;
@@ -256,6 +274,7 @@ impl Subcommand for CommandSend {
         Command::new("command-send")
             .about("Send a command through a running GDS")
             .arg(url_arg())
+            .arg(dictionary_arg())
             .arg(
                 Arg::new("command-name")
                     .required_unless_present("list")
@@ -321,7 +340,7 @@ impl Subcommand for CommandSend {
         let listing = args.get_flag("list");
         let name = args.get_one::<String>("command-name");
         let given = match named_dictionary(args) {
-            Ok(given) => given.filter(|_| listing),
+            Ok(given) => given,
             Err(missing) => return Ok(not_done(if listing { "listed" } else { "sent" }, missing)),
         };
         let api = api(args, env)?;
