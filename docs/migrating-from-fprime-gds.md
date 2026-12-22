@@ -45,7 +45,8 @@ Options that do not exist, with the reason:
 - `--packet-spec`, `--packet-set-name`: packets are read from the JSON dictionary.
 - `--keepalive-interval`: the GDS writes only frames to the link. `fprime-gds` writes a keep-alive text to
   find out that a peer has left; `fprime-gk` finds it by reading the socket.
-- `--asm`, `--uart-skip-port-check`, `--no-reuse-address`, `--application-arguments`, `--hash-file`,
+- `--uart-skip-port-check`: not needed, the device is opened as named, a pseudo-terminal included.
+- `--asm`, `--no-reuse-address`, `--application-arguments`, `--hash-file`,
   `--output-unframed-data`, the `udp-fast` and `tcp-fast` options, the YAMCS options: not built.
 
 ## Tools

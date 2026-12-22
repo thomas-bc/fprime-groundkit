@@ -140,6 +140,32 @@ link: flight software that sends a file as one burst would otherwise fill the bu
 datagrams that do not fit there are dropped. A datagram lost before it reaches this machine is still lost: a
 file downlink that misses one is reported as failed.
 
+The three `udp` options are the two addresses of a flight software that uses `Drv.Udp`. `--comm-udp-address` is
+where the GDS sends: the address the flight software receives on (`configureRecv`). `--comm-udp-recv-address`
+and `--comm-udp-recv-port` are where the GDS listens: the address the flight software sends to
+(`configureSend`). A topology that takes the defaults of the GDS when started with `-a 127.0.0.1 -p 50000`:
+
+```cpp
+// Top/<Deployment>Topology.cpp, where a deployment made for TCP has comDriver.configure(hostname, port)
+comDriver.configureRecv(state.hostname, state.port);                        // --comm-udp-address 127.0.0.1:50000
+comDriver.configureSend(state.hostname, static_cast<U16>(state.port + 1));  // --comm-udp-recv-port 50001
+```
+
+with `instance comDriver: Drv.Udp` in `Top/instances.fpp`. `fprime-util new --deployment` of F Prime v4.4.2
+offers TcpClient, TcpServer and UART: a UDP deployment is a TCP one with these lines changed.
+
+UDP has no connection: with `--comm udp` the link state is `connected` as soon as the GDS has its sockets,
+whether or not a flight software runs, and stays so when it stops. A command sent then leaves the GDS and
+gets no answer. That data arrives is read from `link.last_received` of `GET /api/v1/status`, the time of the
+last bytes taken from the link (`null` before the first), and from the channels and events themselves.
+
+`--comm-uart-device` is opened as it is named, without a look at the list of serial ports of the system: a
+pseudo-terminal works (`/dev/pts/3`, or the link `socat` makes with
+`socat pty,raw,echo=0,link=fsw pty,raw,echo=0,link=gds`), where `fprime-gds` needs `--uart-skip-port-check`. A
+device that is absent at start or goes away is tried again every second like any link. A pseudo-terminal has
+no line speed, so a wrong `--comm-uart-baud` does not show on one; a rate the system does not have is refused
+at start with the list of those it has.
+
 The framing profile must be the one of the flight software. The stock `Ref` uses CCSDS, the default. The
 frame sizes and identifiers are options: `--framing-ccsds-scid`, `--framing-ccsds-vcid`,
 `--framing-ccsds-frame-size`, `--framing-fprime-flight-frame-size`.
