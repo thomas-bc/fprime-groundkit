@@ -165,6 +165,11 @@ and returns the packet and the body of the record published for the send.
 | Sent | `outcome: sent` | 200 with the `seq` of the record |
 | Dry run | none | 200 with the packet (base64) |
 
+The write and its record run in a task of their own and to their end, whatever becomes of the request that
+asked for them: a client that closes its connection during a write leaves no part of a frame on the link and no
+send without a record. The record is numbered before the next write can start, so the records of sends made at
+once are in the order of their bytes on the link.
+
 A command sent while the link is down is refused, never queued. File uplink is a handler that owns its queue
 and sends packets with `Uplink::send_packet`; a raw send is recorded as `raw.sent`.
 
