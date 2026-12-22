@@ -65,7 +65,7 @@ fn filter_args() -> [Arg; 4] {
             .short('s')
             .long("search")
             .value_name("STRING")
-            .help("Only items whose line contains this; the line is searched as decoded, before its control characters are written out"),
+            .help("Only items whose text line contains this, with --json too; the line is searched as decoded, before its control characters are written out"),
         Arg::new("json").short('j').long("json").action(ArgAction::SetTrue).help("Print one JSON object per item"),
     ]
 }
@@ -125,7 +125,7 @@ impl Subcommand for Records {
                     .long("no-follow")
                     .action(ArgAction::SetTrue)
                     .requires("history")
-                    .help("With --history: stop after what the GDS already holds"),
+                    .help("With --history: stop after what the GDS already holds; with --timeout too, exit 1 when none of it matched"),
             )
             .arg(
                 Arg::new("timeout")
@@ -158,7 +158,7 @@ impl Subcommand for Records {
                 let dictionary = dictionary_of(&api, given).await?;
                 let definitions =
                     if self.kind == kinds::EVENT { items::events(&dictionary) } else { items::channels(&dictionary) };
-                definitions.iter().filter(|item| filter.accepts(item, json)).for_each(|item| print(item, json));
+                definitions.iter().filter(|item| filter.accepts(item)).for_each(|item| print(item, json));
                 return Ok(ExitCode::SUCCESS);
             }
             api.check_version().await?;
@@ -170,14 +170,15 @@ impl Subcommand for Records {
             let mut after = if args.get_flag("history") { 0 } else { now };
             let shown = std::cell::Cell::new(false);
             // The filter is applied before a record is held for ordering; only what it keeps is printed.
-            let accepts = |record: &Value| filter.accepts(&Item::from_record(record), json);
+            let accepts = |record: &Value| filter.accepts(&Item::from_record(record));
             let mut on_record = |record: &Value| {
                 shown.set(true);
                 print(&Item::from_record(record), json);
             };
             if args.get_flag("no-follow") {
                 api::history(&api, self.kind, &mut after, Some(now), &accepts, &mut on_record).await?;
-                return Ok(ExitCode::SUCCESS);
+                // With a time, nothing found is a failure here too: there is nothing to wait for.
+                return Ok(if timeout.is_some() && !shown.get() { ExitCode::FAILURE } else { ExitCode::SUCCESS });
             }
             if timeout.is_some() {
                 // What the GDS already holds is read whole, whatever the time given: the time is for what
@@ -217,7 +218,7 @@ impl Subcommand for Records {
 fn list_commands(args: &ArgMatches, dictionary: &Dictionary) -> ExitCode {
     let filter = Filter::from(args);
     let json = args.get_flag("json");
-    items::commands(dictionary).iter().filter(|item| filter.accepts(item, json)).for_each(|item| print(item, json));
+    items::commands(dictionary).iter().filter(|item| filter.accepts(item)).for_each(|item| print(item, json));
     ExitCode::SUCCESS
 }
 
@@ -434,14 +435,18 @@ async fn outcome(api: &Client, sent: &Value, limit: std::time::Duration) -> Resu
 }
 
 /// The bytes a text of hexadecimal digits names: `0x` before a group and the spaces between groups are
-/// left out, as in `0xDEADBEEF`, `de ad be ef`, `0xDE 0xAD`.
+/// left out, as in `0xDEADBEEF`, `de ad be ef`, `0xDE 0xAD`. Each group is whole bytes by itself.
 fn hex_bytes(text: &str) -> std::result::Result<Vec<u8>, String> {
-    let digits: String =
-        text.split_whitespace().map(|group| group.trim_start_matches("0x").trim_start_matches("0X")).collect();
-    groundkit_core::unhex(&digits).map_err(|wrong| match wrong {
-        Some(other) => format!("{other:?} is not a hexadecimal digit"),
-        None => format!("{} hexadecimal digits are not a whole number of bytes", digits.len()),
-    })
+    let mut bytes = Vec::new();
+    for group in text.split_whitespace() {
+        let digits = group.strip_prefix("0x").or_else(|| group.strip_prefix("0X")).unwrap_or(group);
+        match groundkit_core::unhex(digits) {
+            Ok(more) => bytes.extend(more),
+            Err(Some(other)) => return Err(format!("{other:?} is not a hexadecimal digit")),
+            Err(None) => return Err(format!("the group {group:?} is not a whole number of bytes")),
+        }
+    }
+    Ok(bytes)
 }
 
 /// `fprime-gk send-raw`: bytes sent as one packet, framed and nothing else.
@@ -458,14 +463,17 @@ impl Subcommand for SendRaw {
                     .action(ArgAction::SetTrue)
                     .help("Print the bytes in hexadecimal before they are sent"),
             )
-            .arg(Arg::new("bin-path").long("bin-path").value_name("PATH").help("File holding the bytes to send"))
-            .group(groundkit_core::clap::ArgGroup::new("bytes").args(["bin-path", "hex-string"]).required(true))
             .arg(
-                Arg::new("hex-string")
-                    .long("hex-string")
-                    .value_name("HEX")
-                    .help("The bytes to send in hexadecimal (0xDEADBEEF, deadbeef, \"de ad be ef\")"),
+                Arg::new("bin-path")
+                    .long("bin-path")
+                    .value_name("PATH")
+                    .help("Regular file holding the bytes to send; a pipe or a device is refused"),
             )
+            .group(groundkit_core::clap::ArgGroup::new("bytes").args(["bin-path", "hex-string"]).required(true))
+            .arg(Arg::new("hex-string").long("hex-string").value_name("HEX").help(
+                "The bytes to send in hexadecimal (0xDEADBEEF, deadbeef, \"de ad be ef\"); each group between \
+                 spaces is a whole number of bytes",
+            ))
     }
 
     fn honours(&self) -> &'static [&'static str] {
@@ -475,7 +483,9 @@ impl Subcommand for SendRaw {
     fn run(&self, args: &ArgMatches, env: &CliEnv) -> Result<ExitCode> {
         let data = match (args.get_one::<String>("bin-path"), args.get_one::<String>("hex-string")) {
             (None, None) | (Some(_), Some(_)) => unreachable!("clap requires one of the two"),
-            (Some(path), None) => std::fs::read(path).map_err(|e| format!("binary file {path}: {e}")),
+            (Some(path), None) => {
+                groundkit_core::offline::read_file(std::path::Path::new(path)).map_err(|e| format!("binary file {e}"))
+            }
             (None, Some(text)) => hex_bytes(text).map_err(|e| format!("hex string {text:?}: {e}")),
         };
         // No bytes is no packet.
@@ -511,5 +521,15 @@ mod tests {
         for text in ["abc", "zz", "100x20", "-1", "0x0"] {
             assert!(hex_bytes(text).is_err(), "{text}");
         }
+    }
+
+    #[test]
+    fn each_group_of_hexadecimal_digits_is_whole_bytes() {
+        assert_eq!(hex_bytes("0x01 0X02 0304"), Ok(vec![1, 2, 3, 4]));
+        // Two odd groups are not the bytes their joined digits would make, nor is `0x` taken twice.
+        for text in ["0x1 0x2", "d e a d", "abc d", "0x0xAB"] {
+            assert!(hex_bytes(text).is_err(), "{text}");
+        }
+        assert_eq!(hex_bytes("de 0x1").unwrap_err(), "the group \"0x1\" is not a whole number of bytes");
     }
 }

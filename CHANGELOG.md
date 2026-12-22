@@ -74,6 +74,12 @@ First version.
 - `events --history` and `channels --history` print the stored history while they read it, in memory that
   does not grow with it. The order is that of the flight times within 1000 items: an item that arrived after
   more than 1000 printable items of later flight times is printed after them (it was printed in its place).
+- `--search` selects the same items with and without `--json`: it reads the text line (it read the JSON
+  with `--json`, where text that is not ASCII or holds a quote was never found and a key matched every item).
+- `events` and `channels` with `--history --no-follow --timeout` exit 1 when no stored item matched (was 0).
+- `send-raw --hex-string` decodes each group between spaces by itself and refuses a group with an odd number
+  of digits (`"0x1 0x2"` sent the byte `12`). `send-raw --bin-path` reads a regular file of at most 256 MiB
+  and refuses a pipe or a device (it waited on a pipe without end).
 - `-d` is the short form of `--dictionary` on every subcommand that takes a dictionary.
 - `fprime-gk check` refuses an address of `--bind` that `run` refuses; a name of `[tab_order]` that is no tab
   is refused; `dp decode` without `--dictionary` reads the dictionary of the configuration file.
