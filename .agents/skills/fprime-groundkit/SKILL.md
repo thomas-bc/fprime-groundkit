@@ -15,7 +15,8 @@ clients of that API or work on files. Everything below was run against the `Ref`
 
 ```sh
 fprime-gk run --deployment <build-artifacts/Linux/Ref> --no-page > gds.log 2>&1 &   # the GDS and the flight software
-until curl -sf http://127.0.0.1:5000/api/v1/status | grep -q '"state":"connected"'; do sleep 0.2; done
+timeout 30 sh -c 'until curl -sf http://127.0.0.1:5000/api/v1/status | grep -q "\"state\":\"connected\""; do sleep 0.2; done' \
+  || tail gds.log logs/*/app.log     # not connected after 30 s: the two logs say why
 kill <pid>                 # SIGTERM to the GDS: it stops, and the flight software it started
 ```
 
@@ -43,13 +44,15 @@ kill <pid>                 # SIGTERM to the GDS: it stops, and the flight softwa
 | Find commands, events, channels | `fprime-gk commands --json`, `fprime-gk events --list --json`, `fprime-gk channels --list --json` |
 | Check a command without sending | `fprime-gk command-send <component>.<COMMAND> --arguments <a> <b> --dry-run` |
 | Send a command | `fprime-gk command-send <component>.<COMMAND> --arguments <a> <b>` |
-| Wait for the next matching event | `fprime-gk events --json --timeout 10 -s <text>` |
+| Wait for a matching event, past or next | `fprime-gk events --json --history --timeout 10 -s <text>` (first match of the run; without `--history`, the next one only) |
 | Read what already happened | `fprime-gk events --json --history --no-follow` |
 | Current value of a channel | `fprime-gk channels --json --history --no-follow -s <channel name>` (last line) |
 | Wait for the next sample of a channel | `fprime-gk channels --json --timeout 10 -s <channel name>` |
 | Uplink a file and wait for the receipt | `fprime-gk file-uplink <file> <destination path>` |
+| Downlink a file | `fprime-gk command-send FileHandling.fileDownlink.SendFile --arguments <source> <destination> --wait` |
 | Downlink a file over CFDP | `fprime-gk command-send FileHandlingCfdp.cfdpManager.SendFile --arguments 0 100 CLASS_1 KEEP 0 <source> <destination>` |
-| List and fetch downlinked files | `fprime-gk files list`, `fprime-gk files download <name>` |
+| List and fetch downlinked files | `fprime-gk files list` (a line per downlink, `finished` when whole), `fprime-gk files download <name>` |
+| Build a command sequence | `fprime-gk seqgen <file.seq> -d <dictionary.json>` (writes `<file>.bin`) |
 | Decode or check a data product | `fprime-gk dp decode -b <file.fdp> -d <dictionary.json>` (writes `<file>.json`), `fprime-gk dp validate -b <file.fdp> -d <dictionary.json>` |
 
 - Names are full names, as `fprime-gk commands` lists them: `CdhCore.cmdDisp.CMD_NO_OP`. A name is never
@@ -61,6 +64,18 @@ kill <pid>                 # SIGTERM to the GDS: it stops, and the flight softwa
   exits 1; nothing was sent. `--timeout` with no match exits 1; `--timeout 0` does not wait:
   with `--history` it prints the first stored match, or exits 1. A wrong option exits 2.
 - A channel sent on change gives no sample until it changes: read its current value from the history.
+- The component names (`FileHandling.fileDownlink`, `Ref.cmdSeq`) are those of `Ref`: find the ones of
+  another deployment with `fprime-gk commands -s SendFile`. The directory of an uplink destination must exist
+  on the flight side, and a destination equal to the source path overwrites it when both sides share a directory.
+- A sequence is text, one command per line after a time relative to the previous line (`R00:00:01`) or
+  absolute (`A2026-001T00:00:00`); `;` starts a comment. Build it, uplink it, run it:
+
+```sh
+printf 'R00:00:00 CdhCore.cmdDisp.CMD_NO_OP\nR00:00:01 CdhCore.cmdDisp.CMD_NO_OP_STRING "from a sequence"\n' > demo.seq
+fprime-gk seqgen demo.seq -d <dictionary.json>
+fprime-gk file-uplink demo.bin demo-fsw.bin
+fprime-gk command-send Ref.cmdSeq.CS_RUN --arguments demo-fsw.bin BLOCK --wait    # BLOCK: completed when the sequence ended
+```
 
 ## Waiting for the outcome of a command
 
@@ -114,6 +129,16 @@ with TestApi("http://127.0.0.1:5000") as api:
     print(api.await_telemetry("CdhCore.cmdDisp.CommandsDispatched", timeout=10).get_val())
 ```
 
+- With pytest installed next to the package, the fixture `groundkit_api` is that object, on the GDS at
+  `--groundkit-url` (default `http://127.0.0.1:5000`); nothing is imported or registered. `help(TestApi)` lists
+  the methods, which are those of the test API of `fprime-gds`.
+
+```python
+def test_no_op(groundkit_api):
+    groundkit_api.send_and_assert_command("CdhCore.cmdDisp.CMD_NO_OP", max_delay=5)
+    groundkit_api.assert_event("CdhCore.cmdDisp.NoOpReceived", timeout=5)
+```
+
 ## What a run leaves on disk
 
 Each `fprime-gk run` makes one directory, `logs/<start time>/`, where it was started (`--logs <directory>`
@@ -122,15 +147,16 @@ moves it):
 | Path | Content |
 |---|---|
 | `gds.db` | Every record of the run (SQLite). Do not open it while its GDS runs: ask the GDS |
-| `raw.log` | The bytes received from and sent to the link |
+| `raw.log` | The bytes received from and sent to the link: text, one line per read or write with its time and the bytes in hexadecimal |
 | `app.log` | Output of the flight software the GDS started; look here when it crashed or asserted |
 | `files/downlink/` | Downlinked files, data products (`.fdp`) among them |
-| `files/uplink/` | Copies of the files uploaded |
+| `files/uplink/` | Each file being uplinked, removed when its uplink ends |
 
 - There are no event, channel or command log files: `fprime-gk events --json --history --no-follow` is that
   content, and `GET /api/v1/logs` lists text logs made on request.
-- A finished run is read with `fprime-gk run --replay <gds.db> --no-page` (no link, read only), then
-  `GET /api/v1/runs` and `GET /api/v1/records?run=<n>`; `--history` shows the live run only.
+- A finished run is read with `fprime-gk run --replay <gds.db> --no-page` (no link, read only: it is ready
+  when `/api/v1/status` answers, with the link `disabled`), then `fprime-gk events --json --history --no-follow`
+  for its last run, or `GET /api/v1/runs` and `GET /api/v1/records?run=<n>` for any.
 
 ## Common errors
 
@@ -138,6 +164,7 @@ moves it):
 |---|---|
 | `no GDS answers at http://127.0.0.1:5000/api/v1` | No `fprime-gk run` at that address: start one, or give `--url` |
 | `503 Service Unavailable: link down` | The GDS runs and no flight software is connected: see `app.log`, `/status` |
+| Link `connected`, no event or channel arrives | Read `counters` of `/api/v1/status`. `bytes_discarded` grows: wrong `--framing` (`ccsds`, the default, `ccsds-space-packet` or `fprime`). `kind.gds.decode_error` grows: the dictionary is not the one of this flight software |
 | `<name> is not a known command` | Not a full name of the dictionary: `fprime-gk commands --json` |
 | `<name> takes 1 arguments, 0 given` | The arguments follow `--arguments`, in order |
 | `--<option> is an option of fprime-gk run` | That subcommand talks to a running GDS and cannot honour it: drop the option |
