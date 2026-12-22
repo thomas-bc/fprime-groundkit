@@ -198,7 +198,10 @@ for where, sent in (("handler", signal.SIGTERM), ("route", signal.SIGINT), ("dec
         gds = subprocess.Popen(
             [f"{BIN}/blocking", "run", "--dictionary", DICTIONARY, "--app", str(application), "--framing", framing,
              "--blocking-in", where, "--logs", f"{OUT}/blocking/logs-{where}", "--bind", f"127.0.0.1:{http}",
-             "--comm-tcp-address", f"127.0.0.1:{link}"], stdout=log, stderr=log)
+             "--comm-tcp-address", f"127.0.0.1:{link}"], stdout=log, stderr=log,
+            # With the default action for SIGINT, whatever this check itself was started with: a GDS started
+            # ignoring it (a script run with `&`) keeps ignoring it and would not stop.
+            preexec_fn=lambda: signal.signal(signal.SIGINT, signal.SIG_DFL))
     try:
         wait_for("the server", lambda: call("/api/v1/version")[0] == 200)
         child = int(wait_for("the application", lambda: pid_file.exists() and pid_file.read_text().strip()))
