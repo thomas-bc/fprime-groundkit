@@ -29,6 +29,8 @@ const SOURCE_WATCH: &str = "watch";
 
 /// Sub-directories of the watched directory are followed this deep.
 const MAX_DEPTH: usize = 8;
+/// The directory in which the files plugin writes a downlink until it is finished: never listed.
+const PARTIAL: &str = ".partial";
 
 const SCHEMA: &str = r#"{
   "type": "object",
@@ -211,7 +213,8 @@ impl Index {
         Index { options, files: HashMap::new(), products: BTreeMap::new() }
     }
 
-    /// Regular files named `*.fdp` under `dir`; symbolic links are not followed (DP-6).
+    /// Regular files named `*.fdp` under `dir`; symbolic links are not followed and a downlink
+    /// that is still being received (`PARTIAL`) is not a file yet (DP-6).
     fn list(dir: &Path, prefix: &str, depth: usize, out: &mut Vec<(String, std::fs::Metadata)>) {
         let Ok(entries) = std::fs::read_dir(dir) else { return };
         for entry in entries.flatten() {
@@ -220,6 +223,9 @@ impl Index {
                 continue;
             };
             let relative = if prefix.is_empty() { name.clone() } else { format!("{prefix}/{name}") };
+            if meta.is_dir() && name == PARTIAL {
+                continue;
+            }
             if meta.is_dir() && depth < MAX_DEPTH {
                 Index::list(&entry.path(), &relative, depth + 1, out);
             } else if meta.is_file() && name.ends_with(".fdp") {
