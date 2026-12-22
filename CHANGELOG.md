@@ -168,7 +168,6 @@ First version.
   commit was then over its limit, and records were delivered and not stored.
 - A plugin whose option has the name of an option of `run` or `check` (`--no-app` for an option `app` of a
   plugin `no`) is refused at start as a conflict with `core`; the command line panicked.
-||||||| parent of 9fd25f8 (Uplink: a write runs to its end and its record is numbered before the next write)
 - A send whose client goes away during the write (a `POST /raw` whose connection is closed) is finished
   and recorded, or fails and drops the connection as any failed write: part of a frame was left on the link
   with no record. The records of sends made at once by several clients are in the order of their bytes on the link.
