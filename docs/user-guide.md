@@ -323,7 +323,8 @@ Every table is the same component:
   `0x1000a00`), then its other texts.
 - **Pages** of 50, 200 or 1000 rows with `First`, `<`, `>`, `Last`.
 - **Follow latest**: when set, the table stays on the newest rows. When cleared, the rows shown are held and
-  the button counts what arrived since.
+  the button counts what arrived since. A sorted table is held; setting `Follow latest` on it drops the sort,
+  and the table returns to the order received.
 - **Columns**: which columns are shown, remembered by the browser.
 - **Export CSV**: the rows the filters keep, with the columns shown.
 

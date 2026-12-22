@@ -12,7 +12,7 @@
 //   rows      the rows, in the order received. A row is not changed once given: the table
 //             remembers its texts
 //   version   changed by the owner when it added rows to, or removed rows from, the same array
-//   accept    (row) => boolean, the filters of the tab itself
+//   accept    (row) => boolean, the filters of the tab itself; the same function for as long as they are the same
 //   rowClass  (row) => the class of the row
 //   rowId     (row) => what names the row, in its `data-row`
 //   controls  what the tab adds to the toolbar
@@ -112,7 +112,12 @@ class GdsTable extends LitElement {
   willUpdate(changed) {
     if (changed.has("columns")) this.cache = new WeakMap();
     // Rows were cleared while the table was held: nothing older is left to hold.
-    if (this.held && this.rows.length < this.held.length) this.held = this.rows.slice();
+    const cleared = this.held && this.rows.length < this.held.length;
+    if (cleared) this.held = this.rows.slice();
+    // The view is made again when what it is made of changed. Rows that arrive do not change a held table:
+    // filtering and sorting what it holds again for each of them keeps the page busy.
+    const arrived = !this.held && (changed.has("rows") || changed.has("version"));
+    if (!cleared && !arrived && !["held", "text", "accept", "order", "columns"].some((name) => changed.has(name))) return;
     const matches = gds.format.filter(this.text);
     let view = this.held || this.rows;
     if (this.accept || this.text) {
@@ -143,9 +148,11 @@ class GdsTable extends LitElement {
     this.start = start;
   }
 
+  // The newest rows are at one end of the table only in the order received: following drops the sort.
   follow(on) {
     this.start = this.first();
     this.held = on ? null : this.rows.slice();
+    if (on) this.order = null;
   }
 
   // A sorted table is read from its top: it is held there.
