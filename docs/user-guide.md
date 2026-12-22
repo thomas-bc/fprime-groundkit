@@ -311,6 +311,13 @@ fprime-gk prm-write seq prm.json -d RefTopologyDictionary.json           # write
 fprime-gk prm-decode prm.dat -d RefTopologyDictionary.json -f text -o prm.txt
 ```
 
+A sequence keeps a quoted text as it is written, with no escapes. `prm-write seq` writes a string between
+the quotes that give it back, and refuses, with the name of the parameter, a string that no quoted text
+gives: one with a line break, with a `\` at its end, or with both `"` and `'`. `prm-write dat` takes any
+string. `prm-decode` warns on the error output, with the name of the parameter, when a value of the file has
+no exact JSON, as a string that is not UTF-8 (shown with U+FFFD): `prm-write` would not write that value
+back unchanged.
+
 A data product file, checked and decoded:
 
 ```sh

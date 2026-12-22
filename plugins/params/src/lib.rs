@@ -82,7 +82,7 @@ impl ParamDictionary {
                 name: name.to_string(),
                 id,
                 ty: command.params[0].ty.clone(),
-                default: item.get("default").filter(|d| !d.is_null()).cloned(),
+                default: item.get("default").filter(|d| !d.is_null()).map(|d| plain_default(&command.params[0].ty, d)),
             });
         }
         // The order of a `.dat` file: by qualified name.
@@ -139,7 +139,37 @@ impl ParamDictionary {
 
     /// The values of a `.dat` file, in file order.
     pub fn from_dat<'a>(&'a self, dat: &[u8]) -> std::result::Result<Vec<(&'a Param, Value)>, String> {
-        decode::from_dat(self, dat)
+        decode::from_dat(self, dat, &mut Vec::new())
+    }
+
+    /// The parameters of a `.dat` file that `to_dat` of the values of `from_dat` writes with other bytes:
+    /// a value with no exact JSON, as a string that is not UTF-8.
+    pub fn not_exact<'a>(&'a self, dat: &[u8]) -> std::result::Result<Vec<&'a Param>, String> {
+        let mut changed = Vec::new();
+        decode::from_dat(self, dat, &mut changed)?;
+        Ok(changed)
+    }
+}
+
+/// A default as the encoder takes it: the dictionary writes a constant with the name of its enum (`M.Mode.ON`).
+fn plain_default(ty: &Type, value: &Value) -> Value {
+    let list = |ty: &Type, items: &[Value]| items.iter().map(|v| plain_default(ty, v)).collect();
+    match (ty, value) {
+        (Type::Enum { name, .. }, Value::String(text)) => {
+            text.strip_prefix(name.as_str()).and_then(|rest| rest.strip_prefix('.')).unwrap_or(text).into()
+        }
+        (Type::Array { element, .. }, Value::Array(items)) => list(element, items),
+        (Type::Struct { members, .. }, Value::Object(map)) => map
+            .iter()
+            .map(|(name, v)| match (members.iter().find(|m| m.name == *name), v) {
+                (Some(member), Value::Array(items)) if member.count.is_some() => {
+                    (name.clone(), list(&member.ty, items))
+                }
+                (Some(member), v) => (name.clone(), plain_default(&member.ty, v)),
+                (None, v) => (name.clone(), v.clone()),
+            })
+            .collect(),
+        (_, value) => value.clone(),
     }
 }
 
@@ -148,24 +178,49 @@ fn checksum(data: &[u8]) -> u32 {
     !groundkit_core::crc32(data)
 }
 
+/// A text between the quotes a sequence reads it back from: the language has no escapes, and a `\` before
+/// a quote keeps both. None when neither `"` nor `'` can hold it.
+fn quoted(text: &str) -> Option<String> {
+    let holds = |quote: char| {
+        let mut escaped = false;
+        for c in text.chars() {
+            if matches!(c, '\n' | '\r') || (c == quote && !escaped) {
+                return false;
+            }
+            escaped = c == '\\' && !escaped;
+        }
+        !escaped
+    };
+    ['"', '\''].into_iter().find(|quote| holds(*quote)).map(|quote| format!("{quote}{text}{quote}"))
+}
+
 /// The text of a command sequence that sets these values; with `save`, also saves each. Every line has a
 /// time tag, so `seqgen` takes the file (the Python tool leaves the save lines without one).
-pub fn to_seq(values: &[(&Param, serde_json::Value)], save: bool) -> String {
+pub fn to_seq(values: &[(&Param, serde_json::Value)], save: bool) -> std::result::Result<String, String> {
     let mut lines = vec!["; Autocoded sequence file from JSON".to_string()];
     for (param, value) in values {
         let command = format!("{}.{}", param.component, param.name.to_uppercase());
-        let mut text = groundkit_core::offline::json_line(value);
-        // An array or a structure is a quoted JSON text, which `seqgen` reads against the type of the
-        // argument: its own text of one has no quoted keys. A `'` of the JSON is written as its escape.
-        if value.is_array() || value.is_object() {
-            text = format!("'{}'", text.replace('\'', "\\u0027"));
-        }
+        let text = match value {
+            Value::String(text) => quoted(text).ok_or_else(|| {
+                let name = param.full_name();
+                format!(
+                    "{name}: a sequence cannot hold this text (a line break, a \\ at its end, or both \" and '); \
+                     prm-write dat can"
+                )
+            })?,
+            // An array or a structure is a quoted JSON text, which `seqgen` reads against the type of the
+            // argument: its own text of one has no quoted keys. A `'` of the JSON is written as its escape.
+            Value::Array(_) | Value::Object(_) => {
+                format!("'{}'", groundkit_core::offline::json_line(value).replace('\'', "\\u0027"))
+            }
+            _ => groundkit_core::offline::json_line(value),
+        };
         lines.push(format!("R00:00:00 {command}_PRM_SET {text}"));
         if save {
             lines.push(format!("R00:00:00 {command}_PRM_SAVE"));
         }
     }
-    lines.join("\n")
+    Ok(lines.join("\n"))
 }
 
 /// Decoded values as the JSON `prm-write` reads: component, parameter, value.
@@ -320,7 +375,7 @@ impl Subcommand for WriteCommand {
             let values = dict.select(&file, args.get_flag("defaults"))?;
             let out = match format {
                 "dat" => dict.to_dat(&values)?,
-                _ => to_seq(&values, args.get_flag("save")).into_bytes(),
+                _ => to_seq(&values, args.get_flag("save"))?.into_bytes(),
             };
             write_file(&output, &out)
         })())
@@ -361,6 +416,13 @@ impl Subcommand for DecodeCommand {
             let bytes = groundkit_core::offline::read_file(&input)?;
             let dict = ParamDictionary::load(&dictionary)?;
             let values = dict.from_dat(&bytes)?;
+            for param in dict.not_exact(&bytes)? {
+                let name = param.full_name();
+                groundkit_core::err!(
+                    "warning: {name}: the value of the file has no exact JSON (as a string that is not UTF-8, \
+                     shown with U+FFFD): prm-write would not write it back unchanged"
+                );
+            }
             let text = match format {
                 "json" => serde_json::to_string_pretty(&to_json(&values)).map_err(|e| e.to_string())?,
                 "text" => to_text(&values),

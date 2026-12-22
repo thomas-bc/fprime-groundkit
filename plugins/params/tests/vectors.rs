@@ -38,7 +38,7 @@ fn run(vector: &Value) -> Result<Value, String> {
             let values = dict.select(&file, false)?;
             match operation {
                 "encode_dat" => Ok(to_hex(&dict.to_dat(&values)?).into()),
-                "encode_seq" => Ok(to_seq(&values, false).into()),
+                "encode_seq" => Ok(to_seq(&values, false)?.into()),
                 other => panic!("unknown operation {other}"),
             }
         }
@@ -117,7 +117,7 @@ fn every_type_round_trips() {
         .contains("\n\nComponent: c\n  A = [1.0,0.5,-2.0] (type: M.Three, id: 5)\n  E = \"ON\" (type: M.Mode, id: 4)"));
     assert!(to_csv(&decoded).contains("c,T,\"a \"\"b\"\", c\",string,7"));
     assert_eq!(
-        to_seq(&values[..2], true),
+        to_seq(&values[..2], true).unwrap(),
         "; Autocoded sequence file from JSON\nR00:00:00 a.b.B_PRM_SET true\nR00:00:00 a.b.B_PRM_SAVE\nR00:00:00 a.b.F_PRM_SET 2.5\nR00:00:00 a.b.F_PRM_SAVE"
     );
     // The quotes inside a struct are doubled: the file is valid CSV.
@@ -158,7 +158,7 @@ fn seqgen_takes_the_sequence_of_an_array_and_of_a_structure() {
     let point = serde_json::json!({"x": 7, "label": "it's \"a\"", "modes": ["ON", "OFF"]});
     let file = serde_json::json!({"c": {"modes": ["OFF", "ON"], "point": point, "points": [point, point]}});
     let values = dict.select(&file, false).unwrap();
-    let text = to_seq(&values, false);
+    let text = to_seq(&values, false).unwrap();
     assert_eq!(
         text.lines().nth(2).unwrap(),
         r#"R00:00:00 c.POINT_PRM_SET '{"x": 7, "label": "it\u0027s \"a\"", "modes": ["ON", "OFF"]}'"#
@@ -173,6 +173,107 @@ fn seqgen_takes_the_sequence_of_an_array_and_of_a_structure() {
         let packet = commands.encode_command(name, &serde_json::json!([value])).unwrap().bytes;
         assert!(binary.windows(packet.len()).any(|w| w == packet), "{name}");
     }
+}
+
+/// A dictionary with the string parameter `c.T` and the command that sets it.
+fn with_a_string() -> Value {
+    let string = serde_json::json!({"name": "string", "kind": "string", "size": 40});
+    serde_json::json!({
+        "metadata": {}, "typeDefinitions": [],
+        "commands": [{"name": "c.T_PRM_SET", "commandKind": "set", "opcode": 1, "formalParams": [{"name": "val", "type": string}]}],
+        "events": [], "telemetryChannels": [], "telemetryPacketSets": [],
+        "parameters": [{"name": "c.T", "id": 1, "type": string}]
+    })
+}
+
+#[test]
+fn a_sequence_sets_the_text_the_parameter_file_holds() {
+    let commands = groundkit_core::Dictionary::parse("test", &with_a_string().to_string()).unwrap();
+    let dict = ParamDictionary::from_json("test", with_a_string()).unwrap();
+    let sequence = |text: &str| {
+        let file = serde_json::json!({"c": {"T": text}});
+        let values = dict.select(&file, false).unwrap();
+        dict.to_dat(&values).unwrap();
+        to_seq(&values, false)
+    };
+    for text in [
+        "",
+        "plain",
+        "a\"b",
+        "it's",
+        "a\\b",
+        "\u{e9}t\u{e9}",
+        "/s\u{e9}q/\"a\"\\b",
+        "a\\\\",
+        "a\\\"b's",
+        "\\'a\"",
+        "; x",
+        "[1, 2]",
+        "a\tb",
+    ] {
+        let written = sequence(text).unwrap();
+        let binary = groundkit_sequences::check(&written, &commands, 2, false).expect(&written);
+        let packet = commands.encode_command("c.T_PRM_SET", &serde_json::json!([text])).unwrap().bytes;
+        assert!(binary.windows(packet.len()).any(|w| w == packet), "{written}");
+    }
+    assert_eq!(sequence("a\"b").unwrap().lines().nth(1).unwrap(), "R00:00:00 c.T_PRM_SET 'a\"b'");
+    // What no quoted text of a sequence gives is refused, not written as another text.
+    for text in ["a\nb", "a\rb", "it's \"a\"", "dir\\", "'\\\\\""] {
+        let message = sequence(text).unwrap_err();
+        assert!(message.starts_with("c.T: a sequence cannot hold this text"), "{text:?}: {message}");
+    }
+}
+
+/// `fpp-to-dict` writes a default constant with the name of its enum; a value of the file is the constant alone.
+#[test]
+fn the_default_of_an_enum_parameter_is_written() {
+    let named = |name: &str| serde_json::json!({"name": name, "kind": "qualifiedIdentifier"});
+    let u8_type = serde_json::json!({"name": "U8", "kind": "integer", "size": 8, "signed": false});
+    let dict = serde_json::json!({
+        "typeDefinitions": [
+            {"kind": "enum", "qualifiedName": "M.Mode", "representationType": u8_type, "default": "M.Mode.OFF",
+             "enumeratedConstants": [{"name": "OFF", "value": 0}, {"name": "ON", "value": 3}]},
+            {"kind": "array", "qualifiedName": "M.Modes", "size": 2, "elementType": named("M.Mode")},
+            {"kind": "struct", "qualifiedName": "M.P", "members": {
+                "m": {"type": named("M.Mode"), "index": 0},
+                "two": {"type": named("M.Mode"), "index": 1, "size": 2},
+                "n": {"type": u8_type, "index": 2}}}
+        ],
+        "parameters": [
+            {"name": "M.c.MODE", "id": 1, "type": named("M.Mode"), "default": "M.Mode.ON"},
+            {"name": "M.c.MODES", "id": 2, "type": named("M.Modes"), "default": ["M.Mode.ON", "M.Mode.OFF"]},
+            {"name": "M.c.PP", "id": 3, "type": named("M.P"),
+             "default": {"m": "M.Mode.ON", "two": ["M.Mode.OFF", "M.Mode.ON"], "n": 4}}
+        ]
+    });
+    let dict = ParamDictionary::from_json("test", dict).unwrap();
+    let defaults = dict.select(&serde_json::json!({}), true).unwrap();
+    let dat = dict.to_dat(&defaults).unwrap();
+    assert_eq!(
+        to_hex(&dat[4..]),
+        "a5000000050000000103a500000006000000020300a50000000800000003030003 04".replace(' ', "")
+    );
+    let file = serde_json::json!({"M.c": {"MODE": "ON", "MODES": ["ON", "OFF"], "PP": {"m": "ON", "two": ["OFF", "ON"], "n": 4}}});
+    assert_eq!(to_json(&dict.from_dat(&dat).unwrap()), file);
+}
+
+/// A string cut inside a character decodes to a text with U+FFFD, which is written back as other bytes.
+#[test]
+fn a_string_that_is_not_utf8_is_named_as_not_written_back() {
+    let dict = ParamDictionary::from_json("test", with_a_string()).unwrap();
+    let whole = dict.to_dat(&dict.select(&serde_json::json!({"c": {"T": "/s\u{e9}"}}), false).unwrap()).unwrap();
+    assert!(dict.not_exact(&whole).unwrap().is_empty());
+    let (dict, file) = every_type();
+    assert!(dict.not_exact(&dict.to_dat(&dict.select(&file, true).unwrap()).unwrap()).unwrap().is_empty());
+
+    let dict = ParamDictionary::from_json("test", with_a_string()).unwrap();
+    let mut cut = hex("a500000009000000010003").into_iter().chain(*b"/s\xc3").collect::<Vec<u8>>();
+    cut.splice(0..0, (!groundkit_core::crc32(&cut)).to_be_bytes());
+    let decoded = dict.from_dat(&cut).unwrap();
+    assert_eq!(to_json(&decoded), serde_json::json!({"c": {"T": "/s\u{fffd}"}}));
+    assert_ne!(dict.to_dat(&decoded).unwrap(), cut);
+    let names: Vec<String> = dict.not_exact(&cut).unwrap().into_iter().map(|p| p.full_name()).collect();
+    assert_eq!(names, ["c.T"]);
 }
 
 #[test]

@@ -134,6 +134,35 @@ fn the_short_form_of_dictionary_is_d_on_every_subcommand_that_takes_one() {
     assert!(output.status.success() && dir.join("one.bin").exists(), "{stderr}");
 }
 
+/// A string parameter the tools cannot keep is named on the error output: a text no sequence holds is
+/// refused by `prm-write seq`, and `prm-decode` warns of bytes that are not UTF-8.
+#[test]
+fn the_parameter_tools_name_a_string_they_cannot_keep() {
+    let dir = scratch("prm");
+    let dictionary = concat!(env!("CARGO_MANIFEST_DIR"), "/../../fixtures/dictionary/RefTopologyDictionary.json");
+    std::fs::write(dir.join("both.json"), r#"{"Ref.wasmSeq": {"SEQ_BASE_DIR": "it's \"a\""}}"#).unwrap();
+    let (output, _, stderr) = fprime_gk(&["prm-write", "seq", "both.json", "-d", dictionary], &dir);
+    assert!(!output.status.success() && !dir.join("both.seq").exists(), "{stderr}");
+    assert!(stderr.contains("Ref.wasmSeq.SEQ_BASE_DIR: a sequence cannot hold this text"), "{stderr}");
+
+    std::fs::write(dir.join("prm.json"), r#"{"Ref.wasmSeq": {"SEQ_BASE_DIR": "/s\u00e9"}}"#).unwrap();
+    let (output, _, stderr) = fprime_gk(&["prm-write", "dat", "prm.json", "-d", dictionary], &dir);
+    assert!(output.status.success(), "{stderr}");
+    let (output, _, stderr) = fprime_gk(&["prm-decode", "prm.dat", "-d", dictionary, "-o", "whole.json"], &dir);
+    assert!(output.status.success() && !stderr.contains("warning"), "{stderr}");
+    // The second byte of the last character is replaced: the string is no longer UTF-8.
+    let mut dat = std::fs::read(dir.join("prm.dat")).unwrap();
+    assert_eq!(dat.pop(), Some(0xA9));
+    dat.push(b'(');
+    let checksum = !groundkit_core::crc32(&dat[4..]);
+    dat[..4].copy_from_slice(&checksum.to_be_bytes());
+    std::fs::write(dir.join("cut.dat"), dat).unwrap();
+    let (output, _, stderr) = fprime_gk(&["prm-decode", "cut.dat", "-d", dictionary], &dir);
+    assert!(output.status.success() && dir.join("cut.json").exists(), "{stderr}");
+    assert!(stderr.contains("warning: Ref.wasmSeq.SEQ_BASE_DIR: "), "{stderr}");
+    assert!(stderr.contains("prm-write would not write it back unchanged"), "{stderr}");
+}
+
 /// A port another program holds: the message says so and names the option that moves it.
 #[test]
 fn a_port_in_use_is_refused_naming_the_option_that_moves_it() {

@@ -8,7 +8,12 @@ fn be(bytes: &[u8]) -> u64 {
     bytes.iter().fold(0, |acc, b| (acc << 8) | u64::from(*b))
 }
 
-pub(crate) fn from_dat<'a>(dict: &'a ParamDictionary, dat: &[u8]) -> Result<Vec<(&'a Param, Value)>, String> {
+/// The values of the file; `changed` takes the parameters whose value does not encode to the bytes read.
+pub(crate) fn from_dat<'a>(
+    dict: &'a ParamDictionary,
+    dat: &[u8],
+    changed: &mut Vec<&'a Param>,
+) -> Result<Vec<(&'a Param, Value)>, String> {
     if dat.len() < 4 {
         return Err(format!("File too small to contain CRC header: expected at least 4 bytes, got {}", dat.len()));
     }
@@ -56,11 +61,16 @@ pub(crate) fn from_dat<'a>(dict: &'a ParamDictionary, dat: &[u8]) -> Result<Vec<
                 "Incomplete parameter value for {name} at offset {at}: expected {value_size} bytes, got {left}"
             ));
         }
-        let mut reader = Reader::new(&data[offset..offset + value_size]);
+        let bytes = &data[offset..offset + value_size];
+        let mut reader = Reader::new(bytes);
         let decoded = dict.types.decode(&param.ty, &mut reader).map_err(|e| {
             format!("Failed to deserialize parameter {name} (id={id}, type={}): {}", param.ty.name(), e.0)
         })?;
         let decoded = groundkit_core::dictionary::exact(&param.ty, decoded);
+        let mut again = Vec::new();
+        if dict.types.encode(&param.ty, &decoded, &mut again).is_err() || again != bytes {
+            changed.push(param);
+        }
         params.push((param, decoded));
         offset += value_size;
     }
