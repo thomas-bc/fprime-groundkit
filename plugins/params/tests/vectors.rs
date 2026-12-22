@@ -174,3 +174,11 @@ fn damaged_files_never_panic() {
         "Record of a.b.I at offset 5: size 3 is less than the identifier"
     );
 }
+
+#[test]
+fn a_dictionary_that_is_no_object_is_refused() {
+    for text in ["1", "\"x\"", "[]", "[{}]", "true"] {
+        let error = ParamDictionary::from_json("d.json", serde_json::from_str(text).unwrap()).err();
+        assert!(error.as_ref().is_some_and(|e| e.contains("d.json: top level is not an object")), "{text}: {error:?}");
+    }
+}

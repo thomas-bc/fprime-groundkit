@@ -52,10 +52,13 @@ impl ParamDictionary {
             .enumerate()
             .map(|(i, p)| json!({"name": i.to_string(), "opcode": i, "formalParams": [{"name": "value", "type": p["type"]}]}))
             .collect();
-        json["commands"] = commands.into();
-        json["events"] = json!([]);
-        json["telemetryChannels"] = json!([]);
-        json["telemetryPacketSets"] = json!([]);
+        // A file that is no object is left as it is, for the loader to refuse.
+        if let Some(top) = json.as_object_mut() {
+            top.insert("commands".into(), commands.into());
+            for section in ["events", "telemetryChannels", "telemetryPacketSets"] {
+                top.insert(section.into(), json!([]));
+            }
+        }
         let types = Dictionary::parse(file, &json.to_string())
             .map_err(|e| e.to_string().replace("commands[", "parameters["))?;
         let mut params = Vec::with_capacity(list.len());
