@@ -423,7 +423,34 @@ fn serve(registry: Registry, config: Config, app: Option<PathBuf>, open: bool) -
         };
         // Before the run directory and the storage exist: a refused address leaves nothing behind.
         let listener = groundkit_shell::bind(&config.bind).await?;
-        let core = Arc::new(Core::start(registry, config, dictionary).await?);
+        let comm = config.comm.clone();
+        // The application is started before storage is opened: one that cannot start leaves no run begun.
+        // The link address is taken by then, so it connects, and is read once the link starts.
+        let mut started = None;
+        let launch = |arguments: Option<Vec<String>>, run_dir: Option<&Path>| {
+            let Some(path) = app else { return Ok(()) };
+            // The adapter says how the application reaches it; one that cannot leaves that to the application.
+            let arguments = arguments.unwrap_or_else(|| {
+                let comm = &comm;
+                groundkit_core::err!("warning: --comm {comm} does not say how the application reaches it: the application is started without arguments");
+                Vec::new()
+            });
+            groundkit_core::err!("application: {} runs in {}", path.display(), app_directory());
+            let app = App::start(&path, &arguments, run_dir)?;
+            running.set(&running.app, app.alive());
+            started = Some(app);
+            Ok(())
+        };
+        let core = match Core::start_after(registry, config, dictionary, launch).await {
+            Ok(core) => Arc::new(core),
+            Err(e) => {
+                if let Some(app) = started {
+                    app.stop().await;
+                }
+                return Err(e);
+            }
+        };
+        let app = started;
         running.set(&running.core, core.clone());
         let what = if core.config.no_page { " (API only, no page)" } else { "" };
         let address = listener.local_addr().map_err(Error::Io)?;
@@ -435,31 +462,13 @@ fn serve(registry: Registry, config: Config, app: Option<PathBuf>, open: bool) -
             core.status.warn(&warning);
         }
         let url = format!("http://{}", listener.local_addr().map_err(Error::Io)?);
-        let app_arguments = core.start_link()?;
-        // The link listens: the application finds it at its first attempt.
-        let app = match app {
-            Some(path) => {
-                // The adapter says how the application reaches it; one that cannot leaves that to the application.
-                let arguments = app_arguments.unwrap_or_else(|| {
-                    let comm = &core.config.comm;
-                    groundkit_core::err!("warning: --comm {comm} does not say how the application reaches it: the application is started without arguments");
-                    Vec::new()
-                });
-                groundkit_core::err!("application: {} runs in {}", path.display(), app_directory());
-                match App::start(&path, &arguments, core.run_dir.as_deref()) {
-                    Ok(app) => {
-                        running.set(&running.app, app.alive());
-                        Some(app)
-                    }
-                    Err(e) => {
-                        core.stop().await?;
-                        core.discard_run_dir();
-                        return Err(e);
-                    }
-                }
+        if let Err(e) = core.start_link() {
+            core.stop().await?;
+            if let Some(app) = app {
+                app.stop().await;
             }
-            None => None,
-        };
+            return Err(e);
+        }
         if open {
             crate::launch::open_browser(&url);
         }

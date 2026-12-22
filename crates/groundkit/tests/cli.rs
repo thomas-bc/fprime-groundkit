@@ -278,6 +278,44 @@ fn a_run_refused_at_start_leaves_nothing_behind() {
     assert_eq!(std::fs::read_dir(dir.join("logs")).unwrap().count(), 0);
 }
 
+/// An application that cannot be started ends `run` before storage is opened: a database kept across
+/// runs holds no run of it and is not written.
+#[test]
+fn an_application_that_cannot_start_leaves_no_run_in_the_database() {
+    use std::io::{BufRead, BufReader, Read, Write};
+    let dir = scratch("no-run");
+    let run = ["run", "--dictionary", DICTIONARY, "--bind", "127.0.0.1:0", "--comm-tcp-address", "127.0.0.1:0"];
+    let run = [&run[..], &["--database", "kept.db"]].concat();
+    // One run, ended as Ctrl-C does.
+    let mut server = Command::new(env!("CARGO_BIN_EXE_fprime-gk"))
+        .args(&run)
+        .current_dir(&dir)
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut lines = BufReader::new(server.stderr.take().unwrap()).lines().map(Result::unwrap);
+    let listening = lines.find(|line| line.starts_with("listening on http://")).expect("the server started");
+    // It answers: it serves, and ends on a signal.
+    let mut connection = std::net::TcpStream::connect(listening.rsplit('/').next().unwrap()).unwrap();
+    connection.write_all(b"GET /api/v1/status HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n").unwrap();
+    connection.read_to_string(&mut String::new()).unwrap();
+    let pid = rustix::process::Pid::from_raw(server.id() as i32).unwrap();
+    rustix::process::kill_process(pid, rustix::process::Signal::TERM).unwrap();
+    assert!(server.wait().unwrap().success());
+    let listing = |of: &std::path::Path| {
+        let mut names: Vec<_> = std::fs::read_dir(of).unwrap().map(|entry| entry.unwrap().file_name()).collect();
+        names.sort();
+        names
+    };
+    let before = (std::fs::read(dir.join("kept.db")).unwrap(), listing(&dir), listing(&dir.join("logs")));
+    assert_eq!(before.1, ["kept.db", "logs"]);
+
+    let (output, _, stderr) = fprime_gk(&[&run[..], &["--app", "no-such-application"]].concat(), &dir);
+    assert!(!output.status.success() && stderr.contains("--app no-such-application: "), "{stderr}");
+    assert_eq!((listing(&dir), listing(&dir.join("logs"))), (before.1, before.2), "{stderr}");
+    assert!(std::fs::read(dir.join("kept.db")).unwrap() == before.0, "the database was written");
+}
+
 /// SEC-11: an address that is not a loopback one is said at start and in `/status`; the default is not.
 #[test]
 fn a_bind_address_other_machines_reach_is_warned_about_at_start_and_in_the_status() {
