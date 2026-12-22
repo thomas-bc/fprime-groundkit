@@ -217,38 +217,6 @@ fn a_name_an_identifier_or_an_index_given_twice_in_one_list_is_refused() {
 }
 
 #[test]
-fn an_xml_dictionary_is_named_as_such() {
-    let e = Dictionary::parse("TopologyAppDictionary.xml", "<?xml version='1.0'?>\n<dictionary/>").unwrap_err();
-    assert!(e.problem.starts_with("an XML dictionary is not read"), "{e}");
-}
-
-/// F Prime v3 has a packet type field of 4 bytes and a dictionary without the framework types.
-#[test]
-fn the_packet_type_of_a_dictionary_of_version_3_is_four_bytes() {
-    let descriptor = |version: Option<&str>, defined: bool| {
-        let mut json: Value = serde_json::from_str(DICT).unwrap();
-        if let Some(version) = version {
-            json["metadata"] = json!({"frameworkVersion": version});
-        }
-        if defined {
-            json["typeDefinitions"].as_array_mut().unwrap().push(json!({
-                "kind": "alias", "qualifiedName": "FwPacketDescriptorType",
-                "type": {"name": "U8", "kind": "integer", "size": 8, "signed": false},
-                "underlyingType": {"name": "U8", "kind": "integer", "size": 8, "signed": false},
-            }));
-        }
-        Dictionary::parse("d.json", &json.to_string()).unwrap().config_type("FwPacketDescriptorType", Type::U16)
-    };
-    assert_eq!(descriptor(Some("v3.6.0"), false), Type::U32);
-    assert_eq!(descriptor(Some("3.5.1-2-gabc"), false), Type::U32);
-    assert_eq!(descriptor(Some("v4.0.0"), false), Type::U16);
-    assert_eq!(descriptor(Some("devel"), false), Type::U16);
-    assert_eq!(descriptor(Some("0"), false), Type::U16);
-    assert_eq!(descriptor(None, false), Type::U16);
-    assert_eq!(descriptor(Some("v3.6.0"), true), Type::U8);
-}
-
-#[test]
 fn a_type_that_contains_itself_is_rejected() {
     let mut json: Value = serde_json::from_str(DICT).unwrap();
     json["typeDefinitions"].as_array_mut().unwrap().push(json!({

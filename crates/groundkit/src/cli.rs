@@ -466,24 +466,6 @@ fn load_dictionary(config: &Config) -> Result<Dictionary> {
     Dictionary::load(&config.dictionary).map_err(|e| Error::Config(e.to_string()))
 }
 
-/// The size of the packet type field at the start of every packet, and where it comes from: flight
-/// software built with another size gives packets no decoder takes, with nothing else to show why.
-fn packet_type_size(dictionary: &Dictionary) -> String {
-    const NAME: &str = "FwPacketDescriptorType";
-    let defined = dictionary.json["typeDefinitions"]
-        .as_array()
-        .is_some_and(|types| types.iter().any(|ty| ty["qualifiedName"].as_str() == Some(NAME)));
-    let bytes = match dictionary.config_type(NAME, groundkit_core::dictionary::Type::U16) {
-        groundkit_core::dictionary::Type::Int { bits, .. } => bits / 8,
-        _ => 2,
-    };
-    match (defined, bytes) {
-        (true, _) => format!("{bytes} bytes ({NAME} of the dictionary)"),
-        (false, 4) => format!("{bytes} bytes (a dictionary of F Prime v3 that does not define {NAME})"),
-        (false, _) => format!("{bytes} bytes (the dictionary does not define {NAME})"),
-    }
-}
-
 /// `fprime-gk check`: everything `run` does before it opens storage, the server or the link.
 fn check(registry: &Registry, config: &Config, app: Option<&Path>) -> Result<ExitCode> {
     let dictionary = load_dictionary(config)?;
@@ -502,7 +484,6 @@ fn check(registry: &Registry, config: &Config, app: Option<&Path>) -> Result<Exi
     groundkit_core::out!("dictionary: {} (version {})", config.dictionary.display(), dictionary.version());
     let (commands, events, channels) = (dictionary.commands.len(), dictionary.events.len(), dictionary.channels.len());
     groundkit_core::out!("  {commands} commands, {events} events, {channels} channels");
-    groundkit_core::out!("  packet type: {}", packet_type_size(&dictionary));
     match app {
         Some(app) => {
             groundkit_core::out!("application: {}", app.display());

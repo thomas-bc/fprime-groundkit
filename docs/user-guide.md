@@ -95,14 +95,13 @@ the option to give.
 | `--replay <database>` | Serve the runs of a database, without a link |
 | `--config <file>` | Configuration file (default `fprime-gk.toml` when present); given twice, the last one is read |
 
-`fprime-gk check` takes the same options, except `--open` and `--replay`. It prints what would start (dictionary
-and the size of the packet type field it gives, application and the directory it runs in, adapter, framing,
-storage, server address, plugins and their options, record kinds, plugin routes, tabs, subcommands) and starts
-nothing. It refuses an address of `--bind` that `run` cannot read, in the words of `run`; it does not listen,
-so a port that is held passes. It refuses as well what `run` refuses before it opens the link, in the words
-of `run`: an application that cannot be started, a `--database` that cannot be opened or made, a `--logs` that
-cannot be made. It makes and changes no file to find out, so what only a start shows passes: a database that
-is damaged or in use.
+`fprime-gk check` takes the same options, except `--open` and `--replay`. It prints what would start (dictionary,
+application and the directory it runs in, adapter, framing, storage, server address, plugins and their
+options, record kinds, plugin routes, tabs, subcommands) and starts nothing. It refuses an address of `--bind`
+that `run` cannot read, in the words of `run`; it does not listen, so a port that is held passes. It refuses
+as well what `run` refuses before it opens the link, in the words of `run`: an application that cannot be
+started, a `--database` that cannot be opened or made, a `--logs` that cannot be made. It makes and changes no
+file to find out, so what only a start shows passes: a database that is damaged or in use.
 
 The `fprime-gds.yml` of a project is not read. When `run` or `check` finds one (in the directory it is started
 from, in the source directory of the deployment given, or in the project directory) that sets the link
@@ -226,23 +225,6 @@ start-word = "0xDECAFBAD"
 The word is four bytes, decimal or `0x` hexadecimal, and `0xDEADBEEF` unless given. It is the word sent and the
 only one taken: a frame under another word is discarded as bytes without a start word. A frame that differs in
 anything else (the length field, the checksum) is a framing layer of a project binary ([plugins.md](plugins.md)).
-
-The dictionary is the JSON dictionary F Prime builds from v3.5 on; the XML dictionary of an older version is
-not read. Flight software before v4.0 takes `--framing fprime`, and its packet type field is 4 bytes: the GDS
-uses that size when the `frameworkVersion` of the dictionary is a version 3 and the dictionary does not define
-`FwPacketDescriptorType`.
-A dictionary of F Prime v3 holds none of the types of the project configuration, so a v3 project that changed
-`FwPacketDescriptorType` in its `FpConfig.h` says so by adding the definition to `typeDefinitions` of the
-dictionary file it gives the GDS (here 2 bytes); a definition in the dictionary is always the one used:
-
-```json
-{"kind": "alias", "qualifiedName": "FwPacketDescriptorType",
- "type": {"name": "U16", "kind": "integer", "size": 16, "signed": false},
- "underlyingType": {"name": "U16", "kind": "integer", "size": 16, "signed": false}}
-```
-
-`fprime-gk check` prints the size of the field and where it comes from. With the wrong size the link connects
-and every packet is stored as `gds.unknown_packet`.
 
 A link that drops is tried again every second. The GDS prints `link connected: <peer>` when the flight
 software connects and `link disconnected` when that connection ends, and `stopped: the run is in <directory>`
@@ -663,7 +645,7 @@ receives.
 |---|---|
 | Frame | TM frame down, TC frame up (profile `ccsds`) |
 | Space Packet | APID 3, the one of file packets |
-| Packet type | `FwPacketDescriptorType`, value `FW_PACKET_FILE` (3): 2 bytes unless the dictionary says otherwise (4 for a dictionary of F Prime v3) |
+| Packet type | `FwPacketDescriptorType`, value `FW_PACKET_FILE` (3): 2 bytes unless the dictionary says otherwise |
 | CFDP PDU | Metadata, File Data or EOF |
 
 The Metadata PDU of a downlink of the 11 bytes of `few.bin`, as `Ref` sent it (`fixtures/cfdp/`). It writes

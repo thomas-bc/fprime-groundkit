@@ -17,8 +17,7 @@ What `fprime-gk` 0.1.0 does not do. Differences from the Python GDS that are del
 
 - `fprime-gk run` starts one application. It does not read `settings.ini` and has no `--root`: a deployment
   is found from the current directory under `build-artifacts` only.
-- The XML dictionary of F Prime before v3.5 is not read. F Prime v3.5 and v3.6 were tried with one project
-  only (the LED blinker workshop at `v3.6.0`: commands, events, channels, files both ways).
+- The supported F Prime is v4 and later: flight software and dictionaries of an older version are not.
 - `disabled_plugins`, `framing_layers`, `[tab_order]` and `max_body_bytes` can be set in the configuration
   file only.
 - A path that is not UTF-8 is refused by every option (`invalid UTF-8 was detected in one or more arguments`,
