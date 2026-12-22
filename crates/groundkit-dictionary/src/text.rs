@@ -14,11 +14,12 @@ fn plain(ty: &Type, value: &Value) -> String {
     }
 }
 
-/// A channel value for display: in arrays and structs every leaf is
-/// text, filled into the format string of its array element or struct member.
-fn leaves_as_text(dict: &Dictionary, ty: &Type, value: &Value, format: Option<&str>) -> Value {
+/// A channel value for display: in arrays and structs a leaf with a format string (of its array
+/// element or struct member) is that text. A leaf without one is text too when `all_text`, and
+/// otherwise the value as the record has it.
+fn leaves_shown(dict: &Dictionary, ty: &Type, value: &Value, format: Option<&str>, all_text: bool) -> Value {
     let list = |ty: &Type, items: &[Value], format: Option<&str>| {
-        Value::Array(items.iter().map(|v| leaves_as_text(dict, ty, v, format)).collect())
+        Value::Array(items.iter().map(|v| leaves_shown(dict, ty, v, format, all_text)).collect())
     };
     match (ty, value) {
         (Type::Array { element, format, .. }, Value::Array(items)) => list(element, items, format.as_deref()),
@@ -28,14 +29,15 @@ fn leaves_as_text(dict: &Dictionary, ty: &Type, value: &Value, format: Option<&s
                 .filter_map(|m| Some((m, fields.get(&m.name)?)))
                 .map(|(m, v)| match (m.count, v) {
                     (Some(_), Value::Array(items)) => (m.name.clone(), list(&m.ty, items, m.format.as_deref())),
-                    _ => (m.name.clone(), leaves_as_text(dict, &m.ty, v, m.format.as_deref())),
+                    _ => (m.name.clone(), leaves_shown(dict, &m.ty, v, m.format.as_deref(), all_text)),
                 })
                 .collect(),
         ),
-        _ => Value::String(match format {
-            Some(format) => dict.format(format, &[(ty, value)]),
-            None => plain(ty, value),
-        }),
+        _ => match format {
+            Some(format) => Value::String(dict.format(format, &[(ty, value)])),
+            None if all_text => Value::String(plain(ty, value)),
+            None => value.clone(),
+        },
     }
 }
 
@@ -189,18 +191,18 @@ impl Dictionary {
         plain(ty, value)
     }
 
-    /// The value of a channel as text, without a format string.
+    /// The value of a channel as text, without a format string. An array or a struct is written as
+    /// JSON: a member without a format string as the record has it (`[0,1]`), one with as its text.
     pub fn display_channel(&self, ty: &Type, value: &Value) -> String {
         match ty {
-            Type::Array { .. } | Type::Struct { .. } => leaves_as_text(self, ty, value, None).to_string(),
+            Type::Array { .. } | Type::Struct { .. } => leaves_shown(self, ty, value, None, false).to_string(),
             _ => plain(ty, value),
         }
     }
 
-    /// The members of an array or struct channel value, each leaf as its text: what
-    /// `display_channel` writes on one line. `None` for a scalar.
+    /// The members of an array or struct channel value, each leaf as its text. `None` for a scalar.
     pub fn display_channel_members(&self, ty: &Type, value: &Value) -> Option<Value> {
-        matches!(ty, Type::Array { .. } | Type::Struct { .. }).then(|| leaves_as_text(self, ty, value, None))
+        matches!(ty, Type::Array { .. } | Type::Struct { .. }).then(|| leaves_shown(self, ty, value, None, true))
     }
 
     /// Fill an FPP format string: `{}` takes the next value as it is, `{x}`, `{.2f}`
