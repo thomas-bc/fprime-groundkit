@@ -480,6 +480,10 @@ First version.
 - `POST /files/uplink`: the rest of a refused body is read (up to 1 GiB) so that the client reads the refusal,
   a 413 for a file above `max-upload-bytes`, and not a closed connection. The copies of the uplinks that
   still wait when the GDS stops are removed, and an upload that ends after that answers 503 `stopped`.
+- `POST /files/uplink`: an upload whose content ends after the stop signal answers 503 `stopped`. While the GDS
+  still answered its open requests it answered 200 `queued`, then dropped the file at its stop.
+- `Core::stopping()` and `ShutdownToken::is_stopping()`: the GDS was told to stop and still answers its open
+  requests; `ctx.shutdown.is_cancelled()` comes after them, as before.
 - `POST /files/uplink` refuses with 422 `invalid` a `packets` list that names a packet beyond the end of
   the file, with the number and the count of data packets of the file: the upload was queued, sent the packets
   before that number and ended `sent` or `finished` with a part of the file.

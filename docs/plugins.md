@@ -202,7 +202,8 @@ Plugin code must not block. A handler and a route are tasks of the runtime that 
 waits (a lock, a blocking read, `std::thread::sleep`, a long computation) without an `.await` holds a thread of
 it, is not stopped by `shutdown`, and cannot be aborted. Use the asynchronous calls of `tokio`, or
 `tokio::task::spawn_blocking` for work that cannot be asynchronous, and end when `ctx.shutdown.cancelled()`
-completes. A decoder and a framing layer are called on the task of the link, between two reads: while one is
+completes. A route that would begin what a stop undoes asks `ctx.shutdown.is_stopping()`: it is true from
+the signal on, while the GDS still answers its open requests and before `cancelled()` completes. A decoder and a framing layer are called on the task of the link, between two reads: while one is
 inside a call nothing is received, and the API may stop answering as well, so they compute and return. The GDS
 does not detect a call that blocks; it only bounds the stop: 5 s after the signal the process ends whatever
 still runs, kills the flight application when it still runs and says how many records were not written.

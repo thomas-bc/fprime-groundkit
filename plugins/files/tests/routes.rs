@@ -1099,6 +1099,35 @@ async fn a_cancel_and_a_pause_do_not_wait_for_the_cooldown() {
     server.healthy();
 }
 
+/// An upload whose content ends after the GDS was told to stop is refused: the GDS still answers its open
+/// requests then, and a file queued now would be answered `queued` and dropped by the stop.
+#[tokio::test]
+async fn an_upload_that_ends_after_the_gds_was_told_to_stop_is_refused() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let server = Server::start("told-to-stop", &[]).await;
+    let address = server.api.strip_prefix("http://").unwrap().split('/').next().unwrap().to_string();
+    let mut client = tokio::net::TcpStream::connect(&address).await.unwrap();
+    let head = format!(
+        "POST /api/v1/files/uplink?name=late.bin&destination=late.bin HTTP/1.1\r\nHost: {address}\r\nContent-Length: 4000\r\nConnection: close\r\n\r\n"
+    );
+    client.write_all(head.as_bytes()).await.unwrap();
+    client.write_all(&[7; 2000]).await.unwrap();
+    wait_for!("the copy to begin", (names(&server.store.join("uplink")).len() == 1).then_some(()));
+    server.gds.core.stopping();
+    client.write_all(&[7; 2000]).await.unwrap();
+    let mut answer = String::new();
+    tokio::time::timeout(Duration::from_secs(15), client.read_to_string(&mut answer))
+        .await
+        .expect("an answer")
+        .unwrap();
+    assert!(answer.starts_with("HTTP/1.1 503") && answer.contains("\"stopped\""), "{answer}");
+    assert!(names(&server.store.join("uplink")).is_empty());
+    assert_eq!(server.get("/uplink").await.1["files"], json!([]));
+    assert!(server.gds.records(&["fprime.file.uplink"]).await.is_empty());
+    assert!(server.sent().is_empty());
+    server.healthy();
+}
+
 /// A stop of the GDS cancels the file being sent and sends nothing of the files that wait: a start packet,
 /// or a Metadata PDU, would have the flight side empty a destination it already holds.
 #[tokio::test]

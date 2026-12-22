@@ -17,17 +17,25 @@ const STOP_STORAGE: Duration = Duration::from_secs(3);
 
 /// Tells plugin tasks to stop. Cheap to clone.
 #[derive(Clone)]
-pub struct ShutdownToken(watch::Receiver<bool>);
+pub struct ShutdownToken {
+    stop: watch::Receiver<bool>,
+    stopping: watch::Receiver<bool>,
+}
 
 impl ShutdownToken {
     pub fn is_cancelled(&self) -> bool {
-        *self.0.borrow()
+        *self.stop.borrow()
+    }
+
+    /// The GDS was told to stop (`Core::stopping`): requests still open are answered, then the tasks end.
+    pub fn is_stopping(&self) -> bool {
+        *self.stopping.borrow() || self.is_cancelled()
     }
 
     /// Completes when the GDS is stopping.
     pub async fn cancelled(&mut self) {
         // An error means the core is gone, which is a stop as well.
-        let _ = self.0.wait_for(|stop| *stop).await;
+        let _ = self.stop.wait_for(|stop| *stop).await;
     }
 }
 
@@ -64,6 +72,7 @@ pub struct Core {
     adapter: std::sync::Mutex<Option<Box<dyn crate::Adapter>>>,
     router: Arc<Router>,
     stop: watch::Sender<bool>,
+    stopping: watch::Sender<bool>,
     /// The link task and the handler tasks, joined by `stop`.
     tasks: std::sync::Mutex<Vec<JoinHandle<()>>>,
 }
@@ -161,6 +170,7 @@ impl Core {
             run_dir,
             adapter: std::sync::Mutex::new(adapter),
             stop: watch::channel(false).0,
+            stopping: watch::channel(false).0,
             tasks: Default::default(),
         };
         if core.config.read_only {
@@ -194,7 +204,7 @@ impl Core {
                 (Some(database), true) => database.parent().map(PathBuf::from),
                 _ => None,
             },
-            shutdown: ShutdownToken(self.stop.subscribe()),
+            shutdown: self.shutdown_token(),
         }
     }
 
@@ -221,7 +231,7 @@ impl Core {
             self.router.clone(),
             self.records.clone(),
             self.dictionary.clone(),
-            ShutdownToken(self.stop.subscribe()),
+            self.shutdown_token(),
         );
         self.keep(task);
         Ok(app_arguments)
@@ -231,11 +241,22 @@ impl Core {
         self.tasks.lock().unwrap_or_else(|e| e.into_inner()).push(task);
     }
 
+    fn shutdown_token(&self) -> ShutdownToken {
+        ShutdownToken { stop: self.stop.subscribe(), stopping: self.stopping.subscribe() }
+    }
+
+    /// The GDS was told to stop and still answers its open requests: `ShutdownToken::is_stopping` says so
+    /// from here on, so that a request that ends now begins nothing the stop would undo.
+    pub fn stopping(&self) {
+        self.stopping.send_replace(true);
+    }
+
     /// Stop the link and the plugin tasks and wait for them, so what they publish on
     /// the way out is kept; then flush and close storage. All within 5 s (LNK-14):
     /// tasks still running after 2 s are aborted, and an error says when storage did
     /// not finish.
     pub async fn stop(&self) -> Result<()> {
+        self.stopping();
         self.stop.send_replace(true);
         let tasks: Vec<JoinHandle<()>> = std::mem::take(&mut *self.tasks.lock().unwrap_or_else(|e| e.into_inner()));
         let aborts: Vec<_> = tasks.iter().map(JoinHandle::abort_handle).collect();

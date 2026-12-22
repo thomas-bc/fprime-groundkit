@@ -416,3 +416,30 @@ def test_an_uplink_the_flight_side_does_not_read_fails_and_the_next_file_is_kept
         gds.healthy()
     finally:
         gds.stop()
+
+
+def test_an_upload_whose_content_ends_after_the_stop_signal_is_refused(groundkit_bin, dictionary_kept, out):
+    """The GDS answers its open requests after the signal: an upload that ends then is refused with 503 `stopped`,
+    not answered `queued` and dropped."""
+    gds = Gds(groundkit_bin, out, "--files-directory", f"{out}/store", dictionary=dictionary_kept)
+    try:
+        address = ("127.0.0.1", gds.http)
+        head = (f"POST /api/v1/files/uplink?name=late.bin&destination=late.bin HTTP/1.1\r\nHost: 127.0.0.1:{gds.http}\r\n"
+                "Content-Length: 4000\r\nConnection: close\r\n\r\n")
+        with socket.create_connection(address) as upload_, socket.create_connection(address) as idle:
+            upload_.sendall(head.encode() + bytes(2000))
+            wait_for("the copy to begin", lambda: os.listdir(f"{out}/store/uplink"))
+            gds.process.terminate()
+            # The GDS has seen the signal when it closes a connection that asks nothing.
+            idle.settimeout(30)
+            assert idle.recv(1) == b""
+            upload_.sendall(bytes(2000))
+            upload_.settimeout(30)
+            answer = b""
+            while part := upload_.recv(4096):
+                answer += part
+        assert answer.startswith(b"HTTP/1.1 503") and b'"stopped"' in answer, answer
+        assert gds.process.wait(30) == 0
+        assert os.listdir(f"{out}/store/uplink") == []
+    finally:
+        gds.stop()

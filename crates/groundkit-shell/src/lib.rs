@@ -116,7 +116,7 @@ pub async fn serve(
     shutdown: impl std::future::Future<Output = ()> + Send + 'static,
 ) -> Result<()> {
     use hyper_util::rt::{TokioIo, TokioTimer};
-    let app = application(core, limits);
+    let app = application(core.clone(), limits);
     let mut server = hyper::server::conn::http1::Builder::new();
     server.timer(TokioTimer::new()).header_read_timeout(limits.read);
     let connections = Arc::new(tokio::sync::Semaphore::new(limits.connections));
@@ -156,6 +156,8 @@ pub async fn serve(
             let _ = connection.await;
         });
     }
+    // Before the open requests are waited for: one that ends from here on is refused what a stop undoes.
+    core.stopping();
     stop.send_replace(());
     if tokio::time::timeout(STOP_CONNECTIONS, stop.closed()).await.is_err() {
         tracing::warn!("connections still open after {} s are closed", STOP_CONNECTIONS.as_secs());

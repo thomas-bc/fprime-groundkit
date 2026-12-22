@@ -169,10 +169,11 @@ impl Staging<'_> {
     }
 
     /// The staged copy is whole: the transfer joins the queue, unless the queue filled meanwhile.
-    fn queue(&mut self, transfer: &Transfer, max_upload: usize) -> Result<(), ApiError> {
+    fn queue(&mut self, transfer: &Transfer, max_upload: usize, stopping: bool) -> Result<(), ApiError> {
         let mut state = self.shared.state();
-        if state.stopped {
-            let message = "the uplink queue has stopped: the file is not queued";
+        // A GDS told to stop does not keep its queue: a body that ends after the signal is not queued.
+        if state.stopped || stopping {
+            let message = "the GDS is stopping, the uplink queue has stopped: the file is not queued";
             return Err(error(StatusCode::SERVICE_UNAVAILABLE, "stopped", message));
         }
         if let Some(message) = state.full(0, max_upload) {
@@ -292,7 +293,7 @@ async fn staged(
     file.flush().await.map_err(failed)?;
     beyond(&transfer.packets, staging.bytes)?;
     transfer.size = staging.bytes;
-    staging.queue(&transfer, options.max_upload)?;
+    staging.queue(&transfer, options.max_upload, ctx.shutdown.is_stopping())?;
     publish(ctx, transfer.record(KIND_UPLINK)).await;
     shared.wake.notify_one();
     // The protocol tells `fprime-gk file-uplink` which event of the flight software confirms the file.
