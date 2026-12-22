@@ -98,5 +98,9 @@ esac
 cd "$work/TestDeploymentsProject/Ref"
 fprime-util generate > "$work/ref-build.log" 2>&1 || { tail -40 "$work/ref-build.log" >&2; exit 1; }
 fprime-util build -j"$(nproc)" >> "$work/ref-build.log" 2>&1 || { tail -40 "$work/ref-build.log" >&2; exit 1; }
-test -x "$artifacts/bin/Ref" && test -f "$artifacts/dict/RefTopologyDictionary.json"
+# A build that ends well without one of the two is a failure, and is not recorded as built.
+for made in "$artifacts/bin/Ref" "$artifacts/dict/RefTopologyDictionary.json"; do
+    [ -s "$made" ] || { echo "build-ref.sh: the build ended without $made; see $work/ref-build.log" >&2; exit 1; }
+done
+[ -x "$artifacts/bin/Ref" ] || { echo "build-ref.sh: $artifacts/bin/Ref is not executable" >&2; exit 1; }
 echo "$revision" > "$work/ref-build.rev"

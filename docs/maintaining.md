@@ -88,11 +88,14 @@ A release is a tag `v<version>`. `.github/workflows/release.yml` then builds the
 platform and attaches them with `SHA256SUMS` to a new GitHub release. Nothing goes to PyPI or crates.io.
 
 1. In a pull request: the version in `Cargo.toml` (`[workspace.package]`, its one place), `Cargo.lock` with it
-   (`cargo update --workspace`), and `CHANGELOG.md`. A change of `Cargo.toml` builds and runs the four wheels. For
-   the first release the version is there already: run the workflow by hand on `main` (Actions, release, Run workflow).
+   (`cargo update --workspace`), `CHANGELOG.md`, and each line of the documents that writes the version. No check
+   reads those: `grep -rn '<old version>' README.md docs` lists them (the install addresses of `README.md` and of
+   the user guide, which hold it twice each; the `tag` lines of `docs/plugins.md`; the sentences that say what the
+   version does). A change of `Cargo.toml` builds and runs the four wheels. For the first release the version is
+   there already: run the workflow by hand on `main` (Actions, release, Run workflow).
 2. Merge it, with the three levels of `scripts/check.sh` passed on that commit, `compare` included (Actions, check,
    Run workflow).
-3. Tag that commit: `git tag v0.1.0 <commit>`, then `git push origin v0.1.0`. A tag that is not the version of
+3. Tag that commit: `git tag v<version> <commit>`, then `git push origin v<version>`. A tag that is not the version of
    `Cargo.toml` is refused before anything is built.
 4. See the run pass, then install from the release once with the line of the
    [user guide](user-guide.md#installing). When a job fails for a reason outside the code, run it again; nothing is
