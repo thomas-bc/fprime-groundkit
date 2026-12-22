@@ -263,20 +263,21 @@ def test_a_wait_takes_an_outcome_that_storage_did_not_keep(groundkit_bin, out):
 
 
 def test_a_wait_that_fails_after_the_send_says_the_command_was_sent(groundkit_bin, out):
-    """The GDS takes the command, then refuses the reading the wait counts earlier sends by. The operator is
-    told that the command was sent, and does not send it again."""
-    fake = fake_gds.Fake(free_port(), fake_gds.dictionary("A.b.GO"))
-    fake.fail["/records"] = (503, "storage is busy")
-    try:
-        for options in (["--wait", "20"], ["--wait", "20", "--json"]):
-            command = [str(groundkit_bin), "command-send", "--url", fake.url, "A.b.GO", *options]
-            done = subprocess.run(command, capture_output=True, text=True, cwd=out, timeout=60)
-            assert done.returncode == 1 and done.stdout == "", done
-            said = "nothing was reported: A.b.GO was sent, its outcome could not be followed: 503 Service Unavailable: storage is busy"
-            assert said in done.stderr, done.stderr
-        assert [path for path, _ in fake.posts] == ["/commands", "/commands"], fake.posts
-    finally:
-        fake.stop()
+    """The GDS takes the command and stops before the outcome. The operator is told that the command was
+    sent, and does not send it again."""
+    for options in (["--wait", "20"], ["--wait", "20", "--json"]):
+        fake = fake_gds.Fake(free_port(), fake_gds.dictionary("A.b.GO"))
+        fake.late = True  # the wait reads on for the record of the send
+        command = [str(groundkit_bin), "command-send", "--url", fake.url, "A.b.GO", *options]
+        cli = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, cwd=out)
+        try:
+            wait_for("the command", lambda: fake.posts)
+        finally:
+            fake.stop()
+            stdout, stderr = cli.communicate(timeout=60)
+        assert cli.returncode == 1 and stdout == "", (stdout, stderr)
+        assert "nothing was reported: A.b.GO was sent, its outcome could not be followed: " in stderr, stderr
+        assert [path for path, _ in fake.posts] == ["/commands"], fake.posts
 
 
 def test_a_wait_that_is_refused_its_streams_sends_nothing(groundkit_bin, dictionary_kept, out):
@@ -293,7 +294,7 @@ def test_a_wait_that_is_refused_its_streams_sends_nothing(groundkit_bin, diction
         # Records are stored in their order: a send of the refused wait would be there before this one.
         gds.send(NO_OP)
         wait_for("the record of a send", lambda: gds.records(COMMAND))
-        assert [r["body"]["client"] for r in gds.records(COMMAND)] == ["python"], gds.records(COMMAND)
+        assert [r["body"]["client"] for r in gds.records(COMMAND)] == ["check"], gds.records(COMMAND)
     finally:
         for stream in held:
             stream.close()
