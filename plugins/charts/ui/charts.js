@@ -203,21 +203,21 @@ class ChartsTab extends LitElement {
 
   // The ranges of a chart become these; a time range is kept as a distance to the present on a scrolling axis,
   // within the data window. With `Lock Scale` the other charts take the time range too.
-  view(chart, { x, y }, shared = this.locked) {
+  view(chart, { x, y }, shared = this.locked, clock = this.gds.clock.now()) {
     const view = this.views.get(chart.id) || {};
     if (y && y[0] < y[1]) view.y = { min: y[0], max: y[1] };
     if (x && x[0] < x[1]) {
       if (chart.mode === "anchored") {
         view.x = { min: x[0], max: x[1] };
       } else {
-        const now = this.now(chart);
+        const now = this.now(chart, clock);
         const width = Math.min(x[1] - x[0], chart.span * 1000);
         const to = Math.min(0, Math.max(x[1] - now, width - chart.span * 1000));
         view.x = { from: to - width, to };
       }
     }
     this.views.set(chart.id, view);
-    this.show(chart, undefined, true);
+    this.show(chart, clock, true);
     if (x && shared) this.follow(chart);
   }
 
@@ -233,7 +233,7 @@ class ChartsTab extends LitElement {
         // Two scrolling charts whose presents differ share the distance to the present, not the times.
         const clock = this.gds.clock.now();
         const moved = leader.mode === "anchored" || chart.mode === "anchored" ? 0 : this.now(chart, clock) - this.now(leader, clock);
-        this.view(chart, { x: [min + moved, max + moved] }, false);
+        this.view(chart, { x: [min + moved, max + moved] }, false, clock);
       } else if ((this.views.get(chart.id) || {}).x) {
         // The leader is on its first view (after `Reset Zoom`): so are the others, not on a copy of its range.
         delete this.views.get(chart.id).x;
