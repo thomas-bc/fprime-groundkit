@@ -6,7 +6,7 @@ use groundkit_core::clap::{Arg, ArgMatches};
 use groundkit_core::serde_json::{self, Value};
 use groundkit_core::{CliEnv, Dictionary};
 use std::time::Duration;
-use tokio_tungstenite::tungstenite::Message;
+use tokio_tungstenite::tungstenite::{Error, Message};
 
 pub use reqwest::StatusCode;
 
@@ -40,8 +40,26 @@ impl From<ClientError> for groundkit_core::Error {
 
 pub type Result<T, E = ClientError> = std::result::Result<T, E>;
 
+/// How long the GDS has to answer a request or to open the stream.
+const WAIT: Duration = Duration::from_secs(30);
+
+/// The least rate at which the GDS takes a body (`Limits::body_rate` of its server), in bytes a second.
+const BODY_RATE: u64 = 8 * 1024;
+
 fn protocol(what: &str, error: impl std::fmt::Display) -> ClientError {
     ClientError::Protocol(format!("{what}: {error}"))
+}
+
+/// The error answer of the GDS. One without the JSON of the API (a proxy, a server that is no GDS) names its status.
+fn refusal(status: StatusCode, body: &[u8]) -> ClientError {
+    let error = &serde_json::from_slice::<Value>(body).unwrap_or_default()["error"];
+    let code = error["code"].as_str().unwrap_or("error").to_string();
+    let message = match error["message"].as_str() {
+        Some(message) => message.to_string(),
+        None if status.is_client_error() => format!("{status}: no message"),
+        None => "no message".to_string(),
+    };
+    ClientError::Status { status, code, message }
 }
 
 /// A sequence number: the API writes them as text, being 64-bit.
@@ -52,7 +70,10 @@ pub fn seq(value: &Value) -> Option<u64> {
 /// The address of the API from a `--url`: the scheme and `/api/v1` may be left out.
 pub fn base_url(url: &str) -> String {
     let url = url.trim_end_matches('/');
-    let url = if url.contains("://") { url.to_string() } else { format!("http://{url}") };
+    let url = match url.split_once("://") {
+        Some((scheme, rest)) => format!("{}://{rest}", scheme.to_ascii_lowercase()),
+        None => format!("http://{url}"),
+    };
     if url.ends_with("/api/v1") {
         url
     } else {
@@ -77,6 +98,7 @@ pub struct Client {
     base: String,
     http: reqwest::Client,
     name: String,
+    wait: Duration,
 }
 
 impl Client {
@@ -84,8 +106,10 @@ impl Client {
     pub fn new(base: String, name: String) -> Client {
         // No connection is kept between requests: one kept across a restart of the GDS fails the
         // next request, and one made on another runtime is never answered.
-        let http = reqwest::Client::builder().pool_max_idle_per_host(0).build().unwrap_or_default();
-        Client { base, http, name }
+        // No redirect is followed: reqwest sends a redirected POST again as a GET, whose answer is not that of the POST.
+        let builder = reqwest::Client::builder().pool_max_idle_per_host(0).redirect(reqwest::redirect::Policy::none());
+        let http = builder.build().unwrap_or_default();
+        Client { base, http, name, wait: WAIT }
     }
 
     /// The client of a subcommand: of the GDS at `--url` (`url_arg`), else at the configured `--bind`.
@@ -107,24 +131,33 @@ impl Client {
 
     /// The body of the answer; an error status is `ClientError::Status`.
     async fn answer(&self, request: reqwest::RequestBuilder) -> Result<Vec<u8>> {
-        let request = request.header("x-groundkit-client", &self.name).timeout(Duration::from_secs(30));
+        self.answer_within(request, self.wait).await
+    }
+
+    async fn answer_within(&self, request: reqwest::RequestBuilder, limit: Duration) -> Result<Vec<u8>> {
+        let request = request.header("x-groundkit-client", &self.name).timeout(limit);
         let response = request.send().await.map_err(|e| match e.is_connect() {
             true => ClientError::NoServer(format!("no GDS answers at {}: {e}", self.base)),
             false => protocol(&format!("the GDS at {} did not answer", self.base), e),
         })?;
         let status = response.status();
+        if status.is_redirection() {
+            let to = response.headers().get(reqwest::header::LOCATION).and_then(|to| to.to_str().ok());
+            let message = format!(
+                "the address redirects to {}: no redirect is followed, give --url the address of the GDS",
+                to.unwrap_or("an address it does not name")
+            );
+            return Err(ClientError::Status { status, code: "redirect".into(), message });
+        }
         let body = response.bytes().await.map_err(|e| protocol("the answer of the GDS was cut", e))?;
         if status.is_success() {
             return Ok(body.to_vec());
         }
-        let error = &serde_json::from_slice::<Value>(&body).unwrap_or_default()["error"];
-        let text = |name: &str, otherwise: &str| error[name].as_str().unwrap_or(otherwise).to_string();
-        Err(ClientError::Status { status, code: text("code", "error"), message: text("message", "no message") })
+        Err(refusal(status, &body))
     }
 
     async fn json(&self, request: reqwest::RequestBuilder) -> Result<Value> {
-        let body = self.answer(request).await?;
-        serde_json::from_slice(&body).map_err(|e| protocol("the answer of the GDS is not JSON", e))
+        parsed(self.answer(request).await?)
     }
 
     fn url(&self, path: &str) -> String {
@@ -144,9 +177,16 @@ impl Client {
         self.json(self.http.post(self.url(path)).query(query).json(body)).await
     }
 
-    /// A request whose body is not JSON (a file to uplink), or empty.
+    /// A request whose body is not JSON (a file to uplink), or empty. A body has the time the GDS gives
+    /// it, its first 30 s and then `BODY_RATE`, before the time of the answer: its size sets the limit.
     pub async fn post_bytes(&self, path: &str, query: &[(&str, &str)], body: Vec<u8>) -> Result<Value> {
-        self.json(self.http.post(self.url(path)).query(query).body(body)).await
+        let size = body.len() as u64;
+        let sending = match size {
+            0 => Duration::ZERO,
+            _ => WAIT + Duration::from_millis(size.saturating_mul(1000) / BODY_RATE),
+        };
+        let request = self.http.post(self.url(path)).query(query).body(body);
+        parsed(self.answer_within(request, self.wait + sending).await?)
     }
 
     /// What `/version` answers. Refuses a GDS that speaks another API version, naming both (API-9):
@@ -182,10 +222,20 @@ impl Client {
     pub async fn stream(&self, kinds: &str, after: Option<u64>) -> Result<Stream> {
         let from = after.map(|seq| format!("&after_seq={seq}")).unwrap_or_default();
         let url = format!("{}/stream?kind={kinds}{from}", self.base.replacen("http", "ws", 1));
-        let (socket, _) =
-            tokio_tungstenite::connect_async(&url).await.map_err(|e| protocol(&format!("no stream at {url}"), e))?;
-        Ok(Stream(socket))
+        let no_stream = format!("no stream at {url}");
+        match tokio::time::timeout(self.wait, tokio_tungstenite::connect_async(&url)).await {
+            Ok(Ok((socket, _))) => Ok(Stream(socket)),
+            Ok(Err(Error::Http(refused))) => {
+                Err(refusal(refused.status(), refused.body().as_deref().unwrap_or_default()))
+            }
+            Ok(Err(e)) => Err(protocol(&no_stream, e)),
+            Err(_) => Err(protocol(&no_stream, format!("the GDS did not answer within {:?}", self.wait))),
+        }
     }
+}
+
+fn parsed(body: Vec<u8>) -> Result<Value> {
+    serde_json::from_slice(&body).map_err(|e| protocol("the answer of the GDS is not JSON", e))
 }
 
 /// What the record stream sends.
@@ -227,7 +277,7 @@ impl Stream {
 mod tests {
     use super::*;
     use groundkit_core::axum::extract::ws::{Message as Sent, WebSocketUpgrade};
-    use groundkit_core::axum::routing::get;
+    use groundkit_core::axum::routing::{get, post};
     use groundkit_core::axum::{Json, Router};
     use serde_json::json;
 
@@ -243,11 +293,36 @@ mod tests {
         Client::new(base, "test".into())
     }
 
+    /// A client that gives the GDS 200 ms where `client` gives it 30 s.
+    fn hurried(base: String) -> Client {
+        Client { wait: Duration::from_millis(200), ..client(base) }
+    }
+
+    /// What the GDS answers when it refuses the stream, as it refuses a request.
+    fn refusing(status: StatusCode, code: &'static str, message: &'static str) -> Router {
+        let refuse = move || async move { (status, Json(json!({"error": {"code": code, "message": message}}))) };
+        Router::new().route("/api/v1/stream", get(refuse)).route("/api/v1/records", get(refuse))
+    }
+
     #[test]
     fn the_address_may_leave_out_scheme_and_path() {
         assert_eq!(base_url("127.0.0.1:5000"), "http://127.0.0.1:5000/api/v1");
         assert_eq!(base_url("http://gds:5000/"), "http://gds:5000/api/v1");
         assert_eq!(base_url("https://gds/api/v1"), "https://gds/api/v1");
+        assert_eq!(base_url("HTTP://GDS:5000"), "http://GDS:5000/api/v1");
+    }
+
+    #[tokio::test]
+    async fn a_scheme_in_upper_case_serves_the_stream_as_it_serves_requests() {
+        let stream = |upgrade: WebSocketUpgrade| async { upgrade.on_upgrade(|_| async {}) };
+        let router = Router::new()
+            .route("/api/v1/version", get(|| async { Json(json!({"api": 1})) }))
+            .route("/api/v1/stream", get(stream));
+        let api = client(base_url(&served(router).await.replacen("http", "HTTP", 1)));
+        api.check_version().await.unwrap();
+        if let Err(error) = api.stream("fprime.event", None).await {
+            panic!("requests are served, the stream is not: {error}");
+        }
     }
 
     #[test]
@@ -279,6 +354,96 @@ mod tests {
         assert_eq!(down.to_string(), "503 Service Unavailable: why");
         assert!(matches!(&down, ClientError::Status { message, .. } if message == "why"));
         assert!(matches!(groundkit_core::Error::from(down), groundkit_core::Error::Server(_)));
+    }
+
+    /// An error that is not of the API: of a proxy, of a server that is no GDS, of the server for a header too long.
+    #[tokio::test]
+    async fn an_error_without_a_json_body_names_its_status() {
+        let router = Router::new()
+            .route("/api/v1/long", get(|| async { StatusCode::REQUEST_HEADER_FIELDS_TOO_LARGE }))
+            .route("/api/v1/proxy", get(|| async { (StatusCode::BAD_GATEWAY, "<html>Bad Gateway</html>") }));
+        let api = client(served(router).await);
+        let long = api.get("/long", &[]).await.unwrap_err();
+        assert_eq!(long.to_string(), "431 Request Header Fields Too Large: no message");
+        assert!(matches!(&long, ClientError::Status { code, .. } if code == "error"), "{long:?}");
+        assert_eq!(api.get("/proxy", &[]).await.unwrap_err().to_string(), "502 Bad Gateway: no message");
+    }
+
+    /// A front that redirects: a POST followed as a GET would be answered by the list of the queue, as if queued.
+    #[tokio::test]
+    async fn a_redirect_is_an_error_that_names_where_and_nothing_is_sent_again() {
+        let asked = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let count = asked.clone();
+        let queue = move || async move {
+            count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Json(json!({"paused": false, "files": []}))
+        };
+        let gds = served(Router::new().route("/api/v1/files/uplink", get(queue.clone()).post(queue))).await;
+        for status in [301, 302, 303, 307, 308] {
+            let to = format!("{gds}/files/uplink");
+            let moved =
+                move || async move { (StatusCode::from_u16(status).unwrap(), [(reqwest::header::LOCATION, to)]) };
+            let api = client(served(Router::new().route("/api/v1/files/uplink", post(moved))).await);
+            let answer = api.post_bytes("/files/uplink", &[("name", "a")], b"content".to_vec()).await;
+            let Err(error) = answer else {
+                panic!("{status}: nothing was posted to the GDS, the answer is {answer:?}")
+            };
+            assert!(matches!(&error, ClientError::Status { code, .. } if code == "redirect"), "{error:?}");
+            let text = error.to_string();
+            assert!(text.starts_with(&status.to_string()) && text.contains(&format!("{gds}/files/uplink")), "{text}");
+        }
+        assert_eq!(asked.load(std::sync::atomic::Ordering::SeqCst), 0);
+    }
+
+    #[tokio::test]
+    async fn a_refused_stream_says_what_the_gds_answered() {
+        let hint = "\"gds:5000\" is not a name of this server: start it with --allow-host gds";
+        let api = client(served(refusing(StatusCode::FORBIDDEN, "forbidden", hint)).await);
+        let page = api.get("/records", &[]).await.unwrap_err();
+        let Err(stream) = api.stream("fprime.event", None).await else { panic!("the stream opened") };
+        assert_eq!((page.to_string().as_str(), stream.to_string().as_str()), (hint, hint));
+        assert!(matches!(&stream, ClientError::Status { code, .. } if code == "forbidden"), "{stream:?}");
+        assert!(matches!(groundkit_core::Error::from(stream), groundkit_core::Error::Invalid(_)));
+
+        let full = "too many record streams are open: close a page or a client that follows records";
+        let api = client(served(refusing(StatusCode::SERVICE_UNAVAILABLE, "too_many_streams", full)).await);
+        let Err(stream) = api.stream("fprime.event", None).await else { panic!("the stream opened") };
+        assert_eq!(stream.to_string(), format!("503 Service Unavailable: {full}"));
+        assert!(matches!(groundkit_core::Error::from(stream), groundkit_core::Error::Server(_)));
+    }
+
+    #[tokio::test]
+    async fn a_stream_that_is_never_answered_ends_as_a_request_does() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let api = hurried(format!("http://{}/api/v1", listener.local_addr().unwrap()));
+        // Connections are accepted and kept open; nothing is answered.
+        tokio::spawn(async move {
+            let mut held = Vec::new();
+            while let Ok((socket, _)) = listener.accept().await {
+                held.push(socket);
+            }
+        });
+        assert!(matches!(api.get("/version", &[]).await, Err(ClientError::Protocol(_))));
+        let stream = tokio::time::timeout(Duration::from_secs(20), api.stream("fprime.event", None)).await;
+        let Ok(Err(error)) = stream else { panic!("the stream still waits for an answer") };
+        assert!(
+            matches!(&error, ClientError::Protocol(text) if text.ends_with("did not answer within 200ms")),
+            "{error}"
+        );
+    }
+
+    #[tokio::test]
+    async fn an_upload_has_the_time_the_gds_gives_its_body() {
+        // A GDS that answers after five times what a request without a body is given.
+        let slow = |body: groundkit_core::axum::body::Bytes| async move {
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            Json(json!({"received": body.len()}))
+        };
+        let api = hurried(served(Router::new().route("/api/v1/files/uplink", post(slow))).await);
+        let answer = api.post_bytes("/files/uplink", &[], vec![0u8; 1024]).await;
+        assert_eq!(answer.map_err(|e| e.to_string()), Ok(json!({"received": 1024})));
+        let empty = api.post_bytes("/files/uplink", &[], Vec::new()).await;
+        assert!(matches!(empty, Err(ClientError::Protocol(_))), "{empty:?}");
     }
 
     #[tokio::test]

@@ -196,7 +196,7 @@ def test_a_gds_that_refuses_the_stream(groundkit_bin, out):
     terminal = Terminal([groundkit_bin, "repl", "--url", fake.url])
     lost = terminal.expect(LOST)
     wait_for("the prompt to ask for the stream three more times", lambda: terminal.read() or fake.stream_refusals >= 4, 60)
-    require("one line says so, and more refusals add none", lost and terminal.seen.count(LOST) == 1 and "404" in terminal.seen, terminal.seen)
+    require("one line says so, and more refusals add none", lost and terminal.seen.count(LOST) == 1 and "no stream here; " + LOST in terminal.seen, terminal.seen)
     at = len(terminal.seen)
     terminal.type("cmd A.b.GO\r")
     require("a command still goes through", terminal.expect(r"CMD   A\.b\.GO \{\} by fprime-gk-repl-\d+: sent", at), terminal.seen[at:])

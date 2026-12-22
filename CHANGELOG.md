@@ -99,6 +99,18 @@ First version.
 - `file-uplink` names the receipt event of the protocol in use when an uplink is not confirmed:
   `no 'FileReceived' event received`, or `no 'RxFileTransferCompleted' event received` over CFDP, where it
   follows the state of its own transfer.
+- `events`, `channels` and the other tools that follow the stream of records end with an error
+  when the GDS does not answer the opening of the stream within 30 s (they waited for ever), and say what the
+  GDS answered when it refuses the stream: the `--allow-host` to give, or that too many streams are open
+  (was `HTTP error: 403 Forbidden`).
+- `files upload` and `file-uplink` give the GDS, besides the 30 s of any request, the time it gives the body:
+  30 s and then 8 KiB a second (the request was cut after 30 s in all).
+- An error answer with no message of the API (a proxy, a server that is no GDS) is reported by its status:
+  `431 Request Header Fields Too Large: no message` (was `no message`).
+- `--url` takes a scheme in upper case (`HTTP://`) for the streams as for the requests.
+- The tools follow no redirect: behind an address that answers 301, 302 or 303, `file-uplink` printed `Queued`
+  and exited 0 with nothing queued. A redirect is now an error that names where it leads; 307 and 308, which
+  were followed, are too.
 - `fprime-gk repl` and `fprime-gk tui`.
   `cmd` refuses a line that names a parameter twice (`arg1=a arg1=b`); the last value was sent.
 - `fprime-gk seqgen`, `prm-write`, `prm-decode`, `merge-dictionary`, `dp decode`, `dp validate`.
