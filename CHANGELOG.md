@@ -17,6 +17,7 @@ First version.
 - Records stored in SQLite, one database per run or one across runs (`--database`), with migration, retention
   by run and a free-space warning; `--storage memory`.
 - `--replay` serves the runs of a database without a link.
+  `docs/known-limitations.md` says how long a large database takes to open (21 s for 8.1 GB) and why.
   The cursor of a GDS that only serves a database (`--replay`, `--read-only`) is the last record stored of
   its run, so `fprime-gk events --history --no-follow` prints the run.
 - A database whose tables are not those a GDS writes (a table or a column missing, added or declared
