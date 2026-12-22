@@ -1,0 +1,58 @@
+name: Bug
+description: fprime-gk does something else than what its documentation says
+title: "bug: "
+labels: [bug]
+body:
+  - type: input
+    id: version
+    attributes:
+      label: Version or commit
+      description: The line `fprime-gk --version` prints, or the commit the binary was built from.
+    validations:
+      required: true
+  - type: textarea
+    id: command
+    attributes:
+      label: Command lines
+      description: >-
+        Each command exactly as typed, in order: the `fprime-gk run ...` that started the GDS, then what was
+        done (subcommands, HTTP requests, or the steps in the page with the tab named).
+      render: shell
+    validations:
+      required: true
+  - type: input
+    id: deployment
+    attributes:
+      label: Flight software and framing
+      description: >-
+        The deployment and its F Prime version or commit (for example `Ref` of nasa/fprime v4.1.0), and the
+        framing of the link (CCSDS, F Prime, or a plugin). "None" when the bug needs no flight software.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected
+      description: What should have happened, with the place in the documentation that says so if there is one.
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual
+      description: What happened instead; the output as text, the exit code, a screenshot for the page.
+    validations:
+      required: true
+  - type: textarea
+    id: run
+    attributes:
+      label: Files of the run
+      description: >-
+        From the directory of the run (`logs/<start time>/`): attach `app.log` and `raw.log`, and `gds.db`
+        when the bug is in what was stored or shown. Attach the dictionary when the deployment is not `Ref`.
+        Add what the GDS printed on its terminal.
+  - type: input
+    id: system
+    attributes:
+      label: Operating system and browser
+      description: The browser and its version only for a bug of the page.

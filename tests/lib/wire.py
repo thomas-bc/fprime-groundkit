@@ -1,9 +1,11 @@
 """The bytes of a link: a proxy that keeps them, and the frames and packets in them."""
 import binascii
 import json
+import random
 import socket
 import struct
 import threading
+import time
 import zlib
 
 START_WORD = bytes.fromhex("deadbeef")
@@ -159,3 +161,35 @@ def spacecraft_id(dictionary):
 def tm_frame_size(dictionary):
     """`ComCfg.TmFrameFixedSize` of a dictionary file: the size of every TM frame."""
     return constant(dictionary, "ComCfg.TmFrameFixedSize", 1024)
+
+
+class Faults:
+    """A link for `Proxy` that is bad at random: `Proxy(port, Faults(drop=0.05))`.
+
+    `delay`: seconds each piece Ref wrote is held before it is passed on. `drop`: the fraction of pieces that
+    are lost. `corrupt`: the fraction of pieces that have one bit flipped. `pause()` holds every byte until
+    `resume()`, which passes them on. The same `seed` gives the same faults on the same pieces.
+    """
+
+    def __init__(self, seed=0, delay=0.0, drop=0.0, corrupt=0.0):
+        self.delay, self.drop, self.corrupt = delay, drop, corrupt
+        self.random = random.Random(seed)
+        self.open = threading.Event()
+        self.open.set()
+
+    def pause(self):
+        self.open.clear()
+
+    def resume(self):
+        self.open.set()
+
+    def __call__(self, data):
+        if self.delay:
+            time.sleep(self.delay)  # the delay of the link this stands for
+        self.open.wait()
+        if self.random.random() < self.drop:
+            return []
+        if self.random.random() < self.corrupt:
+            at = self.random.randrange(len(data))
+            data = data[:at] + bytes([data[at] ^ 1 << self.random.randrange(8)]) + data[at + 1:]
+        return [data]

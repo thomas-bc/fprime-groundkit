@@ -1,0 +1,20 @@
+name: Change
+description: Something fprime-gk should do and does not
+title: "change: "
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: What is needed, and for what
+      description: The task that cannot be done today; one need per issue.
+    validations:
+      required: true
+  - type: textarea
+    id: done
+    attributes:
+      label: How to tell it is done
+      description: >-
+        The command, request or step in the page, and what it shall answer. Name the requirement of
+        docs/requirements.md it changes or adds, if you know it.
+    validations:
+      required: true
