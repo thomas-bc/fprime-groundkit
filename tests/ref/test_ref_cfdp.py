@@ -82,7 +82,7 @@ def test_cfdp_file_uplink_writes_the_file_on_the_flight_side(cfdp, size):
     write(f"{cfdp.out}/{name}", content(name, size))
     start = cfdp.client.cursor()
     done = cfdp.cli("file-uplink", name, f"flight-{name}")
-    # The command line waited for the event of CfdpManager, and the queue shows the same.
+    # The command line followed its transfer, which the event of CfdpManager for its transaction ended.
     assert "Flight software confirmed receipt" in done.stdout and "RxFileTransferCompleted" in done.stdout, done.stdout
     assert [f["state"] for f in uplinks(cfdp, name)] == ["finished"]
     received = cfdp.wait_for_event("cfdpManager.RxFileTransferCompleted", start)["body"]["args"]

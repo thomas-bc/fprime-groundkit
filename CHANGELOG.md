@@ -54,8 +54,9 @@ First version.
 - `fprime-gk command-send --wait [seconds]` waits for the completion or error event of the command and exits
   0 or 1 by it. The event names the opcode only, so sends of one command are answered in order. A name that is not known lists first the one command it is the end of.
 - `-d` is the short form of `--dictionary` on every subcommand that takes a dictionary.
-- `file-uplink` names the receipt event of either protocol when an uplink is not confirmed:
-  `no 'FileReceived' or 'RxFileTransferCompleted' event received`.
+- `file-uplink` names the receipt event of the protocol in use when an uplink is not confirmed:
+  `no 'FileReceived' event received`, or `no 'RxFileTransferCompleted' event received` over CFDP, where it
+  follows the state of its own transfer.
 - `fprime-gk repl` and `fprime-gk tui`.
 - `fprime-gk seqgen`, `prm-write`, `prm-decode`, `merge-dictionary`, `dp decode`, `dp validate`.
 

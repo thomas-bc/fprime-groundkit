@@ -330,7 +330,7 @@ fprime-gk file-uplink few.bin uplink-few.bin
 ```
 
 The ground sends one Metadata PDU, the file data and one EOF PDU, then watches the events of `CfdpManager` for
-2 s; the next file of the queue is sent meanwhile. `CfdpManager` receives at most five files at a time, so the
+5 s; the next file of the queue is sent meanwhile. `CfdpManager` receives at most five files at a time, so the
 queue holds the next file back while five ended in the last 5 s.
 
 Two things of the other protocol are refused: `Select Packets` (the `packets` of an upload) and the cancel
@@ -361,7 +361,7 @@ with duplicates, and finishes it when the EOF PDU has come and size and checksum
 | `queued` | Waiting in the queue | |
 | `transferring` | PDUs are being sent | PDUs are being received |
 | `finished` | `CfdpManager` reported `RxFileTransferCompleted` for the transaction | EOF received, size and checksum agree |
-| `sent` | Every PDU is sent and no event about the transaction came within 2 s: nothing says the file arrived | |
+| `sent` | Every PDU is sent and no event about the transaction came within 5 s: nothing says the file arrived | |
 | `failed` | `CfdpManager` reported `RxFileTransferFailed` or `RxTransactionLimitReached` for the transaction, or a fatal event; the link dropped; no PDU could be sent for `timeout` | No PDU for `timeout` while EOF or file data is missing; wrong size or checksum type; class 2; the flight side ended the transfer with an error |
 | `canceled` | Canceled in the queue while it was sent | The flight side canceled the transfer |
 | `removed` | Taken out of the queue before it was sent | |
@@ -379,8 +379,11 @@ Class 1 has no retransmission: a transfer that lost a PDU is started again by th
 | Metadata | `sent`: no file is written and no `RxFileTransferFailed` comes | `finished`: the name is not known, so the file is kept as `cfdp-<source entity>-<transaction>` and a problem says so |
 
 The uplink column is what `Ref` did when the PDU was withheld; the partial file stays on board. A failed or
-canceled downlink leaves no file on the ground. After `sent`, `fprime-gk file-uplink` prints
-`Error: no 'FileReceived' or 'RxFileTransferCompleted' event received for '<name>'; uplink unconfirmed` and
+canceled downlink leaves no file on the ground.
+
+`fprime-gk file-uplink` follows the state of its own transfer, so the events of other transfers do not end
+it. After `finished` it prints `Flight software confirmed receipt: 'RxFileTransferCompleted' for '<name>'`;
+after `sent`, `Error: no 'RxFileTransferCompleted' event received for '<name>'; uplink unconfirmed`, and
 exits 1.
 
 ### On the wire

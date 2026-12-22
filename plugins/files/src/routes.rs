@@ -232,7 +232,10 @@ async fn upload(
     staging.queue(&transfer, options.max_upload)?;
     publish(&ctx, transfer.record(KIND_UPLINK)).await;
     shared.wake.notify_one();
-    Ok(Json(transfer.to_json()))
+    // The protocol tells `fprime-gk file-uplink` which event of the flight software confirms the file.
+    let mut queued = transfer.to_json();
+    queued["protocol"] = if options.cfdp.is_some() { "cfdp" } else { "fprime" }.into();
+    Ok(Json(queued))
 }
 
 /// Pause the queue. The file being sent is canceled.

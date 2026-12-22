@@ -111,19 +111,23 @@ fn refusal(error: ClientError) -> Result<String> {
     }
 }
 
-/// Flight events that end the wait of `fprime-gk file-uplink` with a receipt: of `FileUplink`, and of
-/// `CfdpManager` (option `protocol = cfdp` of the GDS).
-const FLIGHT_RECEIPTS: [&str; 2] = ["FileReceived", "RxFileTransferCompleted"];
-
-/// The line for an uplink that no receipt event confirmed: it names the event of either protocol.
-fn unconfirmed(when: &str) -> String {
-    let [fprime, cfdp] = FLIGHT_RECEIPTS;
-    format!("Error: no '{fprime}' or '{cfdp}' event received {when}; uplink unconfirmed")
+/// The event of the flight software that confirms an uplink: of `FileUplink`, or of `CfdpManager` when the
+/// GDS runs with the option `protocol = cfdp`.
+fn receipt(cfdp: bool) -> &'static str {
+    if cfdp {
+        "RxFileTransferCompleted"
+    } else {
+        "FileReceived"
+    }
 }
 
-/// Flight events that end the wait of `fprime-gk file-uplink` with a failure.
-const FLIGHT_FAILURES: [&str; 8] = [
-    "RxFileTransferFailed",
+/// The line for an uplink that no receipt event confirmed.
+fn unconfirmed(cfdp: bool, when: &str) -> String {
+    format!("Error: no '{}' event received {when}; uplink unconfirmed", receipt(cfdp))
+}
+
+/// Flight events of `FileUplink` that end the wait of `fprime-gk file-uplink` with a failure.
+const FLIGHT_FAILURES: [&str; 7] = [
     "FileOpenError",
     "FileWriteError",
     "PacketOutOfBounds",
@@ -205,7 +209,13 @@ async fn upload(args: &ArgMatches, api: &Client) -> Result<ExitCode> {
     if args.get_flag("no-wait") {
         return Ok(ExitCode::SUCCESS);
     }
-    match wait_sent(api, json["id"].as_str().unwrap_or_default(), &name, deadline).await? {
+    let cfdp = json["protocol"] == "cfdp";
+    match wait_sent(api, json["id"].as_str().unwrap_or_default(), &name, cfdp, deadline).await? {
+        // With CFDP the GDS matched the event of the transaction of this file: `finished` says it all.
+        Some(true) if cfdp => {
+            groundkit_core::out!("Flight software confirmed receipt: '{}' for '{name}'", receipt(cfdp));
+            Ok(ExitCode::SUCCESS)
+        }
         Some(true) => wait_confirmed(api, after, deadline).await,
         Some(false) => Ok(ExitCode::FAILURE),
         None => {
@@ -220,7 +230,13 @@ async fn upload(args: &ArgMatches, api: &Client) -> Result<ExitCode> {
 
 /// Follows the queue until every packet of the uplink `id` is sent (`true`) or it ended otherwise, which is
 /// said (`false`); `None` at `deadline`.
-async fn wait_sent(api: &Client, id: &str, name: &str, deadline: tokio::time::Instant) -> Result<Option<bool>> {
+async fn wait_sent(
+    api: &Client,
+    id: &str,
+    name: &str,
+    cfdp: bool,
+    deadline: tokio::time::Instant,
+) -> Result<Option<bool>> {
     let mut last = None;
     while tokio::time::Instant::now() < deadline {
         let queue = api.get("/files/uplink", &[]).await?;
@@ -244,7 +260,7 @@ async fn wait_sent(api: &Client, id: &str, name: &str, deadline: tokio::time::In
             }
             // Every packet is sent and the flight software said nothing about the file.
             Some(TransferState::Sent) => {
-                groundkit_core::out!("{}", unconfirmed(&format!("for '{name}'")));
+                groundkit_core::out!("{}", unconfirmed(cfdp, &format!("for '{name}'")));
                 return Ok(Some(false));
             }
             Some(state @ (TransferState::Failed | TransferState::Canceled | TransferState::Removed)) => {
@@ -264,7 +280,8 @@ async fn wait_sent(api: &Client, id: &str, name: &str, deadline: tokio::time::In
     Ok(None)
 }
 
-/// Reads the events after `after` until the flight software confirms or refuses the file, or `deadline`.
+/// F Prime file packets: reads the events after `after` until the flight software confirms or refuses the
+/// file, or `deadline`.
 async fn wait_confirmed(api: &Client, mut after: String, deadline: tokio::time::Instant) -> Result<ExitCode> {
     let ends = |record: &Value, names: &[&str]| {
         let name = kinds::read::<EventBody>(&record["body"]).name;
@@ -276,7 +293,7 @@ async fn wait_confirmed(api: &Client, mut after: String, deadline: tokio::time::
         let page = api.get("/records", &[("kind", kinds::EVENT), ("after_seq", &after)]).await?;
         for record in page["records"].as_array().into_iter().flatten() {
             let line = || groundkit_core::visible(&groundkit_core::event_line(record)).into_owned();
-            if ends(record, &FLIGHT_RECEIPTS) {
+            if ends(record, &[receipt(false)]) {
                 groundkit_core::out!("Flight software confirmed receipt: {}", line());
                 return Ok(ExitCode::SUCCESS);
             }
@@ -292,7 +309,7 @@ async fn wait_confirmed(api: &Client, mut after: String, deadline: tokio::time::
             None => tokio::time::sleep(Duration::from_millis(100)).await,
         }
     }
-    groundkit_core::out!("{}", unconfirmed("before the timeout"));
+    groundkit_core::out!("{}", unconfirmed(false, "before the timeout"));
     Ok(ExitCode::FAILURE)
 }
 
@@ -411,10 +428,9 @@ mod tests {
     }
 
     #[test]
-    fn an_unconfirmed_uplink_names_the_receipt_event_of_either_protocol() {
-        assert_eq!(
-            unconfirmed("for 'a.bin'"),
-            "Error: no 'FileReceived' or 'RxFileTransferCompleted' event received for 'a.bin'; uplink unconfirmed"
-        );
+    fn an_unconfirmed_uplink_names_the_receipt_event_of_its_protocol() {
+        let fprime = "Error: no 'FileReceived' event received for 'a.bin'; uplink unconfirmed";
+        let cfdp = "Error: no 'RxFileTransferCompleted' event received for 'a.bin'; uplink unconfirmed";
+        assert_eq!([unconfirmed(false, "for 'a.bin'"), unconfirmed(true, "for 'a.bin'")], [fprime, cfdp]);
     }
 }
