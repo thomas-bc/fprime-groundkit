@@ -294,6 +294,44 @@ def test_a_paused_chart_keeps_the_newest_samples_up_to_a_count(page, charts, two
     assert kept == [200000, 1, 200000], kept
 
 
+def test_a_paused_chart_keeps_its_samples_and_its_view_when_another_chart_is_removed(page, charts, two_charts):
+    canvas = two_charts
+    pause = charts.locator(".chart-pause").first
+    pause.click()
+    expect(pause).to_have_text("Resume")
+    # The samples of the chart, and its axis against the present it was paused at.
+    shown = """() => { const canvas = document.querySelector("charts-tab canvas"); const x = Chart.getChart(canvas).scales.x;
+        const frozen = document.querySelector("charts-tab").charts[0].frozen;
+        return [canvas.dataset.points, canvas.dataset.first, x.max - x.min, Math.abs(x.max - frozen) < 2000, frozen]; }"""
+    held = page.evaluate(shown)
+    assert int(held[0]) > 0 and held[2:4] == [60000, True], held
+    charts.locator(".chart-remove").nth(1).click()
+    expect(canvas).to_have_count(1)
+    assert page.evaluate(shown) == held
+    wait_for("the paused chart drawn again", lambda: page.evaluate(DRAWN) > 100)
+    expect(pause).to_have_text("Resume")
+
+
+def test_a_data_window_that_is_not_a_positive_number_is_refused(page, charts, two_charts, gds):
+    canvas = two_charts.first
+    span = charts.locator(".chart-span").first
+    window = '() => document.querySelector("charts-tab").charts[0].span'
+    for text in ("-5", "0", "0.5", ""):
+        span.fill(text)
+        span.press("Tab")
+        expect(span).to_have_value("3600")
+        assert page.evaluate(window) == 3600, text
+    # The samples are kept, and the next one is too.
+    before = points(canvas)
+    assert before > 0, "the chart dropped its samples"
+    gds.send(NO_OP)
+    wait_for("the next point in the chart", lambda: points(canvas) > before)
+    span.fill("120")
+    span.press("Tab")
+    expect(span).to_have_value("120")
+    assert page.evaluate(window) == 120
+
+
 def test_export_gives_the_points_as_csv_and_the_chart_as_png(page, charts, two_charts):
     with page.expect_download() as download:
         charts.locator(".chart-export-data").first.click()
