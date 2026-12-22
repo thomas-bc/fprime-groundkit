@@ -112,6 +112,7 @@ Compared method by method with `fprime_gds.common.testing_fw.api.IntegrationTest
 | `pipeline.down_store`, `pipeline.dictionaries` | Same names | `down_store` is a path on the machine of the GDS |
 | Time-outs by `SIGALRM` | A condition variable | Works in any thread and on Windows; a search ends as soon as the record arrives |
 | A link that stops goes unnoticed until the time-out | A search raises `ConnectionError` when the stream of records cannot be read any more | |
+| `uplink_file`, `uplink_sequence` without `destination` send to `/<file name>` | They raise `ValueError` before anything is sent | As `fprime-gk file-uplink`: no file goes to a place the test did not name. Give the destination |
 | `uplink_file(packets=...)` | `packets` raises `NotImplementedError` | `fprime-gk` sends every packet of a file; dropping packets on purpose belongs in a fake flight software |
 
 **Added**

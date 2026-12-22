@@ -265,6 +265,16 @@ def test_file_uplink(gds, api, tmp_path):
         api.uplink_file(source, packets=[0])
 
 
+@pytest.mark.parametrize("destination", [None, ""])
+def test_an_uplink_without_a_destination_is_refused_before_any_request(gds, api, tmp_path, destination):
+    source = tmp_path / "up.bin"
+    source.write_bytes(b"content")
+    for uplink in (api.client.upload, api.uplink_file, api.uplink_file_and_await_completion):
+        with pytest.raises(ValueError, match="^no destination on the spacecraft is given for up.bin$"):
+            uplink(source, destination)
+    assert gds.uploads == {} and "Queued" not in log_text(api)
+
+
 def test_a_sequence_is_compiled_by_groundkit_and_its_binary_is_queued(gds, tmp_path, monkeypatch):
     """`$FPRIME_GK` names the binary; without it, the one `cargo build` made in this tree."""
     fprime_gk = os.environ.get("FPRIME_GK", str(PYTHON_DIR.parent / "target/debug/fprime-gk"))

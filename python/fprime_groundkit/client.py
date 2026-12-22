@@ -104,11 +104,13 @@ class Client:
         The start packet carries the name of the file in the uplink directory of the GDS as its source
         path, as with the Python GDS; the directory of `path` is not sent. A file of the same
         name still in the queue is waited for (`wait` seconds): the Python GDS queues it behind.
+        Without a destination nothing is sent and `ValueError` is raised, as `fprime-gk file-uplink` refuses it.
         """
         path = str(path)
-        query = {"name": os.path.basename(path)}
-        if destination is not None:
-            query["destination"] = str(destination)
+        name = os.path.basename(path)
+        if not destination:
+            raise ValueError(f"no destination on the spacecraft is given for {name}")
+        query = {"name": name, "destination": str(destination)}
         with open(path, "rb") as file:
             content = file.read()
         deadline = time.monotonic() + wait
