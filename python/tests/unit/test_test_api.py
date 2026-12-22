@@ -401,3 +401,91 @@ def test_pytest_plugin_gives_the_fixture_for_the_url_of_the_option_or_the_enviro
     result = subprocess.run(command, cwd=tmp_path, capture_output=True, text=True, check=False)
     assert result.returncode == 0, result.stdout + result.stderr
     assert "[STARTING CASE] test_alias (0)" in next((tmp_path / "logs").glob("test-*.log")).read_text()
+
+
+# The pytest plugin of the Python GDS as fprime-gds 4.4 has it: its entry point, the options both plugins declare,
+# its fixtures. tests/cli/test_pytest_plugins.py runs the real one.
+PYTHON_GDS_PLUGIN = """
+from pathlib import Path
+import pytest
+
+def pytest_addoption(parser):
+    parser.addoption("--dictionary", type=str, default=None)
+    parser.addoption("--deployment-config", action="store", type=Path)
+
+@pytest.fixture(scope="session")
+def fprime_test_api_session():
+    return "the Python GDS"
+
+@pytest.fixture(scope="function")
+def fprime_test_api(fprime_test_api_session):
+    return fprime_test_api_session
+"""
+BOTH_TEST = """
+from fprime_gds.common.testing_fw import predicates
+from fprime_gds.common.utils import event_severity
+
+def test_python_gds(fprime_test_api, groundkit_api, request):
+    assert fprime_test_api == "the Python GDS"
+    assert predicates.OWNER == event_severity.OWNER == "the Python GDS"
+    assert groundkit_api.translate_event_name("a.b.Done") == 0x101
+    assert groundkit_api.dictionaries.dictionary_path == request.config.getoption("--dictionary") == "d.json"
+    assert groundkit_api.get_mnemonic("Svc.Other") == "other"
+"""
+
+
+def installed(directory, name, entry_point):
+    """Make `directory`, once on the path, an installed distribution with this pytest plugin."""
+    info = directory / f"{name}-1.0.dist-info"
+    info.mkdir(parents=True)
+    (info / "METADATA").write_text(f"Metadata-Version: 2.1\nName: {name}\nVersion: 1.0\n")
+    (info / "entry_points.txt").write_text(f"[pytest11]\n{entry_point}\n")
+    return directory
+
+
+@pytest.fixture
+def both_installed(tmp_path, monkeypatch):
+    """`run(first, *options)`: pytest where both plugins are installed, and the one of `first` is found first."""
+    groundkit = installed(tmp_path / "groundkit", "fprime_groundkit", "fprime_groundkit.pytest_plugin = fprime_groundkit.pytest_plugin")
+    (groundkit / "fprime_groundkit").symlink_to(PYTHON_DIR / "fprime_groundkit")
+    python_gds = installed(tmp_path / "python_gds", "fprime_gds", "fprime_test_api = fprime_gds.common.testing_fw.pytest_integration")
+    for package in ("testing_fw", "utils"):
+        (python_gds / "fprime_gds/common" / package).mkdir(parents=True)
+    (python_gds / "fprime_gds/common/testing_fw/pytest_integration.py").write_text(PYTHON_GDS_PLUGIN)
+    for module in ("testing_fw/predicates.py", "utils/event_severity.py"):
+        (python_gds / "fprime_gds/common" / module).write_text('OWNER = "the Python GDS"\n')
+    project = tmp_path / "project"
+    project.mkdir()
+    monkeypatch.delenv("PYTEST_DISABLE_PLUGIN_AUTOLOAD", raising=False)
+
+    def run(first, test, *options):
+        (project / "test_project.py").write_text(test)
+        path = [groundkit, python_gds] if first == "groundkit" else [python_gds, groundkit]
+        monkeypatch.setenv("PYTHONPATH", os.pathsep.join(map(str, path)))
+        command = [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", *options]
+        result = subprocess.run(command, cwd=project, capture_output=True, text=True, check=False)
+        assert result.returncode == 0, result.stdout + result.stderr
+
+    run.project = project
+    return run
+
+
+@pytest.mark.parametrize("first", ["groundkit", "python_gds"])
+def test_a_project_that_uses_neither_plugin_runs_where_both_are_installed(both_installed, first):
+    both_installed(first, "def test_one():\n    pass\n")
+    both_installed(first, "def test_one():\n    pass\n", "-p", "fprime_groundkit.pytest_plugin")
+
+
+@pytest.mark.parametrize("first", ["groundkit", "python_gds"])
+def test_the_names_of_the_python_gds_are_its_own_unless_its_plugin_is_off(gds, both_installed, first):
+    (both_installed.project / "config.json").write_text('{"Svc.Other": "other"}')
+    options = ["--groundkit-url", gds.url, "--groundkit-logs", "logs", "--dictionary", "d.json", "--deployment-config", "config.json"]
+    both_installed(first, BOTH_TEST, *options)
+    both_installed(first, PLUGIN_TEST, "-p", "no:fprime_test_api", *options)
+
+
+def test_plugins_named_one_by_one_load_in_either_order(both_installed, monkeypatch):
+    monkeypatch.setenv("PYTEST_DISABLE_PLUGIN_AUTOLOAD", "1")
+    plugins = ["-p", "fprime_groundkit.pytest_plugin", "-p", "fprime_test_api"]
+    both_installed("groundkit", "def test_one():\n    pass\n", *plugins)
+    both_installed("groundkit", "def test_one():\n    pass\n", *plugins[2:], *plugins[:2])

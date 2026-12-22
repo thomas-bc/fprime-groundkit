@@ -112,5 +112,7 @@ First version.
 - The option checks `check_directory`, `check_address`, `seconds` and `exposure_warning` are no longer in
   the prelude. They are in `groundkit_core::options`, which is not part of the plugin interface.
 - Python client `fprime_groundkit`, with the integration-test API and the `fprime_test_api` fixture.
+- `fprime_groundkit` next to `fprime-gds` in one environment: pytest starts (both declared `--dictionary`). The names
+  both plugins know are those of `fprime-gds`; `-p no:fprime_test_api` gives them to `fprime_groundkit`.
 - Plugins as Rust crates compiled into a project binary: adapters, framing layers, decoders, encoders,
   handlers, storages, routes, tabs, dashboard widgets, subcommands.

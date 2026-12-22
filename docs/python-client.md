@@ -67,13 +67,12 @@ pytest --groundkit-url http://127.0.0.1:5000 --dictionary <dictionary.json> --de
 | `--dictionary` | Path that `fprime_test_api.dictionaries.dictionary_path` reports. Default: a copy fetched from the server |
 | `--deployment-config` | The JSON file `get_mnemonic`, `get_deployment` and `load_config_file` read |
 
-Where the Python GDS is installed in the same environment, both plugins declare `fprime_test_api`: start pytest
-with `-p no:fprime_test_api` so that the fixture is the one of `fprime_groundkit`. `uplink_sequence` runs
-`fprime-gk seqgen`: `fprime-gk` must be on the path, or `$FPRIME_GK` name the binary.
+`uplink_sequence` runs `fprime-gk seqgen`: `fprime-gk` must be on the path, or `$FPRIME_GK` name the binary.
 
 Test files written for the Python GDS import `fprime_gds.common.testing_fw.predicates` and
 `fprime_gds.common.utils.event_severity`. With the plugin loaded these names give the modules of `fprime_groundkit`,
-so those files run unchanged, with or without the Python GDS installed.
+so those files run unchanged. Where the Python GDS is installed too, that takes `-p no:fprime_test_api`
+([below](#with-the-python-gds-in-the-same-environment)).
 
 ## Compared with `IntegrationTestAPI`
 
@@ -136,6 +135,26 @@ An array or a struct is a `list` or a `dict`, not a wrapper object; the other di
 in [migrating-from-fprime-gds.md](migrating-from-fprime-gds.md#integration-tests). 64-bit integers and non-finite
 floats, which the API writes as text, are `int` and `float` in events, telemetry, sent commands and the products of
 `await_data_product`. `Client` gives records and products as the API writes them, with the text.
+
+## With the Python GDS in the same environment
+
+pytest loads the plugin of every installed package, so both plugins are in every run. A project that uses neither has
+nothing to do. The names both know belong to the Python GDS (`fprime-gds`) unless its plugin is turned off:
+
+| Name | Both plugins loaded | With `-p no:fprime_test_api` |
+| --- | --- | --- |
+| `--groundkit-url`, `--groundkit-logs`, `groundkit_api`, `groundkit_api_session` | `fprime_groundkit` | `fprime_groundkit` |
+| `fprime_test_api`, `fprime_test_api_session` | Python GDS | `fprime_groundkit` |
+| `--dictionary`, `--deployment-config` | Declared by the Python GDS; `groundkit_api` reads their values too | `fprime_groundkit` |
+| `fprime_gds.common.testing_fw.predicates`, `fprime_gds.common.utils.event_severity` | Python GDS | `fprime_groundkit` |
+| The other options of the Python GDS (`--logs`, `--deployment`, `--tts-port`, ...) | Python GDS; `groundkit_api` does not read them | Not there |
+
+- To run tests written for `fprime_test_api` against `fprime-gk`, turn the plugin of the Python GDS off: on the command
+  line, or for the project with `addopts = -p no:fprime_test_api` in `pytest.ini`.
+- To use both in one run, ask for `groundkit_api` and import `EventSeverity` from `fprime_groundkit`: `groundkit_api`
+  refuses the one of the Python GDS as a severity, and inside a predicate it equals no severity. The predicates of
+  either package work.
+- `--deployment-config` is in `fprime-gds` from 4.0 on. With an older one, `-p no:fprime_test_api` is needed to give it.
 
 ## Verified against flight software
 
