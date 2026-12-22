@@ -133,6 +133,8 @@ First version.
 - Sequences: the text and the name being written are still there after the page was loaded again because
   the GDS was restarted (they were lost). The page sends the event `gds-reload` to `window` before it does so.
 - Dashboard from a JSON definition file; a project adds widget types.
+- `/favicon.ico` answers 204: a browser asks for it by itself, and the 404 was an error in the console of the
+  first visit of every address.
 - Controls are labelled and reachable by keyboard; column titles sort with Enter.
 - Commanding: the error under the Command String goes when an argument is edited, the arguments are cleared
   or a command is chosen; it stayed, in red, after the command was sent from the form.
