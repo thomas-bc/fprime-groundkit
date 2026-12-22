@@ -44,7 +44,11 @@ scripts/check.sh compare    # the comparison with the Python GDS
 `fast` needs the Rust toolchain, Python 3.12 or newer, `cargo-deny` and `cargo-about`, and fetches the Chromium of Playwright
 for the tests of the page that need no flight software; `ref` and
 `compare` build the `Ref` deployment of F Prime, which they fetch into `target/fprime` unless
-`FPRIME=<checkout>` names one that has its virtual environment in `fprime-venv`. The script fails when a check
+`FPRIME=<checkout>` names one that has its virtual environment in `fprime-venv`. `Ref` is built once per commit
+of that checkout, and at every run while it holds changes that are not committed. `target/fprime` is replaced
+when the branch moves: `scripts/fprime.sh` stops instead when it holds a change that is not committed or a
+commit that is on no remote, so work goes in a checkout of your own. Without network it uses the
+`target/fprime` a run before made, and says so. The script fails when a check
 leaves a file in the tree or a process running.
 
 The workflow (`.github/workflows/check.yml`) runs `fast`, `ref` and a build with the oldest supported toolchain

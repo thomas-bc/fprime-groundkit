@@ -19,9 +19,11 @@ variant=${3:-ccsds}
 top="$work/TestDeploymentsProject/Ref/Top"
 artifacts="$work/TestDeploymentsProject/build-artifacts/Linux/Ref"
 
-# Built already, from this revision of F Prime: nothing to do.
-revision=$(git -C "$fprime" rev-parse HEAD)
-if [ -x "$artifacts/bin/Ref" ] && [ "$(cat "$work/ref-build.rev" 2>/dev/null)" = "$revision" ]; then
+# Built already, from this revision of F Prime and for this variant: nothing to do. A checkout with changes
+# that are not committed has no name for what it holds: it is built at every call and not recorded.
+revision="$(git -C "$fprime" rev-parse HEAD) $variant"
+changed=$(git -C "$fprime" status --porcelain)
+if [ -z "$changed" ] && [ -x "$artifacts/bin/Ref" ] && [ "$(cat "$work/ref-build.rev" 2>/dev/null)" = "$revision" ]; then
     exit 0
 fi
 
@@ -103,4 +105,4 @@ for made in "$artifacts/bin/Ref" "$artifacts/dict/RefTopologyDictionary.json"; d
     [ -s "$made" ] || { echo "build-ref.sh: the build ended without $made; see $work/ref-build.log" >&2; exit 1; }
 done
 [ -x "$artifacts/bin/Ref" ] || { echo "build-ref.sh: $artifacts/bin/Ref is not executable" >&2; exit 1; }
-echo "$revision" > "$work/ref-build.rev"
+[ -n "$changed" ] || echo "$revision" > "$work/ref-build.rev"
