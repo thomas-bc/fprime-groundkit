@@ -35,6 +35,8 @@ First version.
 - A flight application that cannot be started (`--deployment`, `--app`) ends `run` before storage is opened:
   a database kept across runs (`--database`) holds no run of it. The application is now started before the
   storage is opened, not after the link.
+  `docs/known-limitations.md` says what follows from that order: what the application wrote stays when storage
+  then refuses the database, and the application runs unread while a large database is opened.
 - A failing decoder, handler, adapter or storage is reported and contained; the rest keeps running.
 - A run directory, a database or a raw log removed, renamed or replaced during a run is reported: storage is
   `failed` in the status and records are marked as not stored, where they were lost while the status said `ok`.
