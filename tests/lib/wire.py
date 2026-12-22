@@ -18,11 +18,12 @@ class Proxy:
 
     `link(data)` stands for a link that is not a clean one: it is given each piece Ref wrote and returns the
     pieces the GDS gets, each sent on its own. `downlink` is what Ref wrote, `delivered` what the GDS got.
+    `up(data)` is the same for the other direction: given each piece the GDS wrote, it returns what Ref gets.
     """
 
-    def __init__(self, gds_port, link=None):
+    def __init__(self, gds_port, link=None, up=None):
         self.downlink, self.uplink, self.delivered = bytearray(), bytearray(), bytearray()
-        self.gds_port, self.link = gds_port, link
+        self.gds_port, self.link, self.up = gds_port, link, up
         self.server = socket.create_server(("127.0.0.1", 0))
         self.port = self.server.getsockname()[1]
         # Set once Ref has closed its side and every byte it wrote was passed on.
@@ -34,7 +35,7 @@ class Proxy:
         gds = socket.create_connection(("127.0.0.1", self.gds_port))
         # Each piece leaves as it is given: the GDS reads the pieces, not what the system would gather.
         gds.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
-        threading.Thread(target=self._pump, args=(gds, ref, self.uplink), daemon=True).start()
+        threading.Thread(target=self._pump, args=(gds, ref, self.uplink, self.up), daemon=True).start()
         self._pump(ref, gds, self.downlink, self.link)
         gds.close()
         self.ended.set()
@@ -45,7 +46,7 @@ class Proxy:
                 log.extend(data)
                 for piece in link(data) if link else [data]:
                     sink.sendall(piece)
-                    if link:
+                    if link and log is self.downlink:
                         self.delivered.extend(piece)
         except OSError:
             pass
@@ -161,6 +162,28 @@ def spacecraft_id(dictionary):
 def tm_frame_size(dictionary):
     """`ComCfg.TmFrameFixedSize` of a dictionary file: the size of every TM frame."""
     return constant(dictionary, "ComCfg.TmFrameFixedSize", 1024)
+
+
+class DropFilePacket:
+    """An uplink for `Proxy` that loses one file data packet of a CCSDS link: the first after `arm()`.
+
+    The packet is lost only when its TC frame is a piece of its own; `dropped` is the packet, once lost.
+    """
+
+    def __init__(self, scid):
+        self.scid, self.armed, self.dropped = scid, False, None
+
+    def arm(self):
+        self.armed = True
+
+    def __call__(self, data):
+        if self.armed and self.dropped is None:
+            found = space_packets(data, self.scid)
+            data_packet = len(found) == 1 and found[0][:3] == struct.pack(">HB", FILE_PACKET, 1)
+            if data_packet and tc_frames(data, self.scid) == [bytes(data)]:
+                self.dropped = found[0]
+                return []
+        return [data]
 
 
 class Faults:
