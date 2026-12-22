@@ -209,7 +209,7 @@ customElements.define("gds-widget-command", class extends Widget {
       const sent = await this.gds.api.post("/commands", { name: command.name, args });
       Object.assign(this, { failed: false, message: `sent (record ${sent.seq})` });
     } catch (error) {
-      Object.assign(this, { failed: true, message: `not sent: ${error.message}` });
+      Object.assign(this, { failed: true, message: error.code === "no_answer" ? `${error.message}; not known whether it was sent` : `not sent: ${error.message}` });
     }
     this.sending = false;
   }

@@ -1,8 +1,12 @@
 """A page left open while the GDS is restarted on the same database, and a stored run read after it."""
+import os
+import signal
+
 import pytest
 from playwright.sync_api import expect
 
 from conftest import with_ref
+from lib.process import wait_for
 from pages import NO_OP, choose, events_named, flown, open_page, show
 
 
@@ -115,3 +119,25 @@ def test_a_file_chosen_in_a_page_that_shows_a_run_that_is_over_as_live_is_not_qu
     uplink.get_by_role("button", name="Begin Uplink").click()
     expect(page.locator("#notice")).to_contain_text("The GDS was restarted", timeout=30000)
     assert seen == [str(live)] and len(gds.client.get("/files/uplink")["files"]) == queued
+
+
+def test_a_gds_that_does_not_answer_is_shown_so_and_a_command_pressed_meanwhile_says_it(page, gds):
+    """A frozen GDS (stopped by a signal, a machine out of memory) accepts requests and answers none: the header
+    kept `running` and `connected`, and a command pressed showed nothing until the GDS went on."""
+    show(page, "commands")
+    choose(page, NO_OP)
+    before = len(flown(gds))
+    os.kill(gds.process.pid, signal.SIGSTOP)
+    try:
+        expect(page.locator("#gds-state .badge")).to_have_text("not answering", timeout=15000)
+        expect(page.locator("#link-state .badge")).to_have_text("unknown")
+        page.click("#command-send")
+        expect(page.locator("#command-message")).to_contain_text("the GDS did not answer within 5 s; whether it was sent is not known", timeout=15000)
+    finally:
+        os.kill(gds.process.pid, signal.SIGCONT)
+    expect(page.locator("#gds-state .badge")).to_have_text("running", timeout=15000)
+    expect(page.locator("#link-state .badge")).to_have_text("connected")
+    # Whether the GDS sent it or not, the history of the page says what the GDS has.
+    sent = len(flown(gds)) - before
+    assert sent in (0, 1)
+    expect(page.locator("#command-history tbody tr")).to_have_count(len(flown(gds)))
