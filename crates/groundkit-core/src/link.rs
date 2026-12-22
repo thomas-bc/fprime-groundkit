@@ -65,7 +65,7 @@ struct Shared {
 /// A thread of its own writes the lines: a file system that stalls holds a write for as long as it likes,
 /// and the link task must not wait for it. `write` only queues; with `RawLog::QUEUED` bytes waiting, a line
 /// is dropped and counted as not written.
-struct RawLog {
+pub(crate) struct RawLog {
     /// `None` once the log is ended: no line is taken any more.
     lines: std::sync::Mutex<Option<std::sync::mpsc::Sender<String>>>,
     state: Arc<RawLogState>,
@@ -114,8 +114,8 @@ impl RawLog {
     const END: Duration = Duration::from_secs(2);
 
     /// `check` says whether `file` is still where its lines are kept.
-    fn new(
-        mut file: impl std::io::Write + Send + 'static,
+    pub(crate) fn new(
+        file: impl std::io::Write + Send + 'static,
         check: impl Fn() -> std::io::Result<()> + Send + 'static,
     ) -> std::io::Result<RawLog> {
         let (lines, queue) = std::sync::mpsc::channel::<String>();
@@ -123,7 +123,9 @@ impl RawLog {
         let state = Arc::new(RawLogState::default());
         let shared = state.clone();
         std::thread::Builder::new().name("raw-log".into()).spawn(move || {
+            // Dropped after the file: the log has ended once the file is closed.
             let _ended = ended;
+            let mut file = file;
             for line in queue {
                 // A line written to a file that is no longer at its path is a line lost.
                 let result = check().and_then(|()| file.write_all(line.as_bytes()));
@@ -149,7 +151,7 @@ impl RawLog {
     }
 
     /// Never waits for the file.
-    fn write(&self, direction: &str, data: &[u8]) {
+    pub(crate) fn write(&self, direction: &str, data: &[u8]) {
         let mut line = format!("{} {direction} ", crate::Timestamp::now().to_iso());
         for byte in data {
             line.push_str(&format!("{byte:02x}"));
@@ -248,6 +250,15 @@ impl Link {
         status: Status,
         raw_log: Option<(std::fs::File, crate::OpenedFile)>,
     ) -> Link {
+        let raw_log = raw_log.and_then(|(file, opened)| {
+            RawLog::new(file, move || opened.check())
+                .inspect_err(|e| tracing::warn!(error = %e, "raw log not written: no thread to write it"))
+                .ok()
+        });
+        Self::with(layers, status, raw_log)
+    }
+
+    pub(crate) fn with(layers: Vec<Layer>, status: Status, raw_log: Option<RawLog>) -> Link {
         let framers = layers.iter().rev().map(|layer| layer.framer()).collect();
         let max_packet = max_packet(&layers);
         status.set_link(LinkState::Disconnected, None);
@@ -258,11 +269,7 @@ impl Link {
             writer: Mutex::new(None),
             enabled: watch::channel(true).0,
             status,
-            raw_log: raw_log.and_then(|(file, opened)| {
-                RawLog::new(file, move || opened.check())
-                    .inspect_err(|e| tracing::warn!(error = %e, "raw log not written: no thread to write it"))
-                    .ok()
-            }),
+            raw_log,
             reset: watch::channel(0).0,
             records: OnceLock::new(),
             write_timeout_ms: AtomicU64::new(WRITE_TIMEOUT.as_millis() as u64),
