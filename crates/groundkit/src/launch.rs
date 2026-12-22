@@ -69,6 +69,54 @@ impl Deployment {
             _ => Err(not_one(&dir, "not exactly one application; give --app, or --no-app", &apps)),
         }
     }
+
+    /// The deployment `fprime-gk run` is for when nothing names a dictionary and it is started in `from`,
+    /// a directory of an F Prime project: the build artefact directory `from` is, or the one deployment
+    /// under the `build-artifacts` of the nearest directory above that has one. Of several, the one
+    /// named as the path of `from` in the project is (`HiNamespace_FirstDeployment` in
+    /// `HiNamespace/FirstDeployment`), and no other. The error says what was looked for and the option to give.
+    pub fn detect(from: &Path) -> Result<Deployment> {
+        let is_deployment = |dir: &PathBuf| dir.join("dict").is_dir() && dir.join("bin").is_dir();
+        if is_deployment(&from.to_path_buf()) {
+            return Deployment::find(from);
+        }
+        let no_dictionary = |what: String| Error::Config(format!("no dictionary: {what}"));
+        let Some(artifacts) = from.ancestors().map(|dir| dir.join("build-artifacts")).find(|dir| dir.is_dir()) else {
+            return Err(no_dictionary(format!(
+                "give --dictionary <file> or --deployment <directory>, or set `dictionary` in the configuration \
+                 (no build-artifacts directory in {} or above it: is the deployment built?)",
+                from.display()
+            )));
+        };
+        let mut found = vec![artifacts.clone()];
+        for _ in 0..2 {
+            found = found.iter().flat_map(|dir| entries(dir)).collect();
+        }
+        found.retain(is_deployment);
+        // The source of a deployment is at its name from the project: `Hi/First` for `Hi_First`.
+        let project = artifacts.parent().unwrap_or(&artifacts);
+        let source: Option<String> = from.strip_prefix(project).ok().map(|below| {
+            below.components().map(|part| part.as_os_str().to_string_lossy()).collect::<Vec<_>>().join("_")
+        });
+        let named = |dir: &PathBuf| {
+            let name = dir.file_name().map(|name| name.to_string_lossy());
+            name.is_some() && name.as_deref() == source.as_deref()
+        };
+        let same_name: Vec<PathBuf> = found.iter().filter(|dir| named(dir)).cloned().collect();
+        match (found.as_slice(), same_name.as_slice()) {
+            ([one], _) | (_, [one]) => Deployment::find(one),
+            ([], _) => Err(no_dictionary(format!(
+                "{}/<platform>/<deployment> holds no deployment that was built (a directory with dict/ and bin/); \
+                 build it, or give --dictionary <file> or --deployment <directory>",
+                artifacts.display()
+            ))),
+            _ => Err(no_dictionary(format!(
+                "{} holds more than one deployment; name one: fprime-gk run --deployment <directory>, with one of {}",
+                artifacts.display(),
+                found.iter().map(|dir| dir.display().to_string()).collect::<Vec<_>>().join(", ")
+            ))),
+        }
+    }
 }
 
 fn entries(dir: &Path) -> Vec<PathBuf> {
@@ -250,6 +298,75 @@ mod tests {
         assert_eq!(Deployment::find(&apps).unwrap().dictionary().unwrap(), apps.join("dict/ADictionary.json"));
         let dictionaries = scratch("dictionaries-unused", &["dict/ADictionary.json", "dict/BDictionary.json", "bin/A"]);
         assert_eq!(Deployment::find(&dictionaries).unwrap().app().unwrap(), dictionaries.join("bin/A"));
+    }
+
+    #[test]
+    fn without_a_name_the_deployment_of_the_project_is_found_from_a_directory_inside_it() {
+        let hi = [
+            "build-artifacts/Linux/Hi_First/dict/FirstTopologyDictionary.json",
+            "build-artifacts/Linux/Hi_First/bin/First",
+        ];
+        let one =
+            scratch("detect-one", &[&hi[..], &["Hi/First/Top/topology.fpp", "build-artifacts/hashes.txt"]].concat());
+        let expected = Deployment { root: one.join("build-artifacts/Linux/Hi_First") };
+        // From the root of the project, from the source directory of the deployment and below it, and
+        // from the build artefact directory itself.
+        for from in ["", "Hi/First", "Hi/First/Top", "build-artifacts/Linux/Hi_First"] {
+            assert_eq!(Deployment::detect(&one.join(from)).unwrap(), expected, "from {from:?}");
+        }
+
+        // Of several, the one named as the path of the directory in the project is.
+        let files = [
+            &hi[..],
+            &[
+                "build-artifacts/Linux/Second/dict/SecondTopologyDictionary.json",
+                "build-artifacts/Linux/Second/bin/Second",
+                "build-artifacts/Linux/TheFirst/dict/TheFirstTopologyDictionary.json",
+                "build-artifacts/Linux/TheFirst/bin/TheFirst",
+                "Hi/First/Top/x",
+                "Second/x",
+                "Other/x",
+                "Hi/Second/x",
+                "Other/First/x",
+                "First/x",
+            ],
+        ]
+        .concat();
+        let several = scratch("detect-several", &files);
+        assert_eq!(Deployment::detect(&several.join("Hi/First")).unwrap().app().unwrap(), several.join(hi[1]));
+        assert_eq!(
+            Deployment::detect(&several.join("Second")).unwrap().app().unwrap(),
+            several.join("build-artifacts/Linux/Second/bin/Second")
+        );
+        // No guess: the error names the deployments and the option to give.
+        // A directory named as a deployment elsewhere in the project is not the source of that deployment.
+        for from in ["", "Other", "Hi/Second", "Other/First", "First", "Hi/First/Top"] {
+            let error = Deployment::detect(&several.join(from)).unwrap_err().to_string();
+            assert!(error.starts_with("configuration: no dictionary: "), "{error}");
+            assert!(
+                error.contains("more than one deployment") && error.contains("fprime-gk run --deployment"),
+                "{error}"
+            );
+            for name in ["Hi_First", "Second", "TheFirst"] {
+                assert!(
+                    error.contains(&several.join("build-artifacts/Linux").join(name).display().to_string()),
+                    "{error}"
+                );
+            }
+        }
+
+        // Nothing built, and no project at all: what was looked for, and what to give.
+        let unbuilt = scratch("detect-unbuilt", &["build-artifacts/Linux/readme", "First/x"]);
+        let error = Deployment::detect(&unbuilt.join("First")).unwrap_err().to_string();
+        assert!(error.contains(&unbuilt.join("build-artifacts").display().to_string()), "{error}");
+        assert!(error.contains("dict/ and bin/") && error.contains("--deployment <directory>"), "{error}");
+        let nowhere = scratch("detect-nowhere", &["x"]);
+        let error = Deployment::detect(&nowhere).unwrap_err().to_string();
+        assert!(error.starts_with("configuration: no dictionary: give --dictionary"), "{error}");
+        assert!(
+            error.contains("--deployment <directory>") && error.contains("no build-artifacts directory"),
+            "{error}"
+        );
     }
 
     #[tokio::test]

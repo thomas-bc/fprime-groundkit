@@ -26,7 +26,7 @@ Terms used with one meaning throughout:
 - Compatibility with existing Python GDS plugins.
 - XML dictionaries; the old threaded TCP server and ZeroMQ middleware; `fprime-seqgen` as a Python tool (its function moves to SEQ-1).
 - A dedicated protocol for running an adapter or framing outside the GDS process. Framing always runs in the GDS process. A bridge that holds the link in another process is required by CLI-4 and is not built.
-- Automatic deployment discovery (`fprime-gds -d`): the dictionary and application paths are given by option or configuration file.
+- `settings.ini` and `--root`: without an option, the deployment is found under `build-artifacts` from the current directory; elsewhere the dictionary and application paths are given by option or configuration file.
 - Compiling `FpySequencer` sequences (its own compiler is used; the GDS uplinks the result).
 - More than one flight software link per GDS process.
 - Publishing to PyPI or crates.io (PyPI: revisit later, [maintaining.md](maintaining.md#publishing-to-pypi-later)).

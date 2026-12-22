@@ -63,12 +63,22 @@ directory of a deployment (`build-artifacts/<platform>/<name>`, holding `dict/` 
 whose `build-artifacts` holds exactly one deployment. The dictionary is the `*Dictionary.json` of `dict/`, the
 application the one file of `bin/`.
 
+In a directory of an F Prime project whose deployment was built, `fprime-gk run` alone does the same, as
+`fprime-gds` does: with no `--deployment`, no `--dictionary` and no `dictionary` in the configuration, the
+deployment is looked for from the current directory. It is the current directory when that is a build artefact
+directory; otherwise the one deployment under the `build-artifacts` of the nearest directory above that has
+one, and of several the one whose name is the path of the current directory in the project
+(`HiNamespace_FirstDeployment` in `HiNamespace/FirstDeployment`), from that directory only. A line names
+what was found. When none or more than one fits, nothing starts and the error names the directories found and
+the option to give.
+`settings.ini` is not read: a project that installs elsewhere than `build-artifacts` gives `--deployment`.
+
 | Option | Effect |
 |---|---|
-| `--deployment <directory>` | Dictionary and application of a deployment that was built |
+| `--deployment <directory>` | Dictionary and application of a deployment that was built; without it and without a dictionary, the deployment found from the current directory |
 | `--dictionary <file>`, `-d` | This dictionary; with `--deployment`, instead of the one of the deployment |
 | `--app <path>` | Start this application, with or without `--deployment` |
-| `--no-app` | With `--deployment`: use its dictionary only; the application is started by hand. `bin/` is then not read, so it may hold other files |
+| `--no-app` | Use the dictionary of the deployment only; the application is started by hand. `bin/` is then not read, so it may hold other files |
 | `--open` | Open the page in the browser |
 | `--bind <address>` | Address of the page and the API (default `127.0.0.1:5000`) |
 | `--allow-host <names>` | Names the page and the API are reached by, besides `localhost` and the address of `--bind`, separated by commas |

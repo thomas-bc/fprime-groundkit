@@ -380,6 +380,49 @@ fn mistakes_stop_startup_with_a_message() {
 }
 
 #[test]
+fn check_without_a_dictionary_finds_the_deployment_of_the_project_it_is_started_in() {
+    let dir = scratch("detect");
+    let built = dir.join("build-artifacts/Linux/Hi_First");
+    let source = dir.join("Hi/First");
+    for made in [built.join("dict"), built.join("bin"), source.clone()] {
+        std::fs::create_dir_all(made).unwrap();
+    }
+    std::fs::copy(DICTIONARY, built.join("dict/FirstTopologyDictionary.json")).unwrap();
+    std::fs::write(built.join("bin/First"), "").unwrap();
+    // As `fprime-gds` in the directory of the deployment: no option names the dictionary or the application.
+    let (output, stdout, stderr) = fprime_gk(&["check"], &source);
+    assert!(output.status.success(), "{stderr}");
+    let (dictionary, app) = (built.join("dict/FirstTopologyDictionary.json"), built.join("bin/First"));
+    assert!(stdout.contains(&format!("dictionary: {} ", dictionary.display())), "{stdout}");
+    assert!(stdout.contains(&format!("application: {}\n", app.display())), "{stdout}");
+    assert!(stderr.contains(&format!("deployment: {} (found from this directory)", dictionary.display())), "{stderr}");
+    // The application is left out or replaced as with --deployment; a dictionary that is given is the one used.
+    let (_, stdout, _) = fprime_gk(&["check", "--no-app"], &source);
+    assert!(stdout.contains(&format!("dictionary: {} ", dictionary.display())) && stdout.contains("application: none"));
+    let (_, stdout, stderr) = fprime_gk(&["check", "--dictionary", DICTIONARY], &source);
+    assert!(stdout.contains(&format!("dictionary: {DICTIONARY} ")) && stdout.contains("application: none"), "{stdout}");
+    assert!(!stderr.contains("found from this directory"), "{stderr}");
+    // A GDS that only reads its database starts no application and looks for no deployment.
+    let (output, _, stderr) = fprime_gk(&["check", "--read-only"], &source);
+    assert!(!output.status.success() && !stderr.contains("found from this directory"), "{stderr}");
+
+    // A second deployment and a directory named as neither: no guess, the error names both and the option.
+    let second = dir.join("build-artifacts/Linux/Second");
+    for made in [second.join("dict"), second.join("bin")] {
+        std::fs::create_dir_all(made).unwrap();
+    }
+    let (output, _, stderr) = fprime_gk(&["check"], &dir);
+    assert!(!output.status.success());
+    assert!(stderr.contains("no dictionary") && stderr.contains("fprime-gk run --deployment"), "{stderr}");
+    assert!(
+        stderr.contains(&built.display().to_string()) && stderr.contains(&second.display().to_string()),
+        "{stderr}"
+    );
+    let (output, _, _) = fprime_gk(&["check"], &source);
+    assert!(output.status.success(), "the directory names its deployment");
+}
+
+#[test]
 fn a_refused_option_of_run_leaves_no_run_directory() {
     let dir = scratch("refused");
     for options in [
