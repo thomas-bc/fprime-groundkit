@@ -56,7 +56,8 @@ kill <pid>                 # SIGTERM to the GDS: it stops, and the flight softwa
 - `--json` prints one record per line: `seq`, `kind`, `id`, `ground_time`, `flight_time`, and `body` with
   `name`, `display_text` and `args` (event) or `value` (channel).
 - Exit code 0 is success. A refused command (unknown name, wrong argument, link down) prints the reason and
-  exits 1; nothing was sent. `--timeout` with no match exits 1. A wrong option exits 2.
+  exits 1; nothing was sent. `--timeout` with no match exits 1; `--timeout 0` does not wait:
+  with `--history` it prints the first stored match, or exits 1. A wrong option exits 2.
 - A channel sent on change gives no sample until it changes: read its current value from the history.
 
 ## Waiting for the outcome of a command
