@@ -143,6 +143,17 @@ no overflow, and where it drops them was not found.
   arrives or the GDS stops, and the GDS puts that log aside: a program that opens the replacement in between
   applies the log to it and loses its records, as does one that opens it after a GDS that was killed first. The log put aside is not applied to anything by the GDS: the records in it
   that were not yet in the database file are read only by hand.
+- `raw.log` is written by a thread of its own, from a queue of at most 16 MiB of lines. While the file system
+  of the log directory takes no write, the lines beyond that are not written: the log says `raw log not written`
+  with their number, then `raw log written again` once no line waits any more. Until the queue is full
+  (about 8 MB of link bytes) nothing says that the file stalls, unless the database is on the same file
+  system: storage is then `failed` after 2 s. Only the log says it, not the status. At a stop the GDS waits
+  at most 2 s for the lines still queued and says what it leaves; a GDS that is killed does not write them
+  (the last bytes of the link before the kill). A process whose thread is held inside a write by a frozen
+  file system is not reaped until the file system takes writes again, even after it has exited.
+- A flight application started by the GDS writes its `app.log` in the run directory: when the file system of
+  the log directory takes no write, the application stalls on that file as any program would (`Ref` then
+  aborts). The GDS goes on, without a flight side.
 - `raw.log` is not rotated and has no size limit: it grows with the bytes of the link for as long as the run
   lasts (7.4 MB an hour with `Ref` at its default rates, 2 GB for 30 million small packets). When it cannot be
   written, the GDS warns at most every 10 seconds and goes on without it.

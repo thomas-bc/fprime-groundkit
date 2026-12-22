@@ -707,6 +707,10 @@ About the database:
   `<file>.lost-run-<run>-wal` and `<file>.lost-run-<run>-shm`, deletes nothing, names them in the storage
   failure, and does not write to that database again in this run, even if it is given its name back. When
   no record arrives before the GDS stops, it renames them as it stops and names them in the log.
+- `raw.log` is written behind the link, by a thread of its own, so that a file system that stalls does not
+  hold the link. Up to 16 MiB of lines wait for the file; beyond that, lines are dropped, and the log says
+  `raw log not written` with their number at most every 10 seconds, then `raw log written again`. A stop
+  waits at most 2 s for the lines that still wait.
 
 ## Logs and files of a run
 

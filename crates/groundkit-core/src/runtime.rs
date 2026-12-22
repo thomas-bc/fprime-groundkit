@@ -240,12 +240,17 @@ impl Core {
             tracing::warn!("plugin tasks still running after {} s are aborted", STOP_TASKS.as_secs());
             aborts.iter().for_each(|task| task.abort());
         }
+        // The link task has ended: what it gave to the raw log is written, while storage closes.
+        let link = self.link.clone();
+        let raw_log = tokio::task::spawn_blocking(move || link.end_raw_log());
         let storage = self.registry.storages[&self.config.storage].1.clone();
         let close = async {
             self.records.stop().await;
             storage.close().await
         };
-        match tokio::time::timeout(STOP_STORAGE, close).await {
+        let closed = tokio::time::timeout(STOP_STORAGE, close).await;
+        let _ = raw_log.await;
+        match closed {
             Ok(result) => result,
             Err(_) => {
                 tracing::error!("storage did not close in time: records not yet written are lost");
@@ -414,4 +419,60 @@ pub fn named<'a, T>(map: &'a std::collections::BTreeMap<String, T>, what: &str, 
         let known: Vec<_> = map.keys().map(String::as_str).collect();
         Error::Config(format!("unknown {what} \"{name}\"; available: {}", known.join(", ")))
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::link::RawLog;
+    use crate::testing::FakeGds;
+    use std::sync::mpsc;
+
+    /// Writes a line once the test lets one through.
+    struct Held {
+        let_through: mpsc::Receiver<()>,
+        written: mpsc::Sender<String>,
+    }
+
+    impl std::io::Write for Held {
+        fn write(&mut self, data: &[u8]) -> std::io::Result<usize> {
+            let _ = self.let_through.recv();
+            let _ = self.written.send(String::from_utf8_lossy(data).into_owned());
+            Ok(data.len())
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    /// The stop itself ends the raw log (LNK-7): the lines queued are in the file when it returns, with the
+    /// core still held by someone, as the binary holds it until the process ends.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_stop_writes_the_raw_log_lines_still_queued() {
+        let gds = FakeGds::start_with(&[], crate::testing::empty_dictionary(), FakeGds::config()).await.unwrap();
+        let core = Arc::into_inner(gds.core).expect("the core is held once");
+        let (let_through, held) = mpsc::channel();
+        let (written, lines) = mpsc::channel();
+        let log = RawLog::new(Held { let_through: held, written }, || Ok(())).unwrap();
+        for chunk in [[1_u8], [2], [3]] {
+            log.write("recv", &chunk);
+        }
+        // Nothing is written yet: the file takes no line before the stop.
+        assert!(lines.try_recv().is_err());
+        let link = Link::with(Vec::new(), core.status.clone(), Some(log));
+        let core = Arc::new(Core { link, ..core });
+        let kept = core.clone();
+        // The file takes lines again while the stop waits for them.
+        for _ in 0..3 {
+            let_through.send(()).unwrap();
+        }
+        core.stop().await.unwrap();
+        let written: Vec<String> = lines.try_iter().collect();
+        let data: Vec<&str> = written.iter().map(|line| line.split_whitespace().last().unwrap()).collect();
+        assert_eq!(data, ["01", "02", "03"]);
+        // The writer has ended, not only caught up: it was the stop that ended it.
+        assert_eq!(lines.try_recv(), Err(mpsc::TryRecvError::Disconnected));
+        drop(kept);
+    }
 }
