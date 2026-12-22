@@ -239,7 +239,7 @@ impl Subcommand for KindsCommand {
 
     fn run(&self, _: &clap::ArgMatches, env: &CliEnv) -> Result<ExitCode> {
         for kind in &env.registry.kinds {
-            println!("{}: {}", kind.id, kind.description);
+            groundkit::core::out!("{}: {}", kind.id, kind.description);
         }
         Ok(ExitCode::SUCCESS)
     }

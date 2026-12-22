@@ -13,7 +13,6 @@ use groundkit_core::kinds;
 use groundkit_core::serde_json::{json, Value};
 use groundkit_core::{CliEnv, Dictionary, Error, Manifest, Plugin, Registry, Result, Subcommand};
 use items::{Filter, Item};
-use std::io::Write;
 use std::process::ExitCode;
 use std::sync::Arc;
 
@@ -76,11 +75,8 @@ fn api(args: &ArgMatches, env: &CliEnv) -> Result<Client> {
 }
 
 fn print(item: &Item, json: bool) {
-    let mut out = std::io::stdout().lock();
     // A closed pipe (`fprime-gk events | head`) ends the command, it is not an error.
-    if writeln!(out, "{}", item.printed(json)).and_then(|()| out.flush()).is_err() {
-        std::process::exit(0);
-    }
+    groundkit_core::print_line(item.printed(json));
 }
 
 /// The dictionary `--dictionary` names on the command line, for the listings: they then need no running GDS.
@@ -320,7 +316,7 @@ impl Subcommand for CommandSend {
             let body = json!({"name": name, "args": arguments});
             let query: &[(&str, &str)] = if dry_run { &[("dry_run", "true")] } else { &[] };
             match api.post("/commands", query, &body).await {
-                Ok(answer) if json && dry_run => println!("{answer}"),
+                Ok(answer) if json && dry_run => groundkit_core::print_line(&answer.to_string()),
                 Ok(answer) if dry_run => {
                     groundkit_core::out!("{}", api::hex(answer["packet"].as_str().unwrap_or_default())?)
                 }

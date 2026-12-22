@@ -206,7 +206,10 @@ fn prompt(session: Session, colour: bool) -> Result<ExitCode> {
         let _ = editor.clear_history();
         kept.iter().for_each(|line| drop(editor.add_history_entry(line.as_str())));
     }
-    println!("fprime-gk repl on {}: `help` lists what can be typed, `quit` leaves.", show::visible(session.api.base()));
+    groundkit_core::print_line(&format!(
+        "fprime-gk repl on {}: `help` lists what can be typed, `quit` leaves.",
+        show::visible(session.api.base())
+    ));
     // Ctrl-C is a key of the editor here, not a signal: SIGINT comes from another process.
     let modes = rustix::termios::tcgetattr(std::io::stdin()).ok();
     let restore = |modes: &rustix::termios::Termios| {
@@ -291,13 +294,8 @@ fn repl(args: &ArgMatches, env: &CliEnv) -> Result<ExitCode> {
             return prompt(session, colour);
         }
         let (api, follower) = session.follower();
-        let print = |line: String| {
-            let mut out = std::io::stdout().lock();
-            // A closed pipe (`fprime-gk repl | head`) ends the command, it is not an error.
-            if writeln!(out, "{line}").and_then(|()| out.flush()).is_err() {
-                std::process::exit(0);
-            }
-        };
+        // A closed pipe (`fprime-gk repl | head`) ends the command, it is not an error.
+        let print = |line: String| groundkit_core::print_line(&line);
         session.runtime.block_on(async {
             tokio::select! {
                 () = stream_lines(api, follower, colour, print) => {}
