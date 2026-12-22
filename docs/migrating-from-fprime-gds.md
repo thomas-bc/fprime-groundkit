@@ -105,6 +105,9 @@ Dashboard, Advanced. What differs:
 - Channels marks a sample older than a minute as stale. `channels_display_last_received` of Advanced is the
   checkbox `Show the last sample received` of Channels.
 - Logs has one log per record kind.
+- Charts, in `Realtime`: a sample whose flight time is not the time of day (a time base other than the
+  workstation clock, or a time more than a minute from the clock of the GDS) is plotted on an axis that ends
+  at the newest sample, and a line under the chart says so. The Python page plots nothing for it.
 - The Dashboard reads a JSON definition ([dashboard.md](dashboard.md)), not the XML and Vue templates of
   `fprime-gds`: a definition file holds no code.
 - Dropped settings of Advanced, which tune the polling of the Python page: the polling intervals,
