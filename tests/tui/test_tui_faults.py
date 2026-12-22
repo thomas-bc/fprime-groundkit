@@ -5,6 +5,7 @@ stock Ref and a healthy GDS do not do.
   colours are drawn without NO_COLOR
   one line is asked at a time: a second one is refused on the screen, which is drawn meanwhile; leaving posts nothing more
   a paste of several lines runs nothing before Enter
+  without the marks of a paste a line feed is Enter, as a carriage return is; the line feed after a carriage return is not a second one
   the GDS stops and starts again with another dictionary: one line each, and that dictionary is used
   SIGTERM, SIGHUP, SIGQUIT and SIGINT put the terminal back
   terminals of a few cells are drawn and left
@@ -161,6 +162,41 @@ def test_a_paste_of_lines_runs_nothing(groundkit_bin, out):
         require("nothing pasted runs before Enter", [body["name"] for _, body in fake.posts] == ["A.b.THREE"], f"{fake.posts} {screen.text()}")
         screen.type("quit\r")
         require("quit leaves with exit code 0 and bracketed paste off", ended(screen) == 0 and restored(screen), f"{screen.modes}")
+    finally:
+        fake.stop()
+
+
+def test_a_line_feed_is_enter(groundkit_bin, out):
+    fake = fake_gds.Fake(free_port(), fake_gds.dictionary("A.b.ONE", "A.b.TWO", "A.b.THREE"))
+    screen = start(groundkit_bin, fake)
+    try:
+        # What a terminal without bracketed paste sends for a paste of lines: the bytes alone, here with line feeds.
+        screen.type("mute channels\nunmute channels\nmute events\n")
+        ran = screen.expect(lambda: "muted: events" in screen.events())
+        answers = re.findall(r"(?:un)?muted: \w+", screen.events())
+        require("lines pasted with line feeds run in order", ran and answers == ["muted: channels", "unmuted: channels", "muted: events"], screen.text())
+        # A line that asks the GDS, then one more: as with carriage returns, the second is refused while the first waits.
+        fake.delay = 2.0
+        screen.type("cmd A.b.ONE\ncmd A.b.TWO\n")
+        refusal = "not sent: the GDS has not answered `cmd A.b.ONE`; type the line again after its answer"
+        refused = screen.expect(lambda: refusal in screen.events())
+        answered = screen.expect(lambda: "CMD   A.b.ONE {} by" in screen.events())
+        require("a line refused while another waits is not kept", refused and answered and [body["name"] for _, body in fake.posts] == ["A.b.ONE"], f"{fake.posts} {screen.text()}")
+        fake.delay = 0.0
+        # A carriage return and a line feed are one Enter: no empty line is run between the two lines.
+        screen.type("unmute events\r\nmute channels\r\n")
+        ran = screen.expect(lambda: "muted: channels" in screen.events().split("unmuted: events")[-1])
+        after = screen.events().split("fprime-gk> unmute events")[-1]
+        require("a carriage return and its line feed are one Enter", ran and after.count("fprime-gk>") == 1 and "fprime-gk> mute channels" in after, screen.text())
+        # A line feed alone after typed text.
+        screen.type("cmd A.b.THREE")
+        typed = screen.expect(lambda: screen.command_line() == "fprime-gk> cmd A.b.THREE")
+        screen.type("\n")
+        wait_for("the request of the typed command", lambda: len(fake.posts) == 2)
+        require("a line feed after typed text runs the line", typed and [body["name"] for _, body in fake.posts] == ["A.b.ONE", "A.b.THREE"], f"{fake.posts} {screen.text()}")
+        screen.expect(lambda: "CMD   A.b.THREE {} by" in screen.events())
+        screen.type("quit\n")
+        require("quit and a line feed leave with exit code 0", ended(screen) == 0 and restored(screen), f"{screen.modes}")
     finally:
         fake.stop()
 
