@@ -78,6 +78,10 @@ class History:
             self._retrieved = len(self.arrivals)
             return self._from(start)
 
+    def _arrived_from(self, start: Start, items: List[Any]) -> List[Any]:
+        """Of `items` that arrived during a search, those not before `start`, when it is a flight time."""
+        return [item for item in items if item.get_time() >= start] if self.by_time and isinstance(start, Time) else items
+
     def retrieve_new(self) -> List[Any]:
         """Items that arrived since the last `retrieve` or `retrieve_new`, in order of arrival."""
         with self.changed:
@@ -124,6 +128,7 @@ class Dictionaries:
                             for d in self._dictionary.get("events", [])})
         self._types.update({("fprime.command", d["opcode"]): {p["name"]: p["type"] for p in d["formalParams"]}
                             for d in self._dictionary.get("commands", [])})
+        self._products = {d["id"]: d["type"] for d in self._dictionary.get("records", [])}
 
     def exact(self, record: Dict[str, Any]) -> Dict[str, Any]:
         """The record with its 64-bit integers as `int` and its non-finite floats as `float`: the API gives both as text."""
@@ -133,6 +138,15 @@ class Dictionaries:
         elif types and isinstance(body.get("args"), dict):
             body["args"] = {name: self._exact(types[name], value) if name in types else value for name, value in body["args"].items()}
         return record
+
+    def exact_product(self, detail: Dict[str, Any]) -> Dict[str, Any]:
+        """The answer of `Client.data_product` with the numbers of its records as `exact` gives them."""
+        for record in (detail["decoded"] or {}).get("Records", []):
+            kind = self._products.get(record["Record"]["record_id"])
+            if kind is not None:
+                array, data = record["Record"]["is_array"], record["Data"]
+                record["Data"] = [self._exact(kind, item) for item in data] if array else self._exact(kind, data)
+        return detail
 
     def _exact(self, kind: Dict[str, Any], value: Any) -> Any:
         if kind["kind"] == "integer":
@@ -500,10 +514,9 @@ class TestApi:
         return self.find_history_count(count, self.telemetry_history if history is None else history, search, start, timeout)
 
     def wait_for_dataflow(self, count: Union[int, Predicate] = 1, channels: Any = None, start: Start = None, timeout: float = 120) -> None:
-        """Assert that telemetry flows: `count` updates newer than the latest one seen arrive within `timeout`."""
+        """Assert that telemetry flows: `count` updates arrive within `timeout`, not before the flight time `start` if given."""
         history = self.get_telemetry_subhistory()
         try:
-            start = self.get_latest_time() if start is None else start
             found = self.await_telemetry_count(count, channels, history, start, timeout)
         finally:
             self.remove_telemetry_subhistory(history)
@@ -662,16 +675,17 @@ class TestApi:
     def await_data_product(self, name: Optional[str] = None, timeout: float = 10) -> Optional[Dict[str, Any]]:
         """Wait for the GDS to index a data product file (any, or the one called `name`).
 
-        Returns `{"product", "decoded", "error"}` as `Client.data_product`, or `None` when
-        none appeared in time. The GDS indexes the directory given by its data-products
-        plugin option; products indexed before this test case started do not count.
+        Returns `{"product", "decoded", "error"}` as `Client.data_product`, with the numbers of the
+        records as `int` and `float`, or `None` when none appeared in time. The GDS indexes the
+        directory given by its data-products plugin option; products indexed before this test case
+        started do not count.
         """
         indexed = self.__await_record("fprime.data_product", lambda body: name is None or body["name"] == name, timeout)
         if indexed is None:
             self.__log(f"No data product {name or ''} was indexed within {timeout} s.")
             return None
         self.__log(f"Data product indexed: {indexed['name']} ({indexed['hash']})")
-        return self.client.data_product(indexed["hash"])
+        return self._dictionaries.exact_product(self.client.data_product(indexed["hash"]))
 
     def __await_record(self, kind, matches, timeout):
         """Body of the first record of `kind` stored since the test case started that `matches`, or `None`."""
@@ -749,9 +763,7 @@ class TestApi:
 
         def accept(items, _first):
             if history.by_time:
-                if isinstance(start, Time):
-                    items = [item for item in items if item.get_time() >= start]
-                items = sorted(items, key=History.time_key)
+                items = sorted(history._arrived_from(start, items), key=History.time_key)
                 if items and searched and History.time_key(items[0]) < History.time_key(searched[-1]):
                     # An item of an earlier flight time arrived late: search again, in the order of the history.
                     items = sorted(searched + items, key=History.time_key)
@@ -778,7 +790,7 @@ class TestApi:
         self.__log(f"Beginning a count search for an amount of items ({count_pred}).")
 
         def accept(items, first):
-            for item in items:
+            for item in history._arrived_from(start, items):
                 if search_pred(item):
                     self.__log(f"Count search counted another item: {item}")
                     found.append(item)

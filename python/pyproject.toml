@@ -13,7 +13,7 @@ dependencies = []
 test = ["pytest"]
 
 [project.entry-points.pytest11]
-fprime_groundkit = "fprime_groundkit.pytest_plugin"
+"fprime_groundkit.pytest_plugin" = "fprime_groundkit.pytest_plugin"
 
 [tool.setuptools]
 packages = ["fprime_groundkit"]

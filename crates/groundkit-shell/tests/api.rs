@@ -115,6 +115,7 @@ async fn malformed_requests_get_a_json_4xx() {
     let server = Server::start().await;
     for path in [
         "/api/v1/records?limit=many",
+        "/api/v1/records?limit=0",
         "/api/v1/records?kind=nope",
         "/api/v1/records?color=red",
         "/api/v1/records?filter=level",

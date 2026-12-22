@@ -100,6 +100,26 @@ class Time:
     __repr__ = __str__
 
 
+class Template:
+    """The names of an item as the template objects of the Python GDS give them: `get_name` is the last part only."""
+
+    def __init__(self, identifier: int, full_name: str) -> None:
+        self.id, self.full_name = identifier, full_name
+        self.comp_name, _, self.name = full_name.rpartition(".")
+
+    def get_id(self) -> int:
+        return self.id
+
+    def get_name(self) -> str:
+        return self.name
+
+    def get_comp_name(self) -> str:
+        return self.comp_name
+
+    def get_full_name(self) -> str:
+        return self.full_name
+
+
 class _Item:
     """Common part of the items built from one record."""
 
@@ -119,6 +139,13 @@ class _Item:
 
     def get_name(self) -> Optional[str]:
         return self.name
+
+    @property
+    def template(self) -> Template:
+        return Template(self.id, self.name or "")
+
+    def get_template(self) -> Template:
+        return self.template
 
     def __str__(self):
         return self.get_str()

@@ -71,6 +71,7 @@ First version.
 ### Interfaces
 
 - HTTP and WebSocket API version 1 under `/api/v1`.
+- `limit=0` of `GET /records` and `/records/latest` answers 400; it gave the default page of 1,000 records.
 - `groundkit_params::Param::id` is a `u64` (it was a `u32`): a parameter identifier has the size of
   `FwPrmIdType`, up to 64 bits.
 - A request whose `Host` is not `localhost`, a loopback address, the address of `--bind` or a name of

@@ -138,7 +138,11 @@ fn query(params: &[(String, String)]) -> Result<Query, ApiError> {
             "from" => time.from = Some(ground_time(key, value)?),
             "to" => time.to = Some(ground_time(key, value)?),
             "text" => q.text = Some(value.clone()),
-            "limit" => q.limit = number(key, value)?,
+            // In a `Query` 0 stands for the default page; a request that wants it leaves `limit` out.
+            "limit" => match number(key, value)? {
+                0 => return Err(ApiError::bad_request("limit must be at least 1")),
+                limit => q.limit = limit,
+            },
             "filter" => {
                 let mut parts = value.splitn(3, ':');
                 let (Some(field), Some(op), Some(operand)) = (parts.next(), parts.next(), parts.next()) else {

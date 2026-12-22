@@ -97,7 +97,7 @@ Compared method by method with `fprime_gds.common.testing_fw.api.IntegrationTest
 | Files | `uplink_file`, `uplink_file_and_await_completion`, `uplink_sequence`, `uplink_sequence_and_await_completion` |
 | Deployment | `get_deployment`, `get_config_file_path`, `load_config_file`, `get_mnemonic`, `get_prm_db_path` |
 | Predicates | `predicate`, `is_predicate`, `get_descriptive_string`, `less_than`, `greater_than`, `equal_to`, `not_equal_to`, `less_than_or_equal_to`, `greater_than_or_equal_to`, `within_range`, `is_a_member_of`, `is_not_a_member_of`, `always_true`, `invert`, `satisfies_all`, `satisfies_any`, `args_predicate`, `event_predicate`, `telemetry_predicate` |
-| Data | `EventData`, `ChData`, `CmdData`: `get_id`, `get_time`, `get_str`, `get_args`, `get_val`, `get_severity`, `get_display_text`; an argument also has `.val`. `EventSeverity` |
+| Data | `EventData`, `ChData`, `CmdData`: `get_id`, `get_time`, `get_str`, `get_args`, `get_val`, `get_severity`, `get_display_text`, `get_template`; an argument also has `.val`. `EventSeverity` |
 
 **Supported with a difference**
 
@@ -132,9 +132,10 @@ Compared method by method with `fprime_gds.common.testing_fw.api.IntegrationTest
 | `pipeline.client_socket` and the rest of `pipeline` | Tests used it to write raw bytes to the ZeroMQ bus of the Python GDS; `fprime-gk` has no such bus. `fprime-gk send-raw` sends raw bytes |
 | `fprime_gds.common.dp.decoder.DataProductDecoder` | Not part of the test API, and its JSON is the shape `fprime-dp` writes ([migrating-from-fprime-gds.md](migrating-from-fprime-gds.md)). Use `await_data_product`, or `fprime-gk dp decode`; the Python decoder still works where the Python GDS is installed (see below) |
 
-Values differ from the Python GDS in one way: an array or a struct is a `list` or a `dict`, not a wrapper
-object. 64-bit integers and non-finite floats, which the API writes as text, are `int` and `float` in
-events, telemetry and sent commands. `Client` gives the records as the API writes them, with the text.
+An array or a struct is a `list` or a `dict`, not a wrapper object; the other differences in what an item holds are
+in [migrating-from-fprime-gds.md](migrating-from-fprime-gds.md#integration-tests). 64-bit integers and non-finite
+floats, which the API writes as text, are `int` and `float` in events, telemetry, sent commands and the products of
+`await_data_product`. `Client` gives records and products as the API writes them, with the text.
 
 ## Verified against flight software
 
