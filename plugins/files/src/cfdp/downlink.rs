@@ -193,10 +193,11 @@ impl DownlinkHandler {
                         "data at offset {offset} ends after the file size {}; not written",
                         active.transfer.size
                     ))
-                } else if let Err(e) = write_at(file, offset, data, active.transfer.done, &mut active.checksum).await {
+                } else if let Err(e) =
+                    write_at(file, offset, data, &mut active.transfer.done, &mut active.checksum).await
+                {
                     Some(format!("write failed: {e}"))
                 } else {
-                    active.transfer.done = active.transfer.done.max(end);
                     None
                 };
                 if let Some(reason) = problem {

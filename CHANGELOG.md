@@ -274,6 +274,8 @@ First version.
 - Files: a downlink of F Prime file packets that lost a packet is `failed`, also when the checksum agrees (a
   packet of zeros), and its file is kept and listed as `<name>.incomplete`. One in progress when the GDS stops
   ends as `failed`.
+- Files: a data packet or CFDP File Data PDU of no bytes changes neither the file nor its progress. One that
+  came ahead of the data failed a downlink whose bytes all arrived.
 - Files: a downlink is written under `.partial/` until it is finished and removed when it fails for another
   reason, is canceled or the GDS stops, so a finished file of any name is listed; an upload is written to disk as it arrives and answers
   429 `queue_full` beyond 100 files or 1 GiB waiting or arriving; without `--logs` and `--files-directory` transfers are refused.
