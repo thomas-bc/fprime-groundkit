@@ -223,7 +223,7 @@ customElements.define("gds-widget-command", class extends Widget {
     const values = type.kind === "enum" ? type.constants.map((c) => c.name) : type.kind === "bool" ? ["true", "false"] : null;
     return html`<label>${param.name} ${values
       ? html`<select data-arg=${param.name}>${values.map((value) => html`<option value=${value}>${value}</option>`)}</select>`
-      : html`<input type="text" data-arg=${param.name} placeholder=${type.name} required>`}</label>`;
+      : html`<input type="text" data-arg=${param.name} placeholder=${type.kind === "array" || type.kind === "struct" ? `${type.name}, as JSON` : type.name} required>`}</label>`;
   }
 
   render() {

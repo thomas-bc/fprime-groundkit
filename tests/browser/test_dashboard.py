@@ -136,6 +136,22 @@ def test_the_dashboard_last_loaded_is_there_in_a_new_page_and_saves_as_the_file(
     again.close()
 
 
+def test_a_command_form_sends_an_array_and_a_structure_argument_typed_as_json(tab):
+    """The input of such an argument says how to type it; the same value in the Command String syntax is refused."""
+    load(tab, "aggregates.json", json.dumps({"widgets": [
+        {"type": "command", "command": "Ref.typeDemo.CHOICES"}, {"type": "command", "command": "Ref.typeDemo.CHOICE_PAIR"}]}))
+    for name, said, typed in (("Ref.typeDemo.CHOICES", "Ref.ManyChoices, as JSON", '["ONE", "TWO"]'),
+                              ("Ref.typeDemo.CHOICE_PAIR", "Ref.ChoicePair, as JSON", '{"firstChoice": "ONE", "secondChoice": "TWO"}')):
+        form = tab.locator("gds-widget-command", has=tab.page.locator(f"button[title='{name}']"))
+        expect(form.locator("input[data-arg]")).to_have_attribute("placeholder", said)
+        form.locator("input[data-arg]").fill(typed)
+        form.locator("button").click()
+        expect(form.locator("[role=status]")).to_have_text(re.compile(r"^sent \(record \d+\)$"))
+    form.locator("input[data-arg]").fill("{firstChoice: ONE, secondChoice: TWO}")
+    form.locator("button").click()
+    expect(form.locator("[role=status]")).to_contain_text("not sent: argument choices")
+
+
 def test_markup_is_text_and_what_a_definition_names_wrongly_gets_a_box_that_says_so(page, tab):
     """A type no plugin provides and a name the dictionary does not have; the widgets beside them work.
     Close forgets the dashboard."""
