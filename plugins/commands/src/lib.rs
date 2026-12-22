@@ -52,7 +52,8 @@ impl Plugin for CommandsPlugin {
         reg.add_routes(Routes {
             prefix: "commands",
             router: Router::new().route("/", post(send)).route("/definitions", get(definitions)),
-        })
+        })?;
+        reg.add_query(groundkit_core::axum::http::Method::POST, "/commands", &["dry_run", "deadline"])
     }
 }
 

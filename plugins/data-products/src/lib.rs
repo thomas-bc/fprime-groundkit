@@ -54,6 +54,9 @@ impl Plugin for DataProductsPlugin {
         reg.add_kind(index::kind())?;
         reg.add_handler(Arc::new(|config| Ok(Box::new(index::Indexer::new(Options::from_config(config)?)))))?;
         reg.add_routes(index::routes())?;
+        for path in ["/data-products/{hash}", "/data-products/{hash}/export"] {
+            reg.add_query(groundkit_core::axum::http::Method::GET, path, &["decompress"])?;
+        }
         reg.add_tab(UiBundle {
             tab_id: PLUGIN,
             title: Some("Data Products"),

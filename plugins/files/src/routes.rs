@@ -56,7 +56,11 @@ async fn queue(Ctx(ctx): Ctx<Context>, Extension(shared): Files) -> Json<Value> 
     Json(queue_json(&ctx, &shared, &shared.state()))
 }
 
+/// The members of `Upload`.
+pub(crate) const UPLOAD_QUERY: &[&str] = &["name", "destination", "directory", "store", "packets", "chunk", "cooldown"];
+
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct Upload {
     /// Name of the file: what follows the last `/` (`upload_name`).
     name: String,

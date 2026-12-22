@@ -245,3 +245,49 @@ fn a_plugin_declares_no_kind_in_the_namespaces_of_the_core() {
         assert!(refused.contains("namespace") && refused.contains("\"p\""), "{refused}");
     }
 }
+
+#[test]
+fn query_parameters_are_declared_once_for_a_route_of_the_plugin_that_declares_them() {
+    use axum::http::Method;
+    struct Declares(fn(&mut Registry) -> Result<()>);
+    impl Plugin for Declares {
+        fn manifest(&self) -> Manifest {
+            Manifest { name: "p", version: "1", ..Default::default() }
+        }
+        fn register(&self, reg: &mut Registry) -> Result<()> {
+            reg.add_routes(Routes { prefix: "things", router: axum::Router::new() })?;
+            (self.0)(reg)
+        }
+    }
+    let declared = |declare| {
+        let mut reg = Registry::new();
+        reg.register(&Declares(declare)).map(|()| reg.queries).map_err(|e| e.to_string())
+    };
+    assert_eq!(
+        declared(|reg| {
+            reg.add_query(Method::GET, "/things", &["a"])?;
+            reg.add_query(Method::POST, "/things/", &[])?;
+            reg.add_query(Method::GET, "/things/{id}", &["a", "b"])
+        }),
+        Ok(vec![
+            (Method::GET, "/things".to_string(), vec!["a"]),
+            (Method::POST, "/things".to_string(), vec![]),
+            (Method::GET, "/things/{id}".to_string(), vec!["a", "b"]),
+        ])
+    );
+    for path in ["/records", "/other/x", "things", ""] {
+        let refused = match path {
+            "/records" => declared(|reg| reg.add_query(Method::GET, "/records", &["a"])),
+            "/other/x" => declared(|reg| reg.add_query(Method::GET, "/other/x", &["a"])),
+            "things" => declared(|reg| reg.add_query(Method::GET, "things", &["a"])),
+            _ => declared(|reg| reg.add_query(Method::GET, "", &["a"])),
+        };
+        let refused = refused.unwrap_err();
+        assert!(refused.contains("plugin \"p\" registered no routes under"), "{path}: {refused}");
+    }
+    let twice = declared(|reg| {
+        reg.add_query(Method::GET, "/things/x", &["a"])?;
+        reg.add_query(Method::GET, "/things/x/", &["b"])
+    });
+    assert_eq!(twice.unwrap_err(), "configuration: query parameters of GET /things/x are declared twice");
+}

@@ -57,6 +57,8 @@ async fn a_parameter_that_does_not_exist_is_refused_and_sends_nothing() {
     for query in ["dry-run=true", "dryrun=true", "DRY_RUN=true"] {
         let (status, answer) = post(&format!("{api}?{query}"), None, json!({"name": "T.c.NO_OP"})).await;
         assert_eq!((status, &answer["error"]["code"]), (400, &json!("bad_request")), "{query}: {answer}");
+        let message = answer["error"]["message"].as_str().unwrap();
+        assert!(message.ends_with("; this route takes: deadline, dry_run"), "{message}");
     }
     assert!(gds.link.sent().is_empty() && gds.records(&["fprime.command"]).await.is_empty());
 }

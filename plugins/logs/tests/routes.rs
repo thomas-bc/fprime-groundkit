@@ -85,7 +85,7 @@ async fn a_request_that_is_wrong_is_refused_with_what_is_wrong() {
         ("/nope", 404, "no log named nope"),
         // The kinds of the GDS are one log, not one each.
         ("/gds.unknown_packet", 404, "no log named gds.unknown_packet"),
-        ("/test.note?kind=x", 400, "unknown parameter kind"),
+        ("/test.note?kind=x", 400, "unknown parameter \"kind\"; this route takes: after_seq, format, limit"),
         ("/test.note?limit=many", 400, "limit is not a number"),
         ("/test.note?after_seq=-1", 400, "after_seq is not a number"),
         ("/test.note?format=xml", 400, "unknown format xml"),

@@ -629,6 +629,7 @@ impl Plugin for FilesPlugin {
             })
         }))?;
         reg.add_routes(routes::routes(shared))?;
+        reg.add_query(groundkit_core::axum::http::Method::POST, "/files/uplink", routes::UPLOAD_QUERY)?;
         reg.add_tab(UiBundle { tab_id: "uplink", title: Some("Uplink"), order: 40, module: "uplink.js", files: UI })?;
         reg.add_tab(UiBundle {
             tab_id: "downlink",

@@ -125,3 +125,27 @@ fn the_header_has_the_time_base_and_context_of_the_width_of_the_dictionary() {
     let errors = groundkit_sequences::check(text, &dictionary(), 0x0001_0002, false).unwrap_err();
     assert_eq!(errors[0].message, "time base 0x10002 does not fit the time base field");
 }
+
+#[tokio::test]
+async fn a_member_the_body_does_not_have_is_refused() {
+    let (_gds, api) = serve().await;
+    for (route, body, message) in [
+        (
+            "compile",
+            json!({"text": SEQUENCE, "timebase": 2}),
+            "\"timebase\" is not a member of the body, which has \"name\" and \"text\"",
+        ),
+        (
+            "check",
+            json!({"text": SEQUENCE, "name": "a.seq"}),
+            "\"name\" is not a member of the body, which has \"text\"",
+        ),
+        ("check", json!("text"), "the body is not an object, which has \"text\""),
+    ] {
+        let (status, answer) = post(format!("{api}/{route}"), body).await;
+        assert_eq!((status, &answer["error"]["message"]), (400, &json!(message)), "{route}");
+    }
+    let (status, answer) = post(format!("{api}/check?all=true"), json!({"text": SEQUENCE})).await;
+    let message = "unknown parameter \"all\"; this route takes no parameter";
+    assert_eq!((status, &answer["error"]["message"]), (400, &json!(message)));
+}

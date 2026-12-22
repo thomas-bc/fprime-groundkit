@@ -281,6 +281,7 @@ async fn off_runtime<T: Send + 'static>(compile: impl FnOnce() -> T + Send + 'st
 /// tool prints (`output`); a sequence with an error is answered 422 with the message of the tool.
 /// `name` is the path the messages name.
 async fn compile_route(State(ctx): State<Context>, Json(request): Json<Value>) -> Result<Json<Value>, ApiError> {
+    groundkit_core::only_members(&request, &["name", "text"])?;
     let text = request["text"].as_str().ok_or_else(|| ApiError::bad_request("text: a string is required"))?.to_string();
     let name = request["name"].as_str().unwrap_or("sequence.seq").to_string();
     let binary = off_runtime(move || compile(&text, &name, &ctx.dictionary, TIMEBASE_ANY, true))
@@ -293,6 +294,7 @@ async fn compile_route(State(ctx): State<Context>, Json(request): Json<Value>) -
 /// `{"text"}` gives every error of that sequence text, for an editor: `{"diagnostics": [{"line", "column",
 /// "message"}]}`, lines and columns from 1; empty for a sequence that builds.
 async fn check_route(State(ctx): State<Context>, Json(request): Json<Value>) -> Result<Json<Value>, ApiError> {
+    groundkit_core::only_members(&request, &["text"])?;
     let text = request["text"].as_str().ok_or_else(|| ApiError::bad_request("text: a string is required"))?.to_string();
     let errors =
         off_runtime(move || check(&text, &ctx.dictionary, TIMEBASE_ANY, true)).await?.err().unwrap_or_default();

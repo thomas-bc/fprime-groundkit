@@ -217,6 +217,7 @@ impl Plugin for NotesPlugin {
 
 /// `POST /api/v1/notes {"text": ..., "author": ...}`: store a note.
 async fn add_note(State(ctx): State<Context>, Json(body): Json<Value>) -> std::result::Result<Json<Value>, ApiError> {
+    groundkit::core::only_members(&body, &["text", "author"])?;
     let text = body["text"].as_str().ok_or_else(|| ApiError::bad_request("\"text\" is missing"))?;
     let author = body["author"].as_str().unwrap_or("unknown");
     let seq = ctx.records.publish(NewRecord::new(NOTE, json!({"text": text, "author": author}))).await?;

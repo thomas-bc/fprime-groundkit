@@ -232,6 +232,7 @@ reg.add_routes(Routes { prefix: "notes", router })?;
 // ...
 /// `POST /api/v1/notes {"text": ..., "author": ...}`: store a note.
 async fn add_note(State(ctx): State<Context>, Json(body): Json<Value>) -> std::result::Result<Json<Value>, ApiError> {
+    groundkit::core::only_members(&body, &["text", "author"])?;
     let text = body["text"].as_str().ok_or_else(|| ApiError::bad_request("\"text\" is missing"))?;
     let author = body["author"].as_str().unwrap_or("unknown");
     let seq = ctx.records.publish(NewRecord::new(NOTE, json!({"text": text, "author": author}))).await?;
@@ -245,6 +246,13 @@ limit, the conversion of a panic into a 500 and the security headers are applied
 plugin route, as is the refusal of a request for another host or from a page of another site
 ([api.md](api.md)). There is no sign-in: a route that changes something is open to every program that can
 reach the GDS. A prefix is one segment of `a-z`, `0-9` and `-` that is no route of the core.
+
+A route takes no query parameter unless the plugin declares them, after `add_routes`, with the method and the
+path under `/api/v1` as the router writes it: `reg.add_query(Method::GET, "/notes/{id}", &["format"])?`. The
+shell answers 400 to a request with any other parameter before the handler is called, so the notes routes
+above refuse `?author=x`; the handler still reads and checks the values. A JSON body is the handler's:
+`only_members` refuses a body that is not an object or has a member the route does not read, which would
+otherwise look applied.
 
 ## A tab
 

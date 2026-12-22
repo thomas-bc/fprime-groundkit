@@ -8,7 +8,9 @@ use axum::response::Response;
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use base64::Engine;
-use groundkit_core::{ApiError, Core, FieldFilter, Filter, Page, Query, StreamEnd, StreamItem, TimeRange, Timestamp};
+use groundkit_core::{
+    only_members, ApiError, Core, FieldFilter, Filter, Page, Query, StreamEnd, StreamItem, TimeRange, Timestamp,
+};
 use serde_json::{json, Value};
 use std::sync::Arc;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
@@ -21,25 +23,75 @@ pub fn routes(core: Arc<Core>, limits: &crate::Limits) -> Router {
     let streams = Streams { open: Arc::new(Semaphore::new(limits.streams)), send: limits.stream_send };
     let stream = move |core, params, upgrade| stream(core, params, upgrade, streams.clone());
     let routes = [
-        ("/version", get(version)),
-        ("/status", get(status)),
-        ("/dictionary", get(dictionary)),
-        ("/runs", get(runs)),
-        ("/kinds", get(kinds)),
-        ("/records", get(records)),
-        ("/records/latest", get(latest)),
-        ("/cursor", get(cursor)),
-        ("/stream", get(stream)),
-        ("/raw", post(raw)),
-        ("/link", post(link)),
+        ("/version", get(version), NO_QUERY),
+        ("/status", get(status), NO_QUERY),
+        ("/dictionary", get(dictionary), &["run"]),
+        ("/runs", get(runs), NO_QUERY),
+        ("/kinds", get(kinds), NO_QUERY),
+        ("/records", get(records), RECORD_QUERY),
+        ("/records/latest", get(latest), RECORD_QUERY),
+        ("/cursor", get(cursor), NO_QUERY),
+        ("/stream", get(stream), &["kind", "after_seq"]),
+        ("/raw", post(raw), NO_QUERY),
+        ("/link", post(link), NO_QUERY),
     ];
-    let router = routes.into_iter().fold(Router::new(), |router, (path, route)| {
+    let router = routes.into_iter().fold(Router::new(), |router, (path, route, query)| {
+        assert_eq!(query, core_query(path), "{path}: its parameters are not those of core_query");
         // `CORE_ROUTES` is what keeps a plugin from taking the prefix of a core route.
         let first = path.split('/').nth(1).unwrap_or_default();
         assert!(groundkit_core::CORE_ROUTES.contains(&first), "{path} is not in groundkit_core::CORE_ROUTES");
         router.route(path, route)
     });
     router.with_state(core)
+}
+
+const NO_QUERY: &[&str] = &[];
+
+/// The parameters of `query`.
+const RECORD_QUERY: &[&str] =
+    &["kind", "id", "run", "after_seq", "before_seq", "from", "to", "text", "limit", "filter"];
+
+/// The query parameters a core route takes, by its path under `/api/v1`.
+fn core_query(path: &str) -> &'static [&'static str] {
+    match path {
+        "/dictionary" => &["run"],
+        "/records" | "/records/latest" => RECORD_QUERY,
+        "/stream" => &["kind", "after_seq"],
+        _ => NO_QUERY,
+    }
+}
+
+/// Refuses a query parameter the route does not take before the route is called: those of `core_query`, or
+/// of `Registry::add_query` for a plugin route. A path that is no route is left to its 404.
+pub async fn known_query(
+    State(core): Shared,
+    request: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> axum::response::Response {
+    use axum::response::IntoResponse;
+    let Some(matched) = request.extensions().get::<axum::extract::MatchedPath>() else {
+        return next.run(request).await;
+    };
+    let path = matched.as_str().strip_prefix(groundkit_core::API_PATH).unwrap_or_default().trim_end_matches('/');
+    // HEAD is answered by the route of GET.
+    let method = match request.method() {
+        &axum::http::Method::HEAD => axum::http::Method::GET,
+        method => method.clone(),
+    };
+    let declared = core.registry.queries.iter().find(|(m, p, _)| *m == method && p == path);
+    let mut takes = declared.map_or_else(|| core_query(path).to_vec(), |(_, _, names)| names.clone());
+    let Ok(Params(pairs)) = Pairs::try_from_uri(request.uri()) else {
+        return ApiError::bad_request("the query is not a list of name=value").into_response();
+    };
+    if let Some((name, _)) = pairs.iter().find(|(name, _)| !takes.contains(&name.as_str())) {
+        takes.sort_unstable();
+        let takes = match takes.is_empty() {
+            true => "this route takes no parameter".to_string(),
+            false => format!("this route takes: {}", takes.join(", ")),
+        };
+        return ApiError::bad_request(format!("unknown parameter \"{name}\"; {takes}")).into_response();
+    }
+    next.run(request).await
 }
 
 /// The record streams open, and what bounds them (`Limits`).
@@ -243,6 +295,7 @@ async fn feed(
 /// `POST /api/v1/raw {"data": <base64>}`: send bytes as one packet, framed like any other.
 async fn raw(State(core): Shared, headers: axum::http::HeaderMap, Json(body): Json<Value>) -> Answer {
     let client = headers.get("x-groundkit-client").and_then(|v| v.to_str().ok()).unwrap_or("api");
+    only_members(&body, &["data"])?;
     let data = body["data"].as_str().ok_or_else(|| ApiError::bad_request("\"data\" is missing"))?;
     let packet = base64::engine::general_purpose::STANDARD
         .decode(data)
@@ -253,6 +306,7 @@ async fn raw(State(core): Shared, headers: axum::http::HeaderMap, Json(body): Js
 
 /// `POST /api/v1/link {"enabled": bool}` (LNK-22).
 async fn link(State(core): Shared, Json(body): Json<Value>) -> Answer {
+    only_members(&body, &["enabled"])?;
     let enabled = body["enabled"].as_bool().ok_or_else(|| ApiError::bad_request("\"enabled\" is not a boolean"))?;
     core.link.set_enabled(enabled);
     tracing::info!(enabled, "link switched through the API");
