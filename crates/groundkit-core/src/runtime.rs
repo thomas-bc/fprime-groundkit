@@ -57,8 +57,6 @@ pub struct Core {
     pub run: RunInfo,
     /// The log directory of this run (LNK-18); `None` without `logs` or when read-only.
     pub run_dir: Option<PathBuf>,
-    /// Whether this run made the `logs` directory itself: a refused run removes what it made.
-    made_logs: bool,
     /// Built by `start`, before anything is written; taken by `start_link`.
     adapter: std::sync::Mutex<Option<Box<dyn crate::Adapter>>>,
     router: Arc<Router>,
@@ -74,6 +72,19 @@ impl Core {
     /// With `config.read_only` no run begins, nothing is written and the link and the
     /// handlers are never started: the core only serves what the storage holds (STO-12).
     pub async fn start(registry: Registry, config: Config, dictionary: Dictionary) -> Result<Core> {
+        Core::start_after(registry, config, dictionary, |_, _| Ok(())).await
+    }
+
+    /// As `start`, with `launch` run once the link address is taken and the run directory exists, before
+    /// storage is opened: when it fails nothing is left, and no run begins. It is given what the adapter says
+    /// of how a flight application reaches it (`Adapter::app_arguments`) and the run directory. Not called
+    /// with `config.read_only`.
+    pub async fn start_after(
+        registry: Registry,
+        config: Config,
+        dictionary: Dictionary,
+        launch: impl FnOnce(Option<Vec<String>>, Option<&std::path::Path>) -> Result<()>,
+    ) -> Result<Core> {
         let Preflight { layers, decoders, encoders, handlers, .. } = preflight(&registry, &config, &dictionary)?;
         let status = Status::default();
         let dictionary = Arc::new(dictionary);
@@ -98,6 +109,10 @@ impl Core {
             discard_run_dir(run_dir.as_deref(), made_logs);
             e
         };
+
+        if let Some(adapter) = &adapter {
+            launch(adapter.app_arguments(), run_dir.as_deref()).map_err(refused)?;
+        }
 
         // Before storage begins a run.
         let raw_log = match &run_dir {
@@ -138,7 +153,6 @@ impl Core {
             status,
             run,
             run_dir,
-            made_logs,
             adapter: std::sync::Mutex::new(adapter),
             stop: watch::channel(false).0,
             tasks: Default::default(),
@@ -201,11 +215,6 @@ impl Core {
         );
         self.keep(task);
         Ok(app_arguments)
-    }
-
-    /// Remove the log directory of this run: for a start that is refused after `start`, once stopped.
-    pub fn discard_run_dir(&self) {
-        discard_run_dir(self.run_dir.as_deref(), self.made_logs);
     }
 
     fn keep(&self, task: JoinHandle<()>) {
