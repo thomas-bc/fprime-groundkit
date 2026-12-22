@@ -7,6 +7,8 @@ from pathlib import Path
 
 import pytest
 
+from lib.gds import Gds
+
 ROOT = Path(__file__).resolve().parents[2]
 PLAIN = "def test_one():\n    pass\n"
 # The Python GDS refuses a severity that is not of its own class.
@@ -17,6 +19,29 @@ from fprime_gds.common.utils.event_severity import EventSeverity
 def test_severity():
     api = IntegrationTestAPI.__new__(IntegrationTestAPI)
     assert api.get_event_pred(severity=EventSeverity.FATAL)
+"""
+# The enumerations of the Python GDS equal no value of `groundkit_api`; its times and the names of its constants do.
+ENUMERATIONS = """
+import pytest
+from fprime_gds.common.models.serialize.enum_type import EnumType
+from fprime_gds.common.models.serialize.time_type import TimeType
+from fprime_gds.common.testing_fw import predicates as theirs
+from fprime_gds.common.utils.event_severity import EventSeverity as Theirs
+from fprime_groundkit import EventSeverity, predicates
+
+@pytest.mark.parametrize("package", [theirs, predicates])
+def test_enumerations(groundkit_api, package):
+    assert Theirs is not EventSeverity
+    choice = EnumType.construct_type("Ref.Choice", {"RED": 0, "BLUE": 1})("RED")
+    for pred in (package.equal_to(Theirs.FATAL), package.not_equal_to(Theirs.FATAL), package.is_a_member_of([Theirs.FATAL]),
+                 package.invert(package.satisfies_all([package.equal_to(Theirs.FATAL)]))):
+        with pytest.raises(TypeError, match="fprime_groundkit.EventSeverity.FATAL"):
+            groundkit_api.assert_event_count(0, groundkit_api.get_event_pred(severity=pred))
+    with pytest.raises(TypeError, match="'RED'"):
+        groundkit_api.get_event_pred(args=package.args_predicate([choice]))
+    groundkit_api.assert_event_count(0, groundkit_api.get_event_pred(
+        args=package.args_predicate(["RED"]), severity=package.equal_to(EventSeverity.FATAL),
+        time_pred=package.greater_than(TimeType(2, 0, 1, 0))))
 """
 
 
@@ -60,3 +85,11 @@ def test_the_fixture_is_the_one_of_the_python_gds_unless_its_plugin_is_off(run, 
     owner = r"^fprime_test_api -- \S*{}\.py"
     assert re.search(owner.format("pytest_integration"), run(first, PLAIN, "--fixtures"), re.M)
     assert re.search(owner.format("pytest_plugin"), run(first, PLAIN, "--fixtures", "-p", "no:fprime_test_api"), re.M)
+
+
+def test_an_enumeration_of_the_python_gds_in_a_predicate_is_refused(run, groundkit_bin, dictionary_kept, out):
+    gds = Gds(groundkit_bin, f"{out}/gds", dictionary=dictionary_kept)
+    try:
+        run("groundkit", ENUMERATIONS, "--groundkit-url", gds.url)
+    finally:
+        gds.stop()

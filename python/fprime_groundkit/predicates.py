@@ -4,6 +4,7 @@ The names and meanings are those of the predicates of the F Prime integration
 test API, so existing tests keep working with only their import changed.
 """
 
+from enum import Enum, EnumMeta
 from inspect import signature
 from typing import Any
 
@@ -34,6 +35,28 @@ def is_predicate(pred: Any) -> bool:
 
 def get_descriptive_string(value: Any, pred_function: Any) -> str:
     return f"F({value}), where F(x) evaluates\n\t {pred_function}"
+
+
+def refuse_python_gds_enums(*values: Any) -> None:
+    """Raise `TypeError` for an enumeration value of `fprime-gds` in `values`: it equals nothing a record holds.
+
+    Looks into collections and the predicates of both packages. Another predicate may compare in its own way.
+    """
+    for value in values:
+        kind = type(value)
+        if isinstance(value, Enum) and kind.__module__.startswith("fprime_gds."):
+            use = f"fprime_groundkit.{value}" if kind.__name__ == "EventSeverity" else f"the name {value.name!r}"
+        elif any(base.__name__ == "EnumType" and base.__module__.startswith(("fprime_gds.", "fprime.")) for base in kind.__mro__):
+            use = f"the name {value.val!r}"
+        else:
+            if isinstance(value, dict):
+                refuse_python_gds_enums(*value, *value.values())
+            elif isinstance(value, (list, tuple, set, frozenset, EnumMeta)):
+                refuse_python_gds_enums(*value)
+            elif kind.__module__ in (__name__, "fprime_gds.common.testing_fw.predicates"):
+                refuse_python_gds_enums(*vars(value).values())
+            continue
+        raise TypeError(f"{kind.__module__}.{kind.__name__} is of the Python GDS and matches nothing here: use {use}")
 
 
 class _compare(predicate):

@@ -150,9 +150,12 @@ nothing to do. The names both know belong to the Python GDS (`fprime-gds`) unles
 
 - To run tests written for `fprime_test_api` against `fprime-gk`, turn the plugin of the Python GDS off: on the command
   line, or for the project with `addopts = -p no:fprime_test_api` in `pytest.ini`.
-- To use both in one run, ask for `groundkit_api` and import `EventSeverity` from `fprime_groundkit`: `groundkit_api`
-  refuses the one of the Python GDS as a severity, and inside a predicate it equals no severity. The predicates of
-  either package work.
+- To use both in one run, ask for `groundkit_api` and import `EventSeverity` from `fprime_groundkit`. An enumeration
+  value of the Python GDS (its `EventSeverity`, or an `EnumType`, for which the name of the constant is used here) equals
+  nothing `groundkit_api` receives: given as a value or inside a predicate of either package, it raises `TypeError`
+  with what to use instead. In a predicate class or a function of your own it is not looked for.
+- The predicates of either package work, except `event_predicate` and `telemetry_predicate`: take those of
+  `fprime_groundkit`, or `groundkit_api.get_event_pred` and `get_telemetry_pred`.
 - `--deployment-config` is in `fprime-gds` from 4.0 on. With an older one, `-p no:fprime_test_api` is needed to give it.
 
 ## Verified against flight software

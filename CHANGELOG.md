@@ -123,5 +123,6 @@ First version.
 - Python client `fprime_groundkit`, with the integration-test API and the `fprime_test_api` fixture.
 - `fprime_groundkit` next to `fprime-gds` in one environment: pytest starts (both declared `--dictionary`). The names
   both plugins know are those of `fprime-gds`; `-p no:fprime_test_api` gives them to `fprime_groundkit`.
+  `groundkit_api` raises `TypeError` for an enumeration value of `fprime-gds`, also in a predicate (it never matched).
 - Plugins as Rust crates compiled into a project binary: adapters, framing layers, decoders, encoders,
   handlers, storages, routes, tabs, dashboard widgets, subcommands.

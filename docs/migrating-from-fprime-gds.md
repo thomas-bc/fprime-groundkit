@@ -138,6 +138,7 @@ What the items of a test hold also differs in places. A test that uses one of th
 | `time.timeBase` (an enumeration), `time.timeContext`, `time.compare(a, b)` | `time.base` and `time.context`, both numbers; `<`, `==` and `>` |
 | `get_display_text()` of telemetry is the value | Always text; `get_val()` is the value |
 | An array in the text of an event is `['RED', 'BLUE']` | `["RED","BLUE"]` |
+| `EventSeverity` and `EnumType` values of `fprime_gds` in a predicate | `groundkit_api` raises `TypeError`: use `fprime_groundkit.EventSeverity`, and the name of the constant |
 | `item.template` is the entry of the dictionary | It has the names and the identifier: `get_id`, `get_name`, `get_comp_name`, `get_full_name` |
 | `fprime_gds.common.testing_fw.api`, `fprime_gds.common.data_types` and other modules | Only `testing_fw.predicates` and `utils.event_severity` are there without the Python GDS |
 
