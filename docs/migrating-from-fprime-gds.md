@@ -124,6 +124,11 @@ running `fprime-gk` over its API and needs neither the Rust build nor the Python
 [python-client.md](python-client.md) lists every method as supported, different or dropped, and the suites
 that were run unchanged.
 
+Both packages can be in one environment. The fixture `fprime_test_api` and the options `--dictionary` and
+`--deployment-config` are then those of the Python GDS, and its tests run as before; `pytest -p no:fprime_test_api`
+gives them to `fprime_groundkit`, and the same tests run against `fprime-gk`. The fixture `groundkit_api` is there in
+both cases ([python-client.md](python-client.md#with-the-python-gds-in-the-same-environment)).
+
 What the items of a test hold also differs in places. A test that uses one of these needs an edit:
 
 | In the Python GDS | In `fprime_groundkit` |

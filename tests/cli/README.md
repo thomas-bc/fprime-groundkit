@@ -3,6 +3,7 @@
 | File | What it checks |
 |---|---|
 | `test_ref_integration.py` | starts `fprime-gk` and `Ref`, runs the `Ref` integration tests of F Prime (the files of `TestDeploymentsProject/Ref/test/int`, unchanged) through the `fprime_test_api` fixture of `fprime_groundkit` |
+| `test_pytest_plugins.py` | pytest runs with the plugins of `fprime_groundkit` and of the Python GDS both installed, and which one gives the names both know |
 | `test_online.py` | the subcommands of `plugins/online` and `file-uplink` against `Ref`: what they print, where, and the exit code |
 | `test_options.py` | `fprime-gk check` and `fprime-gk run` refuse the same plugin option values |
 | `test_visible.py` | no text output carries a control character of the data |

@@ -9,7 +9,7 @@
 | `scripts/check.sh compare` | the same, with the Python GDS of that revision | `compare/` and `seq/`: what `fprime-gk` sends and decodes, compared with the Python GDS | no: nightly and on request |
 
 The tests are pytest files (`test_*.py`). A test is in the level of what it asks for: one that takes the
-fixture `ref_bin` is a `ref` test, any other a `fast` test (`conftest.py`). One directory, one file or one
+fixture `ref_bin` or `fprime_venv` is a `ref` test, any other a `fast` test (`conftest.py`). One directory, one file or one
 test alone, once `scripts/check.sh` has run:
 
 ```

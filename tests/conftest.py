@@ -1,6 +1,6 @@
 """What every check gets: the binaries, an output directory of its own, and its level.
 
-A check is `fast` unless it asks for `Ref` (`ref`): `pytest -m fast`, `-m ref`, as `scripts/check.sh` runs them.
+A check is `fast` unless it asks for `Ref` or the environment of F Prime (`ref`): `pytest -m fast`, `-m ref`, as `scripts/check.sh` runs them.
 """
 import os
 import re
@@ -20,7 +20,7 @@ REF = "TestDeploymentsProject/build-artifacts/Linux/Ref"
 def pytest_collection_modifyitems(items):
     for item in items:
         names = getattr(item, "fixturenames", ())
-        level = "ref" if {"ref_bin", "ref_fprime_bin", "ref_cfdp_bin"} & set(names) else "fast"
+        level = "ref" if {"ref_bin", "ref_fprime_bin", "ref_cfdp_bin", "fprime_venv"} & set(names) else "fast"
         item.add_marker(level)
 
 

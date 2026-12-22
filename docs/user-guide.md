@@ -532,8 +532,8 @@ pip install './python[test]'
 pytest --groundkit-url http://127.0.0.1:5000 --dictionary RefTopologyDictionary.json
 ```
 
-Where the Python GDS is installed too, add `-p no:fprime_test_api` so that the fixture of `fprime_groundkit` is the
-one used. [python-client.md](python-client.md) lists every method of the test API as supported, different or
+Where the Python GDS is installed too, add `-p no:fprime_test_api`: without it the fixture is the one of the Python
+GDS ([both in one environment](python-client.md#with-the-python-gds-in-the-same-environment)). [python-client.md](python-client.md) lists every method of the test API as supported, different or
 dropped.
 
 ## An AI agent as operator
