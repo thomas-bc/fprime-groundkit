@@ -126,6 +126,9 @@ no overflow, and where it drops them was not found.
 ## Uplink queue
 
 - Pausing the queue cancels the file being sent; it is not continued on resume and must be queued again.
+- With file packets, a file uplinked over a longer one keeps the end of the old file on board, and both sides
+  report it received: `Svc.FileUplink` of the flight software opens the destination without emptying it. Remove
+  the file on board first, or uplink with CFDP (`--files-protocol cfdp`), which writes the file sent only.
 - When the link drops, the file being sent fails and the queue stays paused after the link is back, until it
   is resumed.
 - The queue is not kept when the GDS stops: a file that still waits is not sent by the next run and must be
