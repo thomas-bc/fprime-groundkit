@@ -89,6 +89,7 @@ First version.
 - The server speaks HTTP/1.1 only. At most 128 record streams are open at once (503 `too_many_streams`);
   a request whose header or body stops arriving for 30 s is ended.
 - `fprime-gk` and `fprime_groundkit` name the API versions (`GET /api`) of a GDS that does not serve theirs.
+- `fprime_groundkit`: an uplink without a destination raises `ValueError` before any request (the GDS answered 422).
 - A timeout or cooldown above 1e9 s is refused. A link address that is not of this machine is a warning of
   the status, for TCP and UDP.
 - Page: `gds.api.post(path, body, query)` sends bytes as they are; `gds.records.follow` leaves out kinds
