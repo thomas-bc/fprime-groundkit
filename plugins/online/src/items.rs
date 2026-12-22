@@ -338,7 +338,7 @@ mod tests {
             // Each item still has the definition of its own name.
             assert_eq!(items.len(), COUNT);
             for (i, item) in items.iter().enumerate() {
-                let printed: Value = groundkit_core::serde_json::from_str(&item.line(true)).unwrap();
+                let printed: Value = groundkit_core::serde_json::from_str(item.printed(true)).unwrap();
                 assert_eq!(printed, written[key][i], "{key}");
             }
         }
