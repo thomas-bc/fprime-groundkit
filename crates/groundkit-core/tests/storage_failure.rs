@@ -93,15 +93,23 @@ async fn a_client_that_joins_during_a_commit_past_the_time_out_is_given_its_reco
     assert!(!live.next().await.unwrap().stored);
     // Record 1 was broadcast and is not yet in storage: neither the replay nor the live records have it.
     let mut joined = records.subscribe(Filter::default(), Some(0));
-    storage.set(Fault::None);
+    assert_eq!(publish(&records, 2).await, 2);
+    // The client is given it at once, then what is live, while the commit still hangs.
     let mut seen = Vec::new();
-    while seen.last() != Some(&(KIND_STORAGE_RECOVERED.to_string(), 2)) {
-        match joined.next_item().await.unwrap() {
-            StreamItem::Record(record) => seen.push((record.kind.clone(), record.seq)),
-            StreamItem::Live { seq } => assert_eq!(seq, 1, "live before the commit ended"),
-        }
+    while seen.len() < 3 {
+        seen.push(match joined.next_item().await.unwrap() {
+            StreamItem::Record(record) => (record.seq, record.stored),
+            StreamItem::Live { seq } => (seq, true),
+        });
     }
-    assert_eq!(seen, [("t.kind".to_string(), 1), (KIND_STORAGE_RECOVERED.to_string(), 2)]);
+    assert_eq!(seen, [(1, false), (1, true), (2, false)]);
+    // The commit ends well: record 1 is stored and is not sent again.
+    storage.set(Fault::None);
+    let gap = joined.next().await.unwrap();
+    assert_eq!((gap.kind.as_str(), &gap.body), (KIND_STORAGE_GAP, &json!({"first_seq": "2", "last_seq": "2"})));
+    assert_eq!(joined.next().await.unwrap().kind, KIND_STORAGE_RECOVERED);
+    let stored: Vec<u64> = records.query(Query::default()).await.unwrap().records.iter().map(|r| r.seq).collect();
+    assert_eq!(stored, [1, 3, 4]);
 }
 
 #[tokio::test(start_paused = true)]

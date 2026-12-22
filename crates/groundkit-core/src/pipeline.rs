@@ -7,7 +7,7 @@ use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
-use tokio::sync::{broadcast, oneshot, watch, Notify};
+use tokio::sync::{broadcast, oneshot, Notify};
 use tokio::time::Instant;
 
 /// Records waiting for storage. When this many wait, publishers (and so a TCP link) wait, for at
@@ -46,6 +46,9 @@ struct State {
     next_seq: u64,
     /// The hand-off queue, in `seq` order, with the time each record was accepted.
     pending: VecDeque<(Instant, Record)>,
+    /// The batch that was broadcast unstored while its commit has not ended: it is not yet in
+    /// storage, or in a gap, so a subscriber that joins meanwhile is given it from here.
+    unsettled: Vec<Record>,
     flushes: Vec<oneshot::Sender<()>>,
     /// Storage is failed: publishers do not wait and records are broadcast unstored.
     failed: bool,
@@ -65,8 +68,6 @@ struct Inner {
     /// Wakes publishers waiting for room in the queue.
     space: Notify,
     live: broadcast::Sender<Arc<Record>>,
-    /// A batch was broadcast unstored and its commit has not ended: it is not yet in storage, or in a gap.
-    unsettled: watch::Sender<bool>,
     /// Highest sequence number broadcast.
     cursor: AtomicU64,
     /// Highest sequence number reserved in storage.
@@ -106,6 +107,7 @@ impl Records {
             state: Mutex::new(State {
                 next_seq: run.first_seq,
                 pending: VecDeque::new(),
+                unsettled: Vec::new(),
                 flushes: Vec::new(),
                 failed: false,
                 closed: options.read_only,
@@ -114,7 +116,6 @@ impl Records {
             work: Notify::new(),
             space: Notify::new(),
             live,
-            unsettled: watch::Sender::new(false),
             cursor: AtomicU64::new(run.first_seq.saturating_sub(1)),
             reserved: AtomicU64::new(run.reserved_seq),
             status,
@@ -188,7 +189,9 @@ impl Records {
                     _ = self.0.work.notified(), if failed => {}
                 }
                 // Live now; whether the batch is lost is known when the commit ends.
-                self.0.unsettled.send_replace(true);
+                if waiting.is_some() {
+                    self.state().unsettled = to_store.iter().map(|r| Record { stored: false, ..r.clone() }).collect();
+                }
                 self.broadcast(waiting.take().unwrap_or_default(), false);
                 match self.take(usize::MAX) {
                     Some((more, _)) => {
@@ -196,13 +199,10 @@ impl Records {
                         self.broadcast(more, false);
                     }
                     // Stopped while storage holds a commit: it is not waited for.
-                    None => {
-                        self.0.unsettled.send_replace(false);
-                        return;
-                    }
+                    None => return,
                 }
             };
-            self.0.unsettled.send_replace(false);
+            self.state().unsettled.clear();
             match result {
                 Ok(()) => {
                     self.broadcast(waiting.unwrap_or_default(), true);
@@ -407,19 +407,21 @@ impl Records {
     /// A starting point beyond the last number given to a record (one read from another database) is
     /// taken as that number: no record is skipped until the numbers reach it.
     pub fn subscribe(&self, filter: Filter, from_seq: Option<u64>) -> RecordStream {
+        // Before the receiver: a record broadcast in between is read live, not passed over after a lag.
+        let cursor = self.cursor();
         let live = self.0.live.subscribe();
         // The cursor, of a read-only pipeline, which numbers nothing.
         let given = self.state().next_seq.saturating_sub(1).max(self.cursor());
         let from_seq = from_seq.map(|seq| seq.min(given));
         // After the receiver: a batch broadcast unstored from here on is read live.
-        let pending = from_seq.is_some() && *self.0.unsettled.borrow();
+        let unsettled = from_seq.map(|_| self.state().unsettled.clone()).unwrap_or_default();
         RecordStream {
             live,
             records: self.clone(),
             filter,
             last: from_seq.unwrap_or(0),
-            from: from_seq.unwrap_or_else(|| self.cursor()),
-            pending,
+            from: from_seq.unwrap_or(cursor),
+            unsettled,
             replaying: from_seq.is_some(),
             caught_up: from_seq.is_none(),
             replay: VecDeque::new(),
@@ -521,9 +523,9 @@ pub struct RecordStream {
     /// stream that lagged resumes from storage no earlier.
     from: u64,
     replaying: bool,
-    /// When the subscription started, a batch had been broadcast and its commit had not ended: it
-    /// was not yet in storage, or in a gap. The replay does not end before that commit does.
-    pending: bool,
+    /// The batch that had been broadcast unstored when the subscription started, its commit not ended:
+    /// given after the replay, unless the replay read it from storage.
+    unsettled: Vec<Record>,
     /// The replay ended since `take_caught_up` was last called.
     caught_up: bool,
     replay: VecDeque<Record>,
@@ -560,12 +562,9 @@ impl RecordStream {
                         self.replay.extend(page.records.into_iter().filter(|r| filter.matches(r) || covers(r, from)));
                         match end.filter(|end| *end > self.last) {
                             Some(end) => self.last = end,
-                            None if self.pending => {
-                                let mut unsettled = self.records.0.unsettled.subscribe();
-                                let _ = unsettled.wait_for(|unsettled| !unsettled).await;
-                                self.pending = false;
-                            }
                             None => {
+                                let (last, unsettled) = (self.last, std::mem::take(&mut self.unsettled));
+                                self.replay.extend(unsettled.into_iter().filter(|r| r.seq > last && filter.matches(r)));
                                 self.replaying = false;
                                 self.caught_up = true;
                             }
