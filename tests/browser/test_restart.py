@@ -123,6 +123,30 @@ def test_a_file_chosen_in_a_page_that_shows_a_run_that_is_over_as_live_is_not_qu
     assert seen == [str(live)] and len(gds.client.get("/files/uplink")["files"]) == queued
 
 
+def test_a_sequence_being_written_is_still_there_after_a_restart(page, gds):
+    """The page is loaded again when the GDS was restarted: the text and the name of the editor were lost."""
+    text = "; not saved yet\nR00:00:00 CdhCore.cmdDisp.CMD_NO_OP\n"
+    show(page, "sequences")
+    page.fill("#sequence-name", "draft.seq")
+    page.evaluate('(value) => document.querySelector("#sequence-editor .CodeMirror").CodeMirror.setValue(value)', text)
+    gds.stop()
+    expect(page.locator("#gds-state .badge")).to_have_text("unreachable", timeout=10000)
+    gds.start()
+    expect(page.locator("#notice")).to_contain_text("The GDS was restarted", timeout=30000)
+    page.wait_for_selector("body[data-ready=true]")
+    show(page, "sequences")
+    expect(page.locator("#sequence-name")).to_have_value("draft.seq")
+    expect(page.locator("#sequence-name-error")).to_have_count(0)
+    page.wait_for_function(
+        '(value) => document.querySelector("#sequence-editor .CodeMirror").CodeMirror.getValue() === value', arg=text)
+    # Once: a page loaded again by hand starts empty, as before.
+    page.reload()
+    page.wait_for_selector("body[data-ready=true]")
+    show(page, "sequences")
+    expect(page.locator("#sequence-name")).to_have_value("")
+    assert page.evaluate('() => document.querySelector("#sequence-editor .CodeMirror").CodeMirror.getValue()') == ""
+
+
 def test_a_gds_that_does_not_answer_is_shown_so_and_a_command_pressed_meanwhile_says_it(page, gds):
     """A frozen GDS (stopped by a signal, a machine out of memory) accepts requests and answers none: the header
     kept `running` and `connected`, and a command pressed showed nothing until the GDS went on."""
