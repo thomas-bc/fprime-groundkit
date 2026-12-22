@@ -42,6 +42,11 @@ test_tools() {
     fi
 }
 
+# The Chromium the checks of the page run in, fetched once; what the fetch says is shown when it fails.
+chromium() {
+    "$tools/bin/playwright" install chromium > "$out/chromium.log" 2>&1 || { cat "$out/chromium.log"; exit 1; }
+}
+
 # The checks of one level, in parallel: each has its own ports and its own directory under target/check.
 run_tests() {
     "$tools/bin/python" -m pytest -c tests/pytest.ini -q -n "${CHECK_JOBS:-auto}" -m "$1" tests
@@ -90,7 +95,7 @@ fast() {
     cargo test --locked -p groundkit-data-products --test robustness --quiet
     echo "  ok: data-products robustness test"
     cargo build --locked --workspace --quiet
-    "$tools/bin/playwright" install chromium >/dev/null
+    chromium
     FPRIME_GK=$fprime_gk PYTHONPATH=python "$tools/bin/python" -m pytest -q -p no:cacheprovider --rootdir python python/tests/unit
     python3 examples/custom-gds/check.py target/debug tests/data/dictionary.json "$PWD/$out/example"
     run_tests fast
@@ -110,7 +115,7 @@ for dictionary in (kept, built):
 sys.exit(0 if kept == built else f"{sys.argv[1]} is not the dictionary of Ref of this F Prime: copy {sys.argv[2]} there")
 EOF
     cargo build --locked --workspace --quiet
-    "$tools/bin/playwright" install chromium >/dev/null
+    chromium
     run_tests ref
 }
 
