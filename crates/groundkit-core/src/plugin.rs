@@ -225,6 +225,11 @@ pub trait Storage: Send + Sync {
     /// Open the store and begin a new run. With `cfg.read_only`, begin none and return
     /// the last run of the store.
     async fn open(&self, cfg: &StorageConfig) -> Result<RunInfo>;
+    /// What `open` would be refused for, as far as it is seen without opening, making or changing a file:
+    /// `fprime-gk check` asks. `cfg` has no dictionary, and `run_dir` is the log directory, not that of a run.
+    fn check(&self, _cfg: &StorageConfig) -> Result<()> {
+        Ok(())
+    }
     /// Store records in `seq` order; a record whose `seq` is already stored is left as it is.
     /// The pipeline gives each batch once and awaits the answer, also past the commit time-out:
     /// the batch is lost (a gap) when this returns an error or panics, stored when it returns `Ok`.

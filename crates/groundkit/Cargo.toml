@@ -46,7 +46,7 @@ groundkit-storage-memory = { workspace = true }
 groundkit-storage-sqlite = { workspace = true }
 clap = { workspace = true }
 open = { workspace = true }
-rustix = { workspace = true, features = ["process"] }
+rustix = { workspace = true, features = ["process", "fs"] }
 tokio = { workspace = true, features = ["process"] }
 tracing = { workspace = true }
 tracing-subscriber = { workspace = true }

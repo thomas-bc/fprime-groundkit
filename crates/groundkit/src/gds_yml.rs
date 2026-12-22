@@ -100,11 +100,16 @@ pub fn notice(file: &Path, given: &dyn Fn(&str) -> bool) -> Option<String> {
     }
     let options = options(&std::fs::read_to_string(file).ok()?);
     let value = |key: &str| options.iter().find(|(k, _)| k == key).and_then(|(_, value)| value.as_deref());
-    let has = |key: &str| options.iter().any(|(k, _)| k == key);
+    // A flag written `key: false` is not set.
+    let unset = |text: Option<&str>| text.is_some_and(|text| text.eq_ignore_ascii_case("false"));
+    let has = |key: &str| options.iter().any(|(k, text)| k == key && !unset(text.as_deref()));
     let address =
         |host: &str, port: &str| format!("{}:{}", value(host).unwrap_or("127.0.0.1"), value(port).unwrap_or("50000"));
     let mut same: Vec<(&str, String)> = Vec::new();
     for (key, text) in &options {
+        if matches!(key.as_str(), "ip-client" | "no-app") && unset(text.as_deref()) {
+            continue;
+        }
         let text = text.clone().unwrap_or_default();
         let (option, text) = match key.as_str() {
             "ip-client" => ("comm", "tcp-client".into()),
@@ -166,5 +171,22 @@ mod tests {
         );
         assert_eq!(options("command-line-options:\n"), []);
         assert_eq!(options("ip-client:\n"), []);
+    }
+
+    /// `ip-client: false` and `no-app: false` are flags that are not set: nothing is said for them.
+    #[test]
+    fn a_flag_written_false_is_not_said_as_set() {
+        let dir = std::env::temp_dir().join(format!("fprime-gk-gds-yml-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let said = |text: &str| {
+            let file = dir.join(NAME);
+            std::fs::write(&file, format!("command-line-options:\n{text}")).unwrap();
+            notice(&file, &|_| false)
+                .map(|line| line.split_once(": ").unwrap().1.split_once(": ").unwrap().1.to_string())
+        };
+        assert_eq!(said("  ip-client: false\n  no-app: False\n"), None);
+        assert_eq!(said("  ip-client: false\n  communication-selection: ip\n").as_deref(), Some("--comm tcp-server"));
+        assert_eq!(said("  ip-client: true\n  no-app:\n").as_deref(), Some("--comm tcp-client --no-app"));
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

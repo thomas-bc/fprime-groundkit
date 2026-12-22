@@ -492,7 +492,7 @@ stock adapter.
 
 ## A storage
 
-A storage implements `Storage` (`open`, `append`, `query`, `latest`, `runs`, `close`, and the optional `reserve`,
+A storage implements `Storage` (`open`, `append`, `query`, `latest`, `runs`, `close`, and the optional `check`, `reserve`,
 `dictionary`, `info`) and is registered by name:
 
 ```rust

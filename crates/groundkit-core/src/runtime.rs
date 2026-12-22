@@ -318,6 +318,57 @@ fn storage_config(
     }
 }
 
+/// What `fprime-gk check` asks after `preflight`: the log directory and the storage that `Core::start` would
+/// be refused, found without making or changing a file.
+pub fn check_files(registry: &Registry, config: &Config) -> Result<()> {
+    let logs = config.logs.as_ref().filter(|_| !config.read_only);
+    if let Some(logs) = logs {
+        check_new_dir(logs).map_err(|e| at(logs, e))?;
+    }
+    let storage = named(&registry.storages, "storage", &config.storage)?.1.clone();
+    storage.check(&storage_config(registry, config, None, logs.cloned()))
+}
+
+fn may_add_to(dir: &std::path::Path) -> std::io::Result<()> {
+    use rustix::fs::Access;
+    Ok(rustix::fs::access(dir, Access::WRITE_OK | Access::EXEC_OK)?)
+}
+
+/// The error `create_dir_all(dir)` and then a file made in it would end with, when there is one.
+fn check_new_dir(dir: &std::path::Path) -> std::io::Result<()> {
+    let mut exists = dir;
+    loop {
+        match exists.metadata() {
+            Ok(found) if found.is_dir() => return may_add_to(exists),
+            Ok(_) if exists == dir => return Err(rustix::io::Errno::EXIST.into()),
+            Ok(_) => return Err(rustix::io::Errno::NOTDIR.into()),
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e),
+            Err(e) => match exists.parent() {
+                // A relative path with nothing before it: the directory the GDS is started in.
+                Some(parent) if parent == std::path::Path::new("") => return may_add_to(std::path::Path::new(".")),
+                Some(parent) => exists = parent,
+                None => return Err(e),
+            },
+        }
+    }
+}
+
+/// The error opening `file` to read and write, made when it is missing, would end with, when there is one.
+/// For the `Storage::check` of a storage that keeps a file.
+pub fn check_new_file(file: &std::path::Path) -> std::io::Result<()> {
+    match file.metadata() {
+        Ok(_) => std::fs::File::options().read(true).write(true).open(file).map(|_| ()),
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
+        Err(e) => match file.parent() {
+            Some(parent) if parent == std::path::Path::new("") && file != parent => {
+                may_add_to(std::path::Path::new("."))
+            }
+            Some(parent) if file != std::path::Path::new("") => parent.metadata().and_then(|_| may_add_to(parent)),
+            _ => Err(e),
+        },
+    }
+}
+
 /// An error of the file system, with the path it is about.
 fn at(path: &std::path::Path, e: std::io::Error) -> Error {
     Error::Io(std::io::Error::new(e.kind(), format!("{}: {e}", path.display())))

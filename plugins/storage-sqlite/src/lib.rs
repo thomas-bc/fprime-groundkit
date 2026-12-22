@@ -1092,6 +1092,18 @@ impl SqliteStorage {
 
 #[async_trait]
 impl Storage for SqliteStorage {
+    fn check(&self, cfg: &StorageConfig) -> Result<()> {
+        let path = database_path(cfg)?;
+        let at = |e: &dyn std::fmt::Display| Error::Config(format!("{}: {e}", path.display()));
+        options(&cfg.options)?;
+        match (cfg.read_only, &cfg.database) {
+            (true, _) if !path.is_file() => Err(at(&"no such database")),
+            (false, Some(path)) => groundkit_core::check_new_file(path).map_err(|e| at(&e)),
+            // The database of a run is new, in a run directory that is new.
+            _ => Ok(()),
+        }
+    }
+
     async fn open(&self, cfg: &StorageConfig) -> Result<RunInfo> {
         let cfg = cfg.clone();
         let opening = move || if cfg.read_only { Open::read_only(&cfg) } else { Open::writable(&cfg) };
