@@ -186,7 +186,8 @@ impl Handler for UplinkHandler {
                 // those about the last one are in.
                 let settling = self.settling.is_some_and(|until| tokio::time::Instant::now() < until);
                 let held = held || settling || (self.options.cfdp.is_none() && !self.unconfirmed.is_empty());
-                let paused = state.paused || !connected || held;
+                // A stop of the GDS starts no file: the flight side would open its destination for nothing.
+                let paused = state.paused || !connected || held || ctx.shutdown.is_cancelled();
                 state.uplinks.iter_mut().find(|t| t.state == TransferState::Queued && !paused).map(|t| {
                     t.state = TransferState::Transferring;
                     t.started = Transfer::now();
@@ -409,6 +410,9 @@ impl UplinkHandler {
         let mut file = tokio::fs::File::open(&path).await.map_err(failed)?;
         if self.options.cfdp.is_some() {
             sent_so_far.seq = transaction;
+        }
+        if ctx.shutdown.is_cancelled() {
+            return Err(Stop::Canceled);
         }
         let start = FilePacket::Start {
             size: transfer.size as u32,

@@ -833,6 +833,37 @@ async fn a_cancel_and_a_pause_do_not_wait_for_the_cooldown() {
     server.healthy();
 }
 
+/// A stop of the GDS cancels the file being sent and sends nothing of the files that wait: a start packet,
+/// or a Metadata PDU, would have the flight side empty a destination it already holds.
+#[tokio::test]
+async fn a_stop_sends_nothing_of_the_uplinks_that_wait() {
+    for protocol in ["cfdp", "fprime"] {
+        let server = Server::start(&format!("stop-{protocol}"), &[("protocol", protocol), ("cooldown", "60")]).await;
+        let waiting = ["w1.bin", "w2.bin", "w3.bin", "w4.bin"];
+        for name in ["a.bin"].iter().chain(&waiting) {
+            assert_eq!(server.upload(&[("name", name), ("destination", name)], &[7; 600]).await.0, 200);
+        }
+        wait_for!("a.bin to start", (server.sent().len() == 1).then_some(()));
+        server.gds.core.stop().await.unwrap();
+        assert_eq!(server.uplink("a.bin").await["state"], "canceled", "{protocol}");
+        for name in waiting {
+            assert_eq!(server.uplink(name).await["state"], "queued", "{protocol}: {name}");
+        }
+        // The start of a.bin and its cancel, as a pause gives; in CFDP both of one transaction.
+        let sent = server.sent();
+        assert_eq!(sent.len(), 2, "{protocol}: {sent:?}");
+        if protocol == "cfdp" {
+            let sent = uplinked(&server);
+            assert_eq!(sent[0].0, sent[1].0);
+            assert!(matches!(sent[0].1, Pdu::Metadata { .. }), "{:?}", sent[0].1);
+            assert!(matches!(sent[1].1, Pdu::Eof { condition: pdu::CANCELED, .. }), "{:?}", sent[1].1);
+        } else {
+            assert_eq!((sent[0][0], sent[1][0]), (0, 3), "{sent:?}");
+        }
+        server.healthy();
+    }
+}
+
 impl Server {
     /// An event of `Svc.FileUplink`, as the events plugin would publish it.
     async fn uplink_event(&self, name: &str, severity: &str, args: Value) {
