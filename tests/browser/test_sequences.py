@@ -252,6 +252,26 @@ def test_command_names_and_enumeration_constants_complete_while_writing(page, gd
     expect(tab.locator("#sequence-problems")).to_have_text("No problems found in the sequence.")
 
 
+def test_the_editor_keeps_its_line_numbers_narrow_when_its_style_sheet_comes_after_it(page, gds):
+    """A page loaded on the tab makes the editor before its style sheet is applied (Firefox, each time): the
+    column of line numbers was measured as wide as the editor, and the text written was out of view."""
+    held = []
+    page.route("**/codemirror/codemirror.css", held.append)
+    page.goto(gds.url + "#Sequences")
+    page.reload()
+    page.wait_for_selector("#sequence-editor .CodeMirror")
+    wait_for("the request of the style sheet of the editor", lambda: held)
+    # What makes the editor measure its gutter again, as leaving it does.
+    page.evaluate('() => document.querySelector("#sequence-editor .CodeMirror").CodeMirror.setOption("lineNumbers", true)')
+    for route in held:
+        route.continue_()
+    page.unroute("**/codemirror/codemirror.css")
+    width = '() => document.querySelector("#sequence-editor .CodeMirror-linenumbers").getBoundingClientRect().width'
+    wait_for("a column of line numbers of a few characters", lambda: 0 < page.evaluate(width) < 100, timeout=10.0)
+    page.evaluate('() => document.querySelector("#sequence-editor .CodeMirror").CodeMirror.setValue("R00:00:00 A.B\\n")')
+    expect(page.locator("#sequence-editor .CodeMirror-line").first).to_be_in_viewport()
+
+
 def test_esc_then_tab_leaves_the_editor_which_tab_alone_never_does(page, gds):
     """Tab indents in the editor: with the keyboard alone there was no way out of it (WCAG 2.1.2)."""
     tab, written, write = editor(page)

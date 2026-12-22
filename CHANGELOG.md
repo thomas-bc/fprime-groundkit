@@ -153,6 +153,9 @@ First version.
   ending in `.seq` is written, instead of staying under the toolbar.
 - Sequences: the text and the name being written are still there after the page was loaded again because
   the GDS was restarted (they were lost). The page sends the event `gds-reload` to `window` before it does so.
+- Sequences: the editor of a page loaded on the Sequences tab measures its column of line numbers again once
+  its style sheets are applied. Made before them (in Firefox, each time), it kept a column as wide as the
+  editor, and the text written was out of view.
 - Dashboard from a JSON definition file; a project adds widget types.
 - `/favicon.ico` answers 204: a browser asks for it by itself, and the 404 was an error in the console of the
   first visit of every address.
