@@ -58,6 +58,33 @@ struct Parser {
 /// is not to decide how deep that goes. `serde_json` has the same limit.
 const MAX_DEPTH: usize = 128;
 
+/// The first integer beyond 64 bits of a JSON text, which its value holds as a double.
+fn wide_integer(json: &str) -> Option<String> {
+    let mut rest = json.chars().peekable();
+    while let Some(c) = rest.next() {
+        if c == '"' {
+            // A text: to its closing quote, an escaped character passed over.
+            while let Some(c) = rest.next() {
+                match c {
+                    '"' => break,
+                    '\\' => drop(rest.next()),
+                    _ => {}
+                }
+            }
+        } else if c == '-' || c.is_ascii_digit() {
+            let mut number = String::from(c);
+            while let Some(c) = rest.next_if(|c| c.is_ascii_digit() || matches!(c, '.' | 'e' | 'E' | '+' | '-')) {
+                number.push(c);
+            }
+            let integer = number.trim_start_matches('-').chars().all(|c| c.is_ascii_digit());
+            if integer && number.parse::<i64>().is_err() && number.parse::<u64>().is_err() {
+                return Some(number);
+            }
+        }
+    }
+    None
+}
+
 fn word(c: char) -> bool {
     c.is_alphanumeric() || c == '_'
 }
@@ -258,7 +285,12 @@ impl Parser {
         let value = self.value()?;
         Ok(match value {
             Value::String(s) if s.starts_with(['[', '{']) => match groundkit_core::serde_json::from_str(&s) {
-                Ok(parsed) => parsed,
+                Ok(parsed) => {
+                    if let Some(integer) = wide_integer(&s) {
+                        self.wide.get_or_insert(integer);
+                    }
+                    parsed
+                }
                 Err(e) => {
                     self.arg_error.get_or_insert(format!("{s:?} is not JSON: {e}"));
                     Value::String(s)

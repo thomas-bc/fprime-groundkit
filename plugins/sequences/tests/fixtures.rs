@@ -252,12 +252,25 @@ fn an_integer_beyond_64_bits_in_the_text_of_a_string_argument_is_refused() {
         ("[18446744073709551616]", "18446744073709551616"),
         ("{id: 123456789012345678901}", "123456789012345678901"),
         ("[1, [-9223372036854775809]]", "-9223372036854775809"),
+        // A quoted text inside an array is read as JSON.
+        ("[\"[18446744073709551616]\"]", "18446744073709551616"),
+        (r#"['{"a": [1.5, -18446744073709551616]}']"#, "-18446744073709551616"),
     ] {
         let refused = argument(&format!("c.S {written}")).unwrap_err();
         assert_eq!(refused, format!("c.S errored: v: {integer} is beyond 64 bits and cannot be kept in the text"));
     }
     let largest = "[18446744073709551615, -9223372036854775808]";
     assert_eq!(argument(&format!("c.S {largest}")).unwrap()[2..], *largest.as_bytes());
+    // Digits inside a text of the JSON are no integer, and a float is itself.
+    let text = r#"['["18446744073709551616", 1e30]']"#;
+    assert_eq!(argument(&format!("c.S {text}")).unwrap()[2..], *br#"[["18446744073709551616", 1e+30]]"#);
+    // A long integer is named by its first characters.
+    let refused = argument(&format!("c.S [{}]", "7".repeat(60))).unwrap_err();
+    let named = format!("{}... (60 characters)", "7".repeat(40));
+    assert_eq!(refused, format!("c.S errored: v: {named} is beyond 64 bits and cannot be kept in the text"));
+    // A type that is no text refuses the array for what it is.
+    let refused = argument("c.F64 [18446744073709551616]").unwrap_err();
+    assert!(refused.starts_with("c.F64 errored: v: ") && !refused.contains("64 bits"), "{refused}");
 }
 
 /// The time of a number is that of its length: 200 000 digits took close to a minute when each digit

@@ -64,20 +64,20 @@ fn record(
         // argument, the text itself for any other.
         let value = match (value, &param.ty) {
             (Value::Array(_) | Value::Object(_), Type::Array { .. } | Type::Struct { .. }) => json!(value.to_string()),
-            (Value::Array(_) | Value::Object(_), _) => match wide {
-                // The text would hold the integer rounded to a double.
-                Some(integer) => {
-                    errors.push(format!("{}: {integer} is beyond 64 bits and cannot be kept in the text", param.name));
-                    continue;
-                }
-                None => json!(json_line(value)),
-            },
+            (Value::Array(_) | Value::Object(_), _) => json!(json_line(value)),
             _ => value.clone(),
         };
+        // What a type of text takes and is not what was written: the text of a number no double holds,
+        // or a JSON text that holds an integer beyond 64 bits rounded to a double.
+        let text = matches!(value, Value::String(_)).then_some(()).and(wide.as_ref());
         errors.push(match (dict.encode(&param.ty, &value, &mut packet), beyond_double) {
-            // A type of text takes the characters of the number: it was written as a number, and is none.
-            (Ok(()), Some(number)) => format!("{}: {number} is beyond a double", param.name),
-            (Ok(()), None) => String::new(),
+            (Ok(()), Some(number)) => format!("{}: {} is beyond a double", param.name, short(number)),
+            (Ok(()), None) => match text {
+                Some(integer) => {
+                    format!("{}: {} is beyond 64 bits and cannot be kept in the text", param.name, short(integer))
+                }
+                None => String::new(),
+            },
             (Err(e), _) => format!("{}: {}", param.name, e.0),
         });
     }
@@ -261,6 +261,14 @@ const UI_FILES: &[(&str, &[u8])] = &[
     ("codemirror/show-hint.css", include_bytes!("../ui/codemirror/show-hint.css")),
     ("codemirror/lint.js", include_bytes!("../ui/codemirror/lint.js")),
 ];
+
+/// A number as a message names it: its first characters when it is long.
+fn short(number: &str) -> String {
+    match number.char_indices().nth(40) {
+        Some((cut, _)) => format!("{}... ({} characters)", &number[..cut], number.chars().count()),
+        None => number.to_string(),
+    }
+}
 
 /// A compile takes the time of its text (up to the largest body the API takes), so it runs on a thread
 /// that may block: the threads of the runtime stay with the link, the storage and the other requests.

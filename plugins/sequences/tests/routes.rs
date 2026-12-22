@@ -97,9 +97,11 @@ async fn deep_nesting_and_long_numbers_are_answered() {
     assert_eq!((status, &answer["error"]["message"]), (422, &json!("page.seq:1:147: syntax error: unexpected '['")));
 
     let long = format!("R00:00:00 T.c.SET ON, {}, \"hi\"\n", "1".repeat(200_000));
+    let start = std::time::Instant::now();
     let (status, answer) = post(format!("{api}/check"), json!({"text": long})).await;
     let message = answer["diagnostics"][0]["message"].as_str().unwrap();
     assert!(status == 200 && message.starts_with("T.c.SET errored: "), "{message:.80}");
+    assert!(start.elapsed() < std::time::Duration::from_secs(5), "{:?} for one number", start.elapsed());
 }
 
 #[test]
