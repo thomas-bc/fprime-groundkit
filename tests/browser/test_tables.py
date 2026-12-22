@@ -389,6 +389,18 @@ def test_advanced_lists_what_was_received_and_the_problems_which_clear_hides_for
     page.screenshot(path=f"{gds.out}/advanced-problems.png")
 
 
+def test_a_cleared_mark_the_browser_holds_that_is_not_a_number_is_not_used(page, gds):
+    """What is cleared is read from the storage of the browser, which anything of this address can write: a
+    text that is no sequence number ended the tab once the run had a problem."""
+    for mark in ('"abc"', "1.5", "-1", "[3]", '{"seq": 1}'):
+        page.evaluate("(mark) => localStorage.setItem(`gds.advanced.cleared.${gds.run.number}.${gds.run.started}`, mark)", mark)
+        gds.link.sendall(frame(struct.pack(">H", 97)))
+        page.reload()
+        page.wait_for_selector("body[data-ready=true]")
+        show(page, "advanced")
+        expect(page.locator("#advanced-problems tbody tr").first).to_be_visible()
+
+
 def test_a_stored_run_is_shown_read_only_with_its_records(page, gds):
     """Run 1: its three events and its three problems, and nothing of the live run."""
     show(page, "advanced")

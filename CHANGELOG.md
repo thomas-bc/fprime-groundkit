@@ -142,6 +142,8 @@ First version.
   and an array or a structure given for one value.
 - `Clear All` of the problems of Advanced is kept for the run it was made in: it no longer hides the
   problems of another GDS at the same address whose run has the same number. `gds.run` has `started`.
+- A value the browser holds for what `Clear All` cleared that is not a sequence number is not used: it
+  ended the Advanced tab.
 
 ### Tools
 
