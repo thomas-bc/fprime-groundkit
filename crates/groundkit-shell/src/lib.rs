@@ -82,11 +82,21 @@ fn application(core: Arc<Core>, limits: Limits) -> Router {
         .layer(middleware::from_fn(security_headers))
 }
 
+fn cannot_listen(address: &str, error: &std::io::Error) -> Error {
+    Error::Config(format!("cannot listen on {}", groundkit_core::options::listen_error("--bind", address, error)))
+}
+
+/// The socket addresses the configured address stands for. `bind` listens on them and `check` stops here:
+/// an address `run` cannot read is refused by both, in the same words.
+pub async fn listen_addresses(address: &str) -> Result<Vec<std::net::SocketAddr>> {
+    let addresses = tokio::net::lookup_host(address).await.map_err(|e| cannot_listen(address, &e))?;
+    Ok(addresses.collect())
+}
+
 /// Bind the configured address. Separate from `serve` so that a taken port stops startup.
 pub async fn bind(address: &str) -> Result<TcpListener> {
-    TcpListener::bind(address).await.map_err(|e| {
-        Error::Config(format!("cannot listen on {}", groundkit_core::options::listen_error("--bind", address, &e)))
-    })
+    let addresses = listen_addresses(address).await?;
+    TcpListener::bind(&addresses[..]).await.map_err(|e| cannot_listen(address, &e))
 }
 
 /// Serve HTTP/1.1 until `shutdown` completes, within `limits`.

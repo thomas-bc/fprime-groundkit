@@ -436,6 +436,9 @@ fn check(registry: &Registry, config: &Config, app: Option<&Path>) -> Result<Exi
     // What `run` does, by the function `run` calls, so a configuration `run` refuses does not pass here.
     let groundkit_core::Preflight { layer_names: layers, decoders, .. } =
         groundkit_core::preflight(registry, config, &dictionary)?;
+    // The address is read as `run` reads it, and not listened on: its port may be held by a GDS that runs.
+    let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().map_err(Error::Io)?;
+    runtime.block_on(groundkit_shell::listen_addresses(&config.bind))?;
 
     groundkit_core::out!("dictionary: {} (version {})", config.dictionary.display(), dictionary.version());
     let (commands, events, channels) = (dictionary.commands.len(), dictionary.events.len(), dictionary.channels.len());

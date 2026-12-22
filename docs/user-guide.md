@@ -93,7 +93,8 @@ the option to give.
 
 `fprime-gk check` takes the same options, except `--open` and `--replay`. It prints what would start (dictionary,
 application and the directory it runs in, adapter, framing, storage, server address, plugins and their
-options, record kinds, plugin routes, tabs, subcommands) and starts nothing.
+options, record kinds, plugin routes, tabs, subcommands) and starts nothing. It refuses an address of `--bind`
+that `run` cannot read, in the words of `run`; it does not listen, so a port that is held passes.
 
 The `fprime-gds.yml` of a project is not read. When `run` or `check` finds one (in the directory it is started
 from, in the source directory of the deployment given, or in the project directory) that sets the link
