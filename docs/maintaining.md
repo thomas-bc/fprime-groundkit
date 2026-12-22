@@ -33,6 +33,9 @@ with the cache, before the agent starts; `fast` and `ref` then take about 10 eac
 
 ## Looking at its pull request
 
+[reviewing.md](reviewing.md) is what a reviewer checks on any pull request. These are the points that
+matter more when an agent wrote it:
+
 - **Run the workflow.** The checks do not start by themselves on a pull request of Copilot: press
   "Approve and run workflows". Read the diff first; the workflow runs its code.
 - **The test.** It fails without the fix (the description says which test; check it out with the change of
