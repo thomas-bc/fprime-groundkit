@@ -688,6 +688,73 @@ async fn a_downlink_in_progress_when_the_gds_stops_fails_and_leaves_no_partial_f
     }
 }
 
+/// A list of packets that names one the file does not have is refused when the file is uploaded, with the
+/// number of data packets the file has: nothing is queued, staged or sent, and the transfer cannot end as
+/// sent with a part of its list.
+#[tokio::test]
+async fn a_list_of_packets_that_reaches_beyond_the_file_is_refused() {
+    let server = Server::start("beyond", &[("cooldown", "0")]).await;
+    let content = vec![7; 2000];
+    let before = server.sent().len();
+    // (packets, chunk, bytes of the file, the refusal)
+    let cases = [
+        (
+            "2,9,3",
+            None,
+            2000,
+            "packets: packet 9 is beyond the end of the file: 2000 bytes are 8 data packets of 256 bytes",
+        ),
+        (
+            "1,2,3,4,5,6",
+            None,
+            1000,
+            "packets: packet 5 is beyond the end of the file: 1000 bytes are 4 data packets of 256 bytes",
+        ),
+        (
+            "3",
+            Some("1000"),
+            2000,
+            "packets: packet 3 is beyond the end of the file: 2000 bytes are 2 data packets of 1000 bytes",
+        ),
+        ("1", None, 0, "packets: packet 1 is beyond the end of the file: 0 bytes are 0 data packets of 256 bytes"),
+    ];
+    for (packets, chunk, size, refusal) in cases {
+        let mut query = vec![("name", "b.bin"), ("destination", "/flight/b.bin"), ("packets", packets)];
+        query.extend(chunk.map(|chunk| ("chunk", chunk)));
+        assert_eq!(server.upload(&query, &content[..size]).await, (422, json!(refusal)), "{packets}");
+    }
+    // The same when the size of the file is known only once it has arrived (a body sent in chunks).
+    {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let address = server.api.strip_prefix("http://").unwrap().split('/').next().unwrap();
+        let mut client = tokio::net::TcpStream::connect(address).await.unwrap();
+        let path = "/api/v1/files/uplink?name=b.bin&destination=/flight/b.bin&packets=9";
+        let head = format!(
+            "POST {path} HTTP/1.1\r\nHost: {address}\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n"
+        );
+        let part = format!("3e8\r\n{}\r\n", "7".repeat(1000));
+        client.write_all(format!("{head}{part}{part}0\r\n\r\n").as_bytes()).await.unwrap();
+        let mut answer = String::new();
+        let read = tokio::time::timeout(Duration::from_secs(10), client.read_to_string(&mut answer));
+        read.await.expect("no answer").unwrap();
+        assert!(answer.starts_with("HTTP/1.1 422"), "{answer}");
+        assert!(
+            answer.contains("\"invalid\"") && answer.contains("packet 9 is beyond the end of the file"),
+            "{answer}"
+        );
+    }
+    let (_, queue) = server.get("/uplink").await;
+    assert_eq!(queue["files"], json!([]), "a refused upload is in the queue");
+    assert_eq!(server.sent().len(), before, "a refused upload put packets on the link");
+    // The last packet of the file is one of the file, also when it is not whole.
+    assert_eq!(
+        server.upload(&[("name", "b.bin"), ("destination", "/flight/b.bin"), ("packets", "8")], &content).await.0,
+        200
+    );
+    wait_for!("b.bin to end", (server.uplink("b.bin").await["state"] == "sent").then_some(()));
+    assert_eq!(server.uplink("b.bin").await["done"], json!(2000));
+}
+
 /// FIL-1 against a flight side that reads: cancel one file, pause during another, a cancel packet by
 /// hand, and a list of packets. What is checked is what went on the link.
 #[tokio::test]
@@ -753,10 +820,11 @@ async fn cancel_pause_and_a_list_of_packets_put_the_expected_packets_on_the_link
     by_hand(5).await;
 
     // A list of data packets, numbered from 1: packet `n` is the chunk at `(n - 1) * 256`, in the order
-    // of the sorted list, and the file ends at the first one beyond its end.
+    // of the sorted list. A list that names a packet beyond the end of the file is refused
+    // (`a_list_of_packets_that_reaches_beyond_the_file_is_refused`).
     let selected: Vec<u8> = (0..2000u32).map(|n| (n * 7 % 251) as u8).collect();
     for (number, (packets, typed)) in
-        [(vec![1, 3, 8], "8, 1,3,3"), (vec![2, 9, 3], "2,9,3"), (vec![8], "8")].into_iter().enumerate()
+        [(vec![1, 3, 8], "8, 1,3,3"), (vec![2, 7, 3], "2,7,3"), (vec![8], "8")].into_iter().enumerate()
     {
         let before = server.sent().len();
         let destination = format!("/flight/s{number}.bin");
@@ -787,6 +855,8 @@ async fn cancel_pause_and_a_list_of_packets_put_the_expected_packets_on_the_link
         let sum = checksum(&wanted.iter().map(|(_, chunk)| *chunk).collect::<Vec<_>>());
         assert_eq!(sent.last().unwrap()[5..9], sum.to_be_bytes(), "{typed}");
         assert_eq!(server.uplink("s.bin").await["packets"], json!(sorted), "{typed}");
+        // The whole list was sent: the progress of the transfer is its size.
+        assert_eq!(server.uplink("s.bin").await["done"], json!(selected.len()), "{typed}");
     }
     // No file content is in the record store, and each progress record has its entity.
     assert!(server.gds.records(&["fprime.file.packet"]).await.is_empty());
@@ -1168,25 +1238,30 @@ async fn the_late_refusals_of_one_file_do_not_fail_the_next_file_of_the_queue() 
     server.healthy();
 }
 
-/// The largest packet number the route takes ends the file as any other number beyond its end does:
-/// the packets before it, then the end packet.
+/// The largest packet number the route takes is refused as any other number beyond the end of the file is:
+/// nothing is sent, and the GDS goes on.
 #[tokio::test]
-async fn the_largest_packet_number_ends_the_file_as_any_number_beyond_its_end() {
+async fn the_largest_packet_number_is_refused_as_any_number_beyond_the_end_of_the_file() {
     let server = Server::start("largest-packet", &[("cooldown", "0")]).await;
-    for (destination, packets) in [("/near.bin", "2,999"), ("/far.bin", "2,18446744073709551615")] {
+    for (destination, packets, beyond) in
+        [("/near.bin", "2,999", "999"), ("/far.bin", "2,18446744073709551615", "18446744073709551615")]
+    {
         let before = server.sent().len();
         let query = [("name", "a.bin"), ("destination", destination), ("packets", packets)];
         let (status, answer) = server.upload(&query, &[7; 3000]).await;
-        assert_eq!(status, 200, "{answer}");
-        wait_for!(
-            format!("{destination} to end"),
-            Some(server.uplink("a.bin").await).filter(|t| t["destination"] == destination
-                && !["queued", "transferring"].contains(&t["state"].as_str().unwrap()))
+        let refusal = format!(
+            "packets: packet {beyond} is beyond the end of the file: 3000 bytes are 12 data packets of 256 bytes"
         );
-        let ended = server.uplink("a.bin").await;
-        assert_eq!(ended["state"], "sent", "{packets}: {ended}");
-        assert_eq!(server.types()[before..], [0, 1, 2], "{packets}");
+        assert_eq!((status, answer), (422, json!(refusal)), "{packets}");
+        assert_eq!(server.uplink("a.bin").await, Value::Null, "{packets}");
+        assert_eq!(server.sent().len(), before, "{packets}");
     }
+    // The packets before the end of the file still go, then the end packet.
+    let before = server.sent().len();
+    let query = [("name", "a.bin"), ("destination", "/last.bin"), ("packets", "2,12")];
+    assert_eq!(server.upload(&query, &[7; 3000]).await.0, 200);
+    wait_for!("/last.bin to end", (server.uplink("a.bin").await["state"] == "sent").then_some(()));
+    assert_eq!(server.types()[before..], [0, 1, 1, 2]);
     server.healthy();
 }
 

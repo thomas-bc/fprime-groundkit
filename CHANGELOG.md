@@ -427,6 +427,9 @@ First version.
 - `POST /files/uplink`: the rest of a refused body is read (up to 1 GiB) so that the client reads the refusal,
   a 413 for a file above `max-upload-bytes`, and not a closed connection. The copies of the uplinks that
   still wait when the GDS stops are removed, and an upload that ends after that answers 503 `stopped`.
+- `POST /files/uplink` refuses with 422 `invalid` a `packets` list that names a packet beyond the end of
+  the file, with the number and the count of data packets of the file: the upload was queued, sent the packets
+  before that number and ended `sent` or `finished` with a part of the file.
 - A stop of the GDS sends nothing of the files that wait in the uplink queue. Over CFDP it sent a Metadata
   PDU and a cancel for the first of them, and the flight software emptied their destinations.
 - `POST /files/uplink/<id>/cancel` answers 409 `conflict` once the last packet of the uplink is sent (it
