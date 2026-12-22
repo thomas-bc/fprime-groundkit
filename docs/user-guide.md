@@ -742,6 +742,12 @@ About the database:
   `failed: <path>: the file was removed or renamed`, the log says so once (as does a warning of the status), and records are shown live, marked
   as not stored. The GDS neither stops nor makes the file again. The raw log is treated the same way, with
   the warning `raw log not written`. A directory that is given its name back is written to again.
+- A database or a write-ahead log that is shorter than after the last commit (emptied by another program),
+  or that SQLite reports as malformed, as not a database or with a disk I/O error, is damaged: the status says
+  `failed: <path>: the file was made shorter (...)` or `failed: <path>: sqlite: ...`, and the GDS neither
+  reads nor writes that database again in this run. Records are shown live, marked as not stored; a request
+  that reads stored records answers 503 `storage_failed`; `events` and `channels` without `--history` go on
+  following. The files are left as they are.
 - When the database file alone is no longer at its path and its write-ahead log still is, the log would be
   applied to whatever database is put there. The GDS renames `<file>-wal` and `<file>-shm` to
   `<file>.lost-run-<run>-wal` and `<file>.lost-run-<run>-shm`, deletes nothing, names them in the storage

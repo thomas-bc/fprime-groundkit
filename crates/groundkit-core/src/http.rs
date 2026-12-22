@@ -46,6 +46,8 @@ impl From<Error> for ApiError {
     fn from(e: Error) -> Self {
         match e {
             Error::Invalid(message) => ApiError::bad_request(message),
+            // Storage does not answer: the request is not at fault, and may be made again later.
+            Error::Storage(message) => ApiError::new(StatusCode::SERVICE_UNAVAILABLE, "storage_failed", message),
             other => ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "internal", other.to_string()),
         }
     }
@@ -63,5 +65,20 @@ impl From<SendError> for ApiError {
             SendError::NotInTime(_) => (StatusCode::GATEWAY_TIMEOUT, "not_sent_in_time"),
         };
         ApiError::new(status, code, e.to_string())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A read that storage refuses, as SQLite does after an I/O error, is not a fault of the server's code:
+    /// it is answered 503 `storage_failed` with what storage said (API-7).
+    #[test]
+    fn a_storage_error_is_answered_503_storage_failed() {
+        let answer = ApiError::from(Error::storage("sqlite: disk I/O error"));
+        let expected = ApiError::new(StatusCode::SERVICE_UNAVAILABLE, "storage_failed", "sqlite: disk I/O error");
+        assert_eq!(answer, expected);
+        assert_eq!(ApiError::from(Error::Invalid("no".into())).status, StatusCode::BAD_REQUEST);
     }
 }

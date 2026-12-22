@@ -106,6 +106,12 @@ struct Open {
     beside: Vec<(&'static str, groundkit_core::OpenedFile)>,
     /// Set once the files of `beside` were put aside: what a commit refuses with from then on.
     aside: Mutex<Option<String>>,
+    /// Set once the database is damaged (an error of SQLite that says so, or a file shorter than what was
+    /// written to it): what every read and every commit is refused with for the rest of the run.
+    damaged: Mutex<Option<String>>,
+    /// The sizes of the database and of its write-ahead log after the last commit. SQLite makes neither
+    /// shorter during a run.
+    sizes: Mutex<[u64; 2]>,
     /// Free space below which the status warns (STO-16).
     min_free_bytes: u64,
     kinds: HashMap<String, KindSpec>,
@@ -164,7 +170,17 @@ pub struct SqliteStorage(Mutex<Option<Arc<Open>>>, Mutex<Vec<rusqlite::Interrupt
 /// How long `close` waits for the queries it ended to give their connections back.
 const END_QUERIES: std::time::Duration = std::time::Duration::from_secs(1);
 
+thread_local! {
+    /// What SQLite said, on this thread, of a database it can no longer read; taken by `SqliteStorage::with`.
+    static DAMAGE: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
+}
+
 fn sql(e: rusqlite::Error) -> Error {
+    // The file is not what SQLite wrote, or cannot be read: no later read or commit is to be trusted.
+    let damage = [ErrorCode::DatabaseCorrupt, ErrorCode::NotADatabase, ErrorCode::SystemIoFailure];
+    if e.sqlite_error_code().is_some_and(|code| damage.contains(&code)) {
+        DAMAGE.with(|said| *said.borrow_mut() = Some(e.to_string()));
+    }
     Error::storage(format!("sqlite: {e}"))
 }
 
@@ -531,12 +547,15 @@ impl Open {
             opened,
             beside,
             aside: Mutex::new(None),
+            damaged: Mutex::new(None),
+            sizes: Mutex::new([0; 2]),
             path,
             min_free_bytes: min_free_mb.saturating_mul(1024 * 1024),
             kinds: kinds(cfg),
             run,
             _lock: Some(lock),
         };
+        open.written();
         Ok((open, info))
     }
 
@@ -597,6 +616,8 @@ impl Open {
             opened: None,
             beside: Vec::new(),
             aside: Mutex::new(None),
+            damaged: Mutex::new(None),
+            sizes: Mutex::new([0; 2]),
             min_free_bytes: 0,
             kinds: kinds(cfg),
             run: last.run,
@@ -651,6 +672,42 @@ impl Open {
             .then(|| format!("the write-ahead log of run {} is kept beside it as {}", self.run, names.join(" and ")))
     }
 
+    fn files(&self) -> [PathBuf; 2] {
+        [self.path.clone(), PathBuf::from(format!("{}-wal", self.path.display()))]
+    }
+
+    /// A commit ended: the files are not shorter than this from now on.
+    fn written(&self) {
+        let now = self.files().map(|file| file.metadata().map_or(0, |m| m.len()));
+        let mut sizes = locked(&self.sizes);
+        *sizes = [sizes[0].max(now[0]), sizes[1].max(now[1])];
+    }
+
+    /// SQLite writes on, without an error, to a database or a log that someone made shorter, and what it
+    /// then holds cannot be read: a file shorter than after the last commit is damage, said before the next.
+    fn shortened(&self) -> Result<()> {
+        let sizes = *locked(&self.sizes);
+        for (file, was) in self.files().into_iter().zip(sizes) {
+            let Ok(now) = file.metadata().map(|m| m.len()) else { continue };
+            if now < was {
+                let said = format!("{}: the file was made shorter ({now} bytes for {was})", file.display());
+                return Err(self.damage(said));
+            }
+        }
+        Ok(())
+    }
+
+    /// The database is damaged: nothing reads or writes it again in this run. The error to answer with.
+    fn damage(&self, said: String) -> Error {
+        let mut damaged = locked(&self.damaged);
+        let said = damaged.get_or_insert_with(|| {
+            let said = format!("{said}; the database is damaged and is not read or written again in this run");
+            tracing::error!(error = %said, "storage failed");
+            said
+        });
+        Error::storage(&*said)
+    }
+
     fn append(&self, batch: &[Record]) -> Result<()> {
         // SQLite goes on writing to a file that was removed: a commit there is a record lost.
         if let Some(opened) = &self.opened {
@@ -665,6 +722,9 @@ impl Open {
                 // The log now has another name: this file is not written to again, even given its name back.
                 return Err(Error::storage(aside.insert(format!("{e}; {kept}"))));
             }
+        }
+        if self.opened.is_some() {
+            self.shortened()?;
         }
         let mut conn = self.writer()?;
         let tx = conn.transaction().map_err(sql)?;
@@ -707,17 +767,22 @@ impl Open {
                 }
             }
         }
-        tx.commit().map_err(sql)
+        tx.commit().map_err(sql)?;
+        self.written();
+        Ok(())
     }
 
     fn reserve(&self, through: u64) -> Result<()> {
         if self.writer.is_none() {
             return Ok(());
         }
+        self.shortened()?;
         let conn = self.writer()?;
         // Never below what is stored: a number is not given twice.
         let stored: i64 = conn.query_row("SELECT ifnull(max(seq), 0) FROM records", [], |r| r.get(0)).map_err(sql)?;
-        set_meta(&conn, "reserved_seq", stored.max(through as i64))
+        set_meta(&conn, "reserved_seq", stored.max(through as i64))?;
+        self.written();
+        Ok(())
     }
 
     /// The conditions SQL can decide: kind, run, sequence number, identifier, ground time.
@@ -976,7 +1041,18 @@ impl SqliteStorage {
     /// Run `work` on the open database, on a blocking thread.
     async fn with<T: Send + 'static>(&self, work: impl FnOnce(&Open) -> Result<T> + Send + 'static) -> Result<T> {
         let open = locked(&self.0).clone().ok_or_else(|| Error::storage("storage is not open"))?;
-        tokio::task::spawn_blocking(move || work(&open)).await.map_err(|e| Error::Io(e.into()))?
+        let work = move || {
+            if let Some(said) = &*locked(&open.damaged) {
+                return Err(Error::storage(said));
+            }
+            let _ = DAMAGE.take();
+            let result = work(&open);
+            match DAMAGE.take() {
+                Some(said) => Err(open.damage(format!("{}: sqlite: {said}", open.path.display()))),
+                None => result,
+            }
+        };
+        tokio::task::spawn_blocking(work).await.map_err(|e| Error::Io(e.into()))?
     }
 }
 
