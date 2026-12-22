@@ -32,7 +32,7 @@ open = "5"
 proptest = { version = "1", default-features = false, features = ["std"] }
 ratatui = { version = "0.30", default-features = false, features = ["crossterm"] }
 reqwest = { version = "0.12", default-features = false, features = ["json"] }
-rusqlite = { version = "0.41", features = ["bundled"] }
+rusqlite = { version = "0.44", features = ["bundled"] }
 rustix = "1"
 rustyline = { version = "17", default-features = false, features = ["custom-bindings", "with-file-history"] }
 serde = { version = "1", features = ["derive"] }
