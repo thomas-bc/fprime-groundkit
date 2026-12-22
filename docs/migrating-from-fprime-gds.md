@@ -93,6 +93,8 @@ Output that differs:
 - Arrays and structures are written as JSON (`["ONE","BLUE"]`, `{"x":1}`) wherever a value is shown, and floats that
   are not finite as `Infinity`, `-Infinity` and `NaN`, in quotes inside an array or a structure (`inf`, `-inf`
   and `nan` in the Python GDS).
+- A boolean is `true` or `false`, in the text of an event too (`filter state. true`), where the Python GDS
+  writes `True` and `False`: a test or a script that compares event text sees the difference.
 - `dp decode` writes values: a scalar is its value, an array a list, a structure an object, where `fprime-dp`
   wraps each in a description of its type. Type names are FPP names (`U32`).
 - `prm-decode` writes the values in the shape `prm-write` reads, and the text of a string parameter, which
