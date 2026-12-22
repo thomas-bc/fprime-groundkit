@@ -655,55 +655,70 @@ mod tests {
         assert_eq!(sends_ahead(&api, 0x100, groundkit_core::Timestamp(now), limit, 2).await.unwrap(), 1);
     }
 
-    /// A stand-in for a GDS whose storage has failed since before the send: a stream opened without
-    /// `after_seq` is given `live`, the records that are made while it is open; one opened with `after_seq`
-    /// reads what is stored, which is nothing; `/records` holds nothing either.
-    async fn storage_failed(live: Vec<Value>) -> Client {
+    /// `command-send --wait` against a stand-in for a GDS whose storage has failed: the send and its
+    /// completion are given once, at the send, to the streams open then, and nothing is stored.
+    #[test]
+    fn a_wait_takes_an_outcome_that_storage_did_not_keep() {
         use groundkit_core::axum::extract::ws::{Message, WebSocketUpgrade};
         use groundkit_core::axum::extract::Query;
         use groundkit_core::axum::routing::get;
+        use groundkit_core::axum::Json;
         use std::collections::HashMap;
+        let (live, _) = tokio::sync::broadcast::channel::<Value>(2);
+        let at_send = live.clone();
         let stream = move |Query(query): Query<HashMap<String, String>>, upgrade: WebSocketUpgrade| async move {
+            let mut live = live.subscribe();
             upgrade.on_upgrade(move |mut socket| async move {
                 let text = |message: Value| Message::Text(message.to_string().into());
                 socket.send(text(json!({"type": "live", "seq": "1"}))).await.unwrap();
-                let kinds = query.get("kind").cloned().unwrap_or_default();
-                if !query.contains_key("after_seq") {
-                    for record in live.iter().filter(|record| kinds.split(',').any(|kind| record["kind"] == kind)) {
+                while let Ok(record) = live.recv().await {
+                    if !query.contains_key("after_seq") && query["kind"].split(',').any(|kind| record["kind"] == kind) {
                         socket.send(text(json!({"type": "record", "record": record}))).await.unwrap();
                     }
                 }
-                std::future::pending::<()>().await;
             })
         };
-        let page = || async { groundkit_core::axum::Json(json!({"records": [], "next": null})) };
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let api = Client::new(format!("http://{}/api/v1", listener.local_addr().unwrap()), "test".into());
+        let post = move || async move {
+            let time = "2027-01-15T08:00:00.000000Z";
+            let flight_time = json!({"seconds": 102, "microseconds": 0});
+            let send = json!({"seq": "2", "ground_time": time, "kind": kinds::COMMAND, "id": 0x100,
+                "entity": "T.c.NO_OP", "stored": false, "body": {"outcome": "sent"}});
+            let completion = json!({"seq": "3", "ground_time": time, "kind": kinds::EVENT, "flight_time": flight_time,
+                "stored": false, "body": {"name": "T.d.OpCodeCompleted", "args": {"opcode": 0x100}}});
+            // Without a stream open, nothing takes them.
+            let _ = (at_send.send(send), at_send.send(completion));
+            Json(json!({"seq": "2", "entity": "T.c.NO_OP"}))
+        };
         let router = groundkit_core::axum::Router::new()
-            .route("/api/v1/stream", get(stream))
-            .route("/api/v1/records", get(page));
-        tokio::spawn(async move { groundkit_core::axum::serve(listener, router).await.unwrap() });
-        api
-    }
-
-    #[tokio::test]
-    async fn a_wait_takes_an_outcome_that_storage_did_not_keep() {
-        // Storage fails after record 1. The send is record 2 and its completion record 3: both are given
-        // once, to the streams that are open, and can not be read again.
-        let time = "2027-01-15T08:00:00.000000Z";
-        let flight_time = json!({"seconds": 102, "microseconds": 0});
-        let send = json!({"seq": "2", "ground_time": time, "kind": kinds::COMMAND, "id": 0x100, "entity": "T.c.NO_OP",
-            "stored": false, "body": {"outcome": "sent"}});
-        let completion = json!({"seq": "3", "ground_time": time, "kind": kinds::EVENT, "flight_time": flight_time,
-            "stored": false, "body": {"name": "T.d.OpCodeCompleted", "args": {"opcode": 0x100}}});
-        let api = storage_failed(vec![send, completion]).await;
-        // Opened before the send, as `command-send --wait` does.
-        let streams =
-            (api.stream(kinds::COMMAND, None).await.unwrap(), api.stream(kinds::EVENT, None).await.unwrap(), 1);
-        let sent = json!({"seq": "2", "entity": "T.c.NO_OP"});
-        let limit = std::time::Duration::from_secs(30);
-        let event = tokio::time::timeout(limit, outcome(&api, streams, &sent, limit)).await;
-        let event = event.expect("the outcome is on the streams opened before the send").unwrap();
-        assert!(completed(&event) && event["stored"] == false, "{event}");
+            .route("/api/v1/version", get(|| async { Json(json!({"api": 1})) }))
+            .route("/api/v1/cursor", get(|| async { Json(json!({"seq": "1"})) }))
+            .route("/api/v1/records", get(|| async { Json(json!({"records": [], "next": null})) }))
+            .route("/api/v1/commands", groundkit_core::axum::routing::post(post))
+            .route("/api/v1/stream", get(stream));
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let url = listener.local_addr().unwrap().to_string();
+        std::thread::spawn(move || {
+            block_on(async {
+                let listener = tokio::net::TcpListener::from_std(listener).unwrap();
+                groundkit_core::axum::serve(listener, router).await.unwrap()
+            })
+        });
+        let (config, registry) = (groundkit_core::Config::default(), groundkit_core::Registry::default());
+        let unused = || groundkit_core::Error::Invalid("unused".into());
+        let env = CliEnv {
+            config: &config,
+            registry: &registry,
+            dictionary: &|| Err(unused()),
+            storage: &|| Err(unused()),
+            client: &|| Err(unused()),
+        };
+        let line = ["command-send", "--url", &url, "T.c.NO_OP", "--wait", "30", "--json"];
+        let ended = CommandSend.run(&CommandSend.command().get_matches_from(line), &env).unwrap();
+        assert_eq!(
+            format!("{ended:?}"),
+            format!("{:?}", ExitCode::SUCCESS),
+            "the outcome is on the streams opened before the send"
+        );
     }
 }
