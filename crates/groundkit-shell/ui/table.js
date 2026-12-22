@@ -40,10 +40,10 @@ function compareTexts(a, b) {
 }
 
 // A field of the export. One that a spreadsheet would take for a formula (it starts with = + - @, a tab or a
-// carriage return, and is not a number) gets an apostrophe before it: text of the flight side is not run by the
-// program that opens the file.
+// carriage return, and is not a number or `Infinity` with a sign) gets an apostrophe before it: text of the
+// flight side is not run by the program that opens the file.
 function csvField(text) {
-  if (/^[=+\-@\t\r]/.test(text) && !/^[+-]?\d+(\.\d+)?(e[+-]?\d+)?$/i.test(text)) text = "'" + text;
+  if (/^[=+\-@\t\r]/.test(text) && !/^[+-]?(\d+(\.\d+)?(e[+-]?\d+)?|Infinity)$/i.test(text)) text = "'" + text;
   return /[",\r\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
 }
 
