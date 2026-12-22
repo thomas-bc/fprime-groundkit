@@ -219,6 +219,12 @@ First version.
 - `/favicon.ico` answers 204: a browser asks for it by itself, and the 404 was an error in the console of the
   first visit of every address.
 - Controls are labelled and reachable by keyboard; column titles sort with Enter.
+- Tables: the arrow of a sorted column points up when its values go up and down when they go down; it was the
+  other way round.
+- Uplink and Downlink: the `Progress` of the CSV file is what the row shows (`2311 / 2311 bytes (100%)`), not the
+  percentage alone; the column still sorts by the percentage.
+- Data Products: `Flight time` is written as the other tables write one (`2026-12-22T10:08:14.289628Z`), not as
+  the seconds and microseconds of the header.
 - Commanding: the error under the Command String goes when an argument is edited, the arguments are cleared
   or a command is chosen; it stayed, in red, after the command was sent from the form.
 - Commanding: the red line of a send that was refused (`... was not sent: ...`) goes when an argument is

@@ -119,6 +119,20 @@ def test_a_chosen_file_is_exported_and_filtered_with_the_progress_its_row_shows(
     expect(row).to_have_count(1)
 
 
+def test_the_progress_of_an_uplink_is_exported_as_its_row_shows_it(page, gds, uplink):
+    """The file held `100%` where the row reads `11 / 11 bytes (100%)`."""
+    uplink.locator("#files").set_input_files(f"{gds.out}/up.bin")
+    uplink.get_by_role("button", name="Begin Uplink").click()
+    row = finished(uplink, "up.bin")
+    shown = f"{len(CONTENT)} / {len(CONTENT)} bytes (100%)"
+    expect(row.locator("td").last).to_have_text(shown)
+    with page.expect_download() as download:
+        page.click("#uplink-export")
+    with open(download.value.path(), newline="") as file:
+        exported = [line for line in csv.reader(file) if "up.bin" in " ".join(line)]
+    assert [line[-1] for line in exported] == [shown], exported
+
+
 def test_the_seconds_between_packets_are_those_of_the_gds_until_another_number_is_typed(page, gds, uplink):
     field = uplink.get_by_label("Seconds between packets")
     expect(field).to_have_value("0.05")  # of the GDS, as given
