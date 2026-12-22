@@ -214,6 +214,7 @@ def test_a_wait_takes_an_outcome_that_storage_did_not_keep(groundkit_bin, out):
                 break
         link.setblocking(True)
         command = [gds.binary, "command-send", "--url", gds.url, "T.c.NO_OP", "--wait", "30", "--json"]
+        sends = gds.client.stream(COMMAND)
         waiting = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, cwd=out)
         link.settimeout(30)
         try:
@@ -221,6 +222,10 @@ def test_a_wait_takes_an_outcome_that_storage_did_not_keep(groundkit_bin, out):
         except TimeoutError:
             waiting.kill()
             raise AssertionError(("the command of the wait did not reach the link", waiting.communicate()))
+        # Answered once the GDS has numbered the send: `--wait` reads the events after that number, and the
+        # GDS numbers a send after it wrote it to the link.
+        with sends:
+            assert next(iter(sends))["body"]["outcome"] == "sent"
         link.sendall(completed(102))
         printed, errors = waiting.communicate(timeout=60)
         assert waiting.returncode == 0, (printed, errors)
