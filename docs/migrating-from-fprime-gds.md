@@ -78,6 +78,8 @@ Output that differs:
 - `prm-decode` writes the values in the shape `prm-write` reads.
 - `prm-write seq --save` puts a time tag on each `_PRM_SAVE` line, so the sequence compiles (the Python tool
   leaves these lines without one).
+- `prm-write seq` writes the value of an array or structure parameter as a quoted JSON text, which `seqgen`
+  takes (the Python tool writes it bare, and `fprime-seqgen` refuses the file).
 - `seqgen` errors are `<file>:<line>:<column>: syntax error: unexpected ...`.
 
 ## The page

@@ -125,6 +125,57 @@ fn every_type_round_trips() {
 }
 
 #[test]
+fn seqgen_takes_the_sequence_of_an_array_and_of_a_structure() {
+    let u8_type = serde_json::json!({"name": "U8", "kind": "integer", "size": 8, "signed": false});
+    let named = |name: &str| serde_json::json!({"name": name, "kind": "qualifiedIdentifier"});
+    let command = |name: &str, opcode: u32, ty: &Value| serde_json::json!({"name": name, "commandKind": "set", "opcode": opcode, "formalParams": [{"name": "val", "type": ty}]});
+    let json = serde_json::json!({
+        "metadata": {},
+        "typeDefinitions": [
+            {"kind": "enum", "qualifiedName": "M.Mode", "representationType": u8_type,
+             "enumeratedConstants": [{"name": "OFF", "value": 0}, {"name": "ON", "value": 3}]},
+            {"kind": "array", "qualifiedName": "M.Modes", "size": 2, "elementType": named("M.Mode")},
+            {"kind": "struct", "qualifiedName": "M.Point", "members": {
+                "x": {"type": u8_type, "index": 0},
+                "label": {"type": {"name": "string", "kind": "string", "size": 8}, "index": 1},
+                "modes": {"type": named("M.Modes"), "index": 2}}},
+            {"kind": "array", "qualifiedName": "M.Points", "size": 2, "elementType": named("M.Point")}
+        ],
+        "commands": [
+            command("c.MODES_PRM_SET", 1, &named("M.Modes")),
+            command("c.POINT_PRM_SET", 2, &named("M.Point")),
+            command("c.POINTS_PRM_SET", 3, &named("M.Points"))
+        ],
+        "events": [], "telemetryChannels": [], "telemetryPacketSets": [],
+        "parameters": [
+            {"name": "c.modes", "id": 1, "type": named("M.Modes")},
+            {"name": "c.point", "id": 2, "type": named("M.Point")},
+            {"name": "c.points", "id": 3, "type": named("M.Points")}
+        ]
+    });
+    let commands = groundkit_core::Dictionary::parse("test", &json.to_string()).unwrap();
+    let dict = ParamDictionary::from_json("test", json).unwrap();
+    let point = serde_json::json!({"x": 7, "label": "it's \"a\"", "modes": ["ON", "OFF"]});
+    let file = serde_json::json!({"c": {"modes": ["OFF", "ON"], "point": point, "points": [point, point]}});
+    let values = dict.select(&file, false).unwrap();
+    let text = to_seq(&values, false);
+    assert_eq!(
+        text.lines().nth(2).unwrap(),
+        r#"R00:00:00 c.POINT_PRM_SET '{"x": 7, "label": "it\u0027s \"a\"", "modes": ["ON", "OFF"]}'"#
+    );
+    let binary = groundkit_sequences::check(&text, &commands, 2, false).unwrap();
+    // Each record holds the command as it is sent with the value of the file.
+    for (name, value) in [
+        ("c.MODES_PRM_SET", &file["c"]["modes"]),
+        ("c.POINT_PRM_SET", &point),
+        ("c.POINTS_PRM_SET", &file["c"]["points"]),
+    ] {
+        let packet = commands.encode_command(name, &serde_json::json!([value])).unwrap().bytes;
+        assert!(binary.windows(packet.len()).any(|w| w == packet), "{name}");
+    }
+}
+
+#[test]
 fn rejected_values_name_the_parameter() {
     let (dict, _) = every_type();
     for (file, message) in [

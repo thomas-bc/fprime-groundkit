@@ -33,6 +33,8 @@ First version.
 
 ### Tools
 
+- `prm-write seq` writes the value of an array or structure parameter as a quoted JSON text, so that
+  `seqgen` compiles the sequence.
 - `fprime-gk command-send`, `commands`, `events`, `channels`, `send-raw`, `file-uplink`, `files`.
 - `fprime-gk repl` and `fprime-gk tui`.
 - `fprime-gk seqgen`, `prm-write`, `prm-decode`, `merge-dictionary`, `dp decode`, `dp validate`.

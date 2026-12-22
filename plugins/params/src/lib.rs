@@ -143,7 +143,13 @@ pub fn to_seq(values: &[(&Param, serde_json::Value)], save: bool) -> String {
     let mut lines = vec!["; Autocoded sequence file from JSON".to_string()];
     for (param, value) in values {
         let command = format!("{}.{}", param.component, param.name.to_uppercase());
-        lines.push(format!("R00:00:00 {command}_PRM_SET {}", groundkit_core::offline::json_line(value)));
+        let mut text = groundkit_core::offline::json_line(value);
+        // An array or a structure is a quoted JSON text, which `seqgen` reads against the type of the
+        // argument: its own text of one has no quoted keys. A `'` of the JSON is written as its escape.
+        if value.is_array() || value.is_object() {
+            text = format!("'{}'", text.replace('\'', "\\u0027"));
+        }
+        lines.push(format!("R00:00:00 {command}_PRM_SET {text}"));
         if save {
             lines.push(format!("R00:00:00 {command}_PRM_SAVE"));
         }

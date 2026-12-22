@@ -920,6 +920,7 @@ name = "groundkit-params"
 version = "0.1.0"
 dependencies = [
  "groundkit-core",
+ "groundkit-sequences",
 ]
 
 [[package]]
