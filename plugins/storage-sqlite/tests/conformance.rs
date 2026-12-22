@@ -929,6 +929,12 @@ async fn a_database_with_a_value_a_gds_does_not_write_is_refused_by_name_and_lef
         ("UPDATE runs SET plugins = x'05'", "the run 1 has a `plugins`"),
         ("UPDATE runs SET first_seq = -1", "the run 1 has a `first_seq`"),
         ("UPDATE dictionaries SET json = 'text'", "a dictionary has a `json`"),
+        ("UPDATE meta SET value = 'abc' WHERE key = 'reserved_seq'", "the table `meta` has a `reserved_seq`"),
+        ("UPDATE meta SET value = -1 WHERE key = 'reserved_seq'", "the table `meta` has a `reserved_seq`"),
+        ("UPDATE meta SET value = -9223372036854775808 WHERE key = 'reserved_seq'", "`meta` has a `reserved_seq`"),
+        ("UPDATE meta SET value = 1.5 WHERE key = 'schema_version'", "the table `meta` has a `schema_version`"),
+        ("UPDATE meta SET value = x'02' WHERE key = 'schema_version'", "the table `meta` has a `schema_version`"),
+        ("UPDATE meta SET value = -2 WHERE key = 'schema_version'", "the table `meta` has a `schema_version`"),
     ] {
         std::fs::write(&path, &sound).unwrap();
         rusqlite::Connection::open(&path).unwrap().execute_batch(statement).unwrap();
@@ -963,8 +969,6 @@ async fn a_database_with_no_sequence_number_left_is_refused_by_name() {
         ("UPDATE meta SET value = 9223372036854775807 WHERE key = 'reserved_seq'", false),
         ("UPDATE meta SET value = 9223372036853775808 WHERE key = 'reserved_seq'", false),
         ("UPDATE meta SET value = 9223372036853775807 WHERE key = 'reserved_seq'", true),
-        ("UPDATE meta SET value = -1 WHERE key = 'reserved_seq'", true),
-        ("UPDATE meta SET value = -9223372036854775808 WHERE key = 'reserved_seq'", true),
     ] {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("gds.db");

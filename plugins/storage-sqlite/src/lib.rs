@@ -226,6 +226,26 @@ fn set_meta(conn: &Connection, key: &str, value: i64) -> Result<()> {
     .map_err(sql)
 }
 
+/// Refuse a value of `meta` this GDS reads that is not a number from zero up, before the first one is read.
+fn check_meta(conn: &Connection, path: &Path) -> Result<()> {
+    let select = "SELECT key FROM meta WHERE key IN ('schema_version', 'reserved_seq') \
+                  AND NOT (typeof(value) = 'integer' AND value >= 0) LIMIT 1";
+    let found: rusqlite::Result<Option<String>> = conn.query_row(select, [], |row| row.get(0)).optional();
+    match found.map_err(|e| Error::Config(format!("{}: {e}", path.display())))? {
+        None => Ok(()),
+        Some(key) => Err(not_written(path, "the table `meta`", &key)),
+    }
+}
+
+fn not_written(path: &Path, row: &str, column: &str) -> Error {
+    let a = if column.starts_with(['a', 'e', 'i', 'o', 'u']) { "an" } else { "a" };
+    Error::Config(format!(
+        "{}: not a database this GDS reads: {row} has {a} `{column}` that a GDS does not write; \
+         it is left as it is: restore a copy or name another file",
+        path.display()
+    ))
+}
+
 /// The schema version of a GDS database; one of a newer GDS is refused.
 fn schema_version(conn: &Connection, path: &Path) -> Result<i64> {
     match meta(conn, "schema_version")?.unwrap_or(SCHEMA_VERSION) {
@@ -428,12 +448,7 @@ fn check_values(conn: &Connection, path: &Path) -> Result<()> {
         None => Ok(()),
         Some((row, column)) => {
             let article = if row.starts_with("dictionary") { "a" } else { "the" };
-            let a = if column.starts_with(['a', 'e', 'i', 'o', 'u']) { "an" } else { "a" };
-            Err(Error::Config(format!(
-                "{}: not a database this GDS reads: {article} {row} has {a} `{column}` that a GDS does not write; \
-                 it is left as it is: restore a copy or name another file",
-                path.display()
-            )))
+            Err(not_written(path, &format!("{article} {row}"), &column))
         }
     }
 }
@@ -590,6 +605,7 @@ impl Open {
         tables_only(&conn, &path)?;
         let written = conn.prepare("SELECT 1 FROM meta").is_ok();
         if written {
+            check_meta(&conn, &path)?;
             schema_version(&conn, &path)?;
             check_integrity(&conn, &path, unclean)?;
             migrate(&mut conn, &path, MIGRATIONS)?;
@@ -717,6 +733,7 @@ impl Open {
                 )),
                 false => at(&"not a GDS database"),
             })?;
+            check_meta(&reader, &path)?;
             let version = schema_version(&reader, &path)?;
             if version < SCHEMA_VERSION {
                 let message = format!(
