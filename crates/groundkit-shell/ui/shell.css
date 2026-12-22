@@ -122,6 +122,8 @@ a { color: var(--accent); }
 .toolbar input[type="search"] { width: 150px; }
 .muted, #status .label, dl.facts dt, gds-widget-command .sent, ::placeholder { color: var(--muted); opacity: 1; }
 .error-text { color: var(--bad); }
+/* An empty message stays in the page for a screen reader, but takes no place in a toolbar. */
+.toolbar > .error-text:empty { position: absolute; }
 .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; font-variant-numeric: tabular-nums; }
 
 table.gds { border-collapse: collapse; width: 100%; }
