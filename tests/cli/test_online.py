@@ -146,6 +146,38 @@ def test_a_time_out_of_zero_takes_what_is_stored_and_does_not_wait(gds):
         assert done.returncode == 1 and done.stdout == "" and "--timeout: -1 is not between 0 and" in done.stderr
 
 
+def test_file_uplink_reports_the_outcome_of_its_own_file(gds):
+    """Two uplinks at once: each reports its own file, also when the one before it is canceled."""
+    for name, size in (("first.bin", 3000), ("second.bin", 500)):
+        with open(f"{gds.out}/{name}", "wb") as file:
+            file.write(bytes(size))
+
+    def uplink(name, destination):
+        # About 3 s for the first file: the second one waits in the queue meanwhile.
+        command = [gds.binary, "file-uplink", "--url", gds.url, name, destination,
+                   "--file-uplink-chunk-size", "100", "--file-uplink-cooldown", "0.1"]
+        return subprocess.Popen(command, stdout=subprocess.PIPE, text=True, cwd=gds.out)
+
+    def state(destination):
+        files = gds.client.get("files/uplink")["files"]
+        return next((f for f in files if f["destination"] == destination), {"state": None})
+
+    for cancel in (False, True):
+        one, two = f"own-first-{cancel}.bin", f"own-second-{cancel}.bin"
+        first = uplink("first.bin", one)
+        wait_for("the first file being sent", lambda: state(one)["state"] == "transferring")
+        second = uplink("second.bin", two)
+        wait_for("the second file in the queue", lambda: state(two)["state"] == "queued")
+        if cancel:
+            gds.client.post(f"files/uplink/{state(one)['id']}/cancel")
+        said = [process.communicate(timeout=60)[0] for process in (first, second)]
+        assert second.returncode == 0, said[1]
+        confirmed = [line for line in said[1].splitlines() if "Flight software confirmed receipt" in line]
+        assert len(confirmed) == 1 and two in confirmed[0] and one not in said[1], said[1]
+        assert state(two)["state"] == "finished"
+        assert first.returncode == (1 if cancel else 0) and (cancel or one in said[0]) and two not in said[0], said[0]
+
+
 def test_file_uplink_reports_what_ref_did(gds):
     with open(f"{gds.out}/up.bin", "wb") as file:
         file.write(CONTENT)

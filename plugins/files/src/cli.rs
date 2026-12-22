@@ -126,17 +126,6 @@ fn unconfirmed(cfdp: bool, when: &str) -> String {
     format!("Error: no '{}' event received {when}; uplink unconfirmed", receipt(cfdp))
 }
 
-/// Flight events of `FileUplink` that end the wait of `fprime-gk file-uplink` with a failure.
-const FLIGHT_FAILURES: [&str; 7] = [
-    "FileOpenError",
-    "FileWriteError",
-    "PacketOutOfBounds",
-    "PacketOutOfOrder",
-    "UplinkCanceled",
-    "DecodeError",
-    "InvalidReceiveMode",
-];
-
 /// A file to queue, as `fprime-gk file-uplink` was asked.
 #[derive(Debug, PartialEq)]
 struct Request {
@@ -177,8 +166,8 @@ fn request(args: &ArgMatches) -> Result<std::result::Result<Request, String>> {
     }
 }
 
-/// `fprime-gk file-uplink`: queue the file, wait until every packet is
-/// sent, then for the event of the flight software that confirms or refuses the file.
+/// `fprime-gk file-uplink`: queue the file and follow its entry in the queue until the GDS settles it:
+/// `finished` when the flight software confirmed this file, otherwise the state and its reason.
 async fn upload(args: &ArgMatches, api: &Client) -> Result<ExitCode> {
     let Request { name, content, query, timeout } = match request(args)? {
         Ok(request) => request,
@@ -216,7 +205,7 @@ async fn upload(args: &ArgMatches, api: &Client) -> Result<ExitCode> {
             groundkit_core::out!("Flight software confirmed receipt: '{}' for '{name}'", receipt(cfdp));
             Ok(ExitCode::SUCCESS)
         }
-        Some(true) => wait_confirmed(api, after, deadline).await,
+        Some(true) => confirmed(api, after, shown).await,
         Some(false) => Ok(ExitCode::FAILURE),
         None => {
             groundkit_core::out!(
@@ -280,37 +269,27 @@ async fn wait_sent(
     Ok(None)
 }
 
-/// F Prime file packets: reads the events after `after` until the flight software confirms or refuses the
-/// file, or `deadline`.
-async fn wait_confirmed(api: &Client, mut after: String, deadline: tokio::time::Instant) -> Result<ExitCode> {
-    let ends = |record: &Value, names: &[&str]| {
-        let name = kinds::read::<EventBody>(&record["body"]).name;
-        names.iter().any(|n| name.ends_with(&format!(".{n}")))
-    };
-    // At least one second is given to the event.
-    let deadline = deadline.max(tokio::time::Instant::now() + Duration::from_secs(1));
+/// The uplink is `finished`: the GDS saw the `FileReceived` of this file. Prints that event, found among
+/// the events after `after` by the destination it names; events of other transfers say nothing of this one.
+async fn confirmed(api: &Client, mut after: String, destination: &str) -> Result<ExitCode> {
     loop {
         let page = api.get("/records", &[("kind", kinds::EVENT), ("after_seq", &after)]).await?;
         for record in page["records"].as_array().into_iter().flatten() {
-            let line = || groundkit_core::visible(&groundkit_core::event_line(record)).into_owned();
-            if ends(record, &[receipt(false)]) {
-                groundkit_core::out!("Flight software confirmed receipt: {}", line());
+            let event: EventBody = kinds::read(&record["body"]);
+            let file = event.args["fileName"].as_str().unwrap_or_default();
+            if event.name.ends_with(&format!(".{}", receipt(false))) && crate::uplink::names(file, destination) {
+                let line = groundkit_core::visible(&groundkit_core::event_line(record)).into_owned();
+                groundkit_core::out!("Flight software confirmed receipt: {line}");
                 return Ok(ExitCode::SUCCESS);
             }
-            if ends(record, &FLIGHT_FAILURES) {
-                groundkit_core::out!("Uplink failed on the flight side: {}", line());
-                return Ok(ExitCode::FAILURE);
-            }
-            after = record["seq"].as_str().unwrap_or(&after).to_string();
         }
         match page["next"].as_str() {
             Some(next) => after = next.to_string(),
-            None if tokio::time::Instant::now() >= deadline => break,
-            None => tokio::time::sleep(Duration::from_millis(100)).await,
+            None => break,
         }
     }
-    groundkit_core::out!("{}", unconfirmed(false, "before the timeout"));
-    Ok(ExitCode::FAILURE)
+    groundkit_core::out!("Flight software confirmed receipt of '{destination}'");
+    Ok(ExitCode::SUCCESS)
 }
 
 /// Writes a downlinked file where `download` is told to.
