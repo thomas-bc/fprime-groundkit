@@ -752,7 +752,9 @@ event.log     <time received, UTC>,<flight time>,<name>,<identifier>,<severity>,
 channel.log   <time received, UTC>,<flight time>,<name>,<identifier>,<value as displayed>
 command.log   <time received, UTC>,,<name>,<opcode>,<arguments as JSON>
 
-2026-12-22T19:50:09.611240Z,(2(0)-1797969009:590981),CdhCore.cmdDisp.NoOpStringReceived,16777220,ACTIVITY_HI,Received a NO-OP string=hello
+2026-12-22T19:52:26.744279Z,(2(0)-1797969145:830259),CdhCore.cmdDisp.NoOpStringReceived,16777224,ACTIVITY_HI,Received a NO-OP string=hello, you
+2026-12-22T19:52:25.745207Z,(2(0)-1797969144:741671),FileHandling.prmDb.PrmFileLoadStatus,83898368,FAILED
+2026-12-22T19:52:25.830209Z,,CdhCore.cmdDisp.CMD_NO_OP_STRING,16777217,{"arg1":"hello, you"}
 ```
 
 A text is not quoted, so it may hold commas; a control character is written out (`\n`), so a record is one
