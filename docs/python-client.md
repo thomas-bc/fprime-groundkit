@@ -108,6 +108,15 @@ Compared method by method with `fprime_gds.common.testing_fw.api.IntegrationTest
 | Predicates | `predicate`, `is_predicate`, `get_descriptive_string`, `less_than`, `greater_than`, `equal_to`, `not_equal_to`, `less_than_or_equal_to`, `greater_than_or_equal_to`, `within_range`, `is_a_member_of`, `is_not_a_member_of`, `always_true`, `invert`, `satisfies_all`, `satisfies_any`, `args_predicate`, `event_predicate`, `telemetry_predicate` |
 | Data | `EventData`, `ChData`, `CmdData`: `get_id`, `get_time`, `get_str`, `get_args`, `get_val`, `get_severity`, `get_display_text`, `get_template`; an argument also has `.val`. `EventSeverity` |
 
+A failed `send_and_assert_command`, `assert_event_sequence` or `assert_telemetry_sequence` says, before the
+count the Python GDS gives (`F(1), where F(x) evaluates x == 3`), which items it did not find:
+
+```text
+searched, in order: CdhCore.cmdDisp.OpCodeDispatched, CdhCore.cmdDisp.NoOpStringReceived, CdhCore.cmdDisp.OpCodeCompleted
+found: CdhCore.cmdDisp.OpCodeDispatched
+not found: CdhCore.cmdDisp.NoOpStringReceived (True IFF: x is an EventData object and x's id satisfies (x ∈ [16777224]))
+```
+
 **Supported with a difference**
 
 | Python GDS | `fprime_groundkit` | Difference |
