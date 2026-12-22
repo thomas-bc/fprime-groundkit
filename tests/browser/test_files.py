@@ -42,9 +42,9 @@ def payload(name):
 
 def begin(uplink, *files, directory=None):
     """Choose files in the page and press Begin Uplink."""
-    uplink.locator("#files").set_input_files(list(files))
     if directory is not None:
         uplink.locator("#directory").fill(directory)
+    uplink.locator("#files").set_input_files(list(files))
     uplink.get_by_role("button", name="Begin Uplink").click()
 
 
@@ -168,8 +168,8 @@ def test_the_destination_is_the_folder_joined_to_the_name_and_the_table_filters_
     for index, (directory, prefix) in enumerate(joined):
         name = f"up{index + 2}.bin"
         shutil.copy(f"{gds.out}/up.bin", f"{gds.out}/{name}")
-        uplink.locator("#files").set_input_files(f"{gds.out}/{name}")
         uplink.locator("#directory").fill(directory)
+        uplink.locator("#files").set_input_files(f"{gds.out}/{name}")
         uplink.get_by_role("button", name="Begin Uplink").click()
         expect(uplink.locator("tr", has_text=name)).to_contain_text("finished", timeout=30000)
         assert uplink.locator("tr", has_text=name).locator("td").all_text_contents()[3] == prefix + name, directory
@@ -191,6 +191,30 @@ def test_the_destination_is_the_folder_joined_to_the_name_and_the_table_filters_
     expect(destinations(uplink)).to_have_text(ascending[::-1])
     uplink.locator("th", has_text="Destination").click()
     expect(destinations(uplink)).to_have_text(order)
+
+
+def test_each_staged_file_goes_to_the_folder_its_row_shows(page, gds, uplink):
+    """Two files added under two Destination Folder texts, and a third text typed after them."""
+    for directory, name in (("dir-a", "one.bin"), ("dir-b", "two.bin")):
+        os.makedirs(f"{gds.ref_dir}/{directory}")
+        uplink.locator("#directory").fill(directory)
+        uplink.locator("#files").set_input_files([payload(name)])
+    uplink.locator("#directory").fill("dir-c")
+    expect(uplink.locator("tr.staged td:nth-child(4)")).to_have_text(["dir-a", "dir-b"])
+    uplink.get_by_role("button", name="Begin Uplink").click()
+    for name in ("dir-a/one.bin", "dir-b/two.bin"):
+        finished(uplink, name)
+        on_ref(gds, name)
+    assert sorted(t["destination"] for t in gds.client.get("files/uplink")["files"]) == ["dir-a/one.bin", "dir-b/two.bin"]
+
+
+def test_begin_uplink_pressed_twice_uplinks_each_file_once(page, gds, uplink):
+    uplink.locator("#files").set_input_files([payload("twice.bin"), payload("after.bin")])
+    uplink.get_by_role("button", name="Begin Uplink").dblclick()
+    # The last file staged is in the queue: nothing more is posted after it.
+    finished(uplink, "after.bin")
+    expect(uplink.locator("tr.staged")).to_have_count(0)
+    assert sorted(t["destination"] for t in gds.client.get("files/uplink")["files"]) == ["after.bin", "twice.bin"]
 
 
 def test_a_name_with_a_space_or_outside_ascii_is_sent_as_given(page, gds, uplink):
@@ -318,3 +342,22 @@ def test_a_part_of_a_file_ends_as_finished_and_the_table_filters_and_sorts(page,
     for _ in range(2):
         downlink.locator("#downlink-table th", has_text="Source").click()
     expect(sources).to_have_text(listed)
+
+
+def test_the_error_of_a_failed_read_leaves_the_tab_when_the_next_read_works(page, gds):
+    failed = []
+
+    def once(route):
+        if failed:
+            route.continue_()
+        else:
+            failed.append(route.request.url)
+            route.fulfill(status=422, content_type="application/json", body='{"error":{"code":"invalid","message":"try later"}}')
+    page.route("**/api/v1/files/downlink", once)
+    show(page, "downlink")
+    error = page.locator("groundkit-downlink .error-text")
+    expect(error).to_have_text("try later")
+    # The tab reads again every two seconds: a read that works.
+    with page.expect_response(lambda response: response.url.endswith("/api/v1/files/downlink") and response.ok):
+        pass
+    expect(error).to_have_text("")

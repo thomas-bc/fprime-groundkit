@@ -20,7 +20,7 @@ class GroundkitDownlink extends FilesTab {
     const data = this.data || { transfers: [], files: [] };
     return html`
       <h2>File Downlink</h2>
-      <div class="error-text" role="alert">${this.error}</div>
+      <div class="error-text" role="alert">${this.error || this.readError}</div>
       <gds-table id="downlink-table" name="downlink" .columns=${TRANSFERS} .rows=${data.transfers} .rowClass=${rowClass}></gds-table>
       <h3>Files</h3>
       <gds-table id="downlink-files" name="downlink-files" .columns=${FILES} .rows=${data.files}></gds-table>`;
