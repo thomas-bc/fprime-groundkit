@@ -440,6 +440,7 @@ fn serve(registry: Registry, config: Config, app: Option<PathBuf>, open: bool) -
                     Ok(app) => Some(app),
                     Err(e) => {
                         core.stop().await?;
+                        core.discard_run_dir();
                         return Err(e);
                     }
                 }

@@ -57,6 +57,10 @@ pub struct Core {
     pub run: RunInfo,
     /// The log directory of this run (LNK-18); `None` without `logs` or when read-only.
     pub run_dir: Option<PathBuf>,
+    /// Whether this run made the `logs` directory itself: a refused run removes what it made.
+    made_logs: bool,
+    /// Built by `start`, before anything is written; taken by `start_link`.
+    adapter: std::sync::Mutex<Option<Box<dyn crate::Adapter>>>,
     router: Arc<Router>,
     stop: watch::Sender<bool>,
     /// The link task and the handler tasks, joined by `stop`.
@@ -74,19 +78,36 @@ impl Core {
         let status = Status::default();
         let dictionary = Arc::new(dictionary);
         let plugins: Vec<String> = registry.manifests.iter().map(|m| m.name.to_string()).collect();
-        let run_dir = match (&config.logs, config.read_only) {
-            (Some(logs), false) => Some(create_run_dir(logs)?),
-            _ => None,
+        // Before the run directory and the storage exist: a port in use or a bad address leaves nothing behind.
+        let adapter = match config.read_only {
+            true => None,
+            false => {
+                let (plugin, factory) = &registry.adapters[&config.comm];
+                Some(factory(&config.plugin_config(&registry, plugin).unwrap_or_default())?)
+            }
+        };
+        let (run_dir, made_logs) = match (&config.logs, config.read_only) {
+            (Some(logs), false) => {
+                let made_logs = !logs.exists();
+                (Some(create_run_dir(logs)?), made_logs)
+            }
+            _ => (None, false),
+        };
+        // A start refused from here on removes the run directory it made.
+        let refused = |e: Error| {
+            discard_run_dir(run_dir.as_deref(), made_logs);
+            e
         };
 
-        // Before storage begins a run: nothing after that can refuse the start.
+        // Before storage begins a run.
         let raw_log = match &run_dir {
-            Some(dir) => Some(std::fs::File::create(dir.join("raw.log")).map_err(Error::Io)?),
+            Some(dir) => Some(std::fs::File::create(dir.join("raw.log")).map_err(|e| refused(Error::Io(e)))?),
             None => None,
         };
 
         let storage = named(&registry.storages, "storage", &config.storage)?.1.clone();
-        let run = storage.open(&storage_config(&registry, &config, Some(&dictionary), run_dir.clone())).await?;
+        let opened = storage.open(&storage_config(&registry, &config, Some(&dictionary), run_dir.clone())).await;
+        let run = opened.map_err(refused)?;
         if !config.read_only {
             warn_if_dictionary_changed(storage.as_ref(), &run, &status).await;
         }
@@ -114,6 +135,8 @@ impl Core {
             status,
             run,
             run_dir,
+            made_logs,
+            adapter: std::sync::Mutex::new(adapter),
             stop: watch::channel(false).0,
             tasks: Default::default(),
         };
@@ -148,8 +171,7 @@ impl Core {
         }
     }
 
-    /// Start the adapter: the last step of startup. An adapter that cannot be built (a
-    /// port in use, a bad address) is an error here; later failures are retried.
+    /// Start the adapter `start` built: the last step of startup. Later failures are retried.
     /// Returns what the adapter says of how a flight application on this machine reaches it
     /// (`Adapter::app_arguments`).
     pub fn start_link(&self) -> Result<Option<Vec<String>>> {
@@ -158,7 +180,8 @@ impl Core {
         }
         let (plugin, factory) = self.registry.adapters[&self.config.comm].clone();
         let options = self.config.plugin_config(&self.registry, &plugin).unwrap_or_default();
-        let adapter = factory(&options)?;
+        let built = self.adapter.lock().unwrap_or_else(|e| e.into_inner()).take();
+        let adapter = built.map_or_else(|| factory(&options), Ok)?;
         let app_arguments = adapter.app_arguments();
         if let Some(warning) = adapter.warning() {
             tracing::warn!("{warning}");
@@ -175,6 +198,11 @@ impl Core {
         );
         self.keep(task);
         Ok(app_arguments)
+    }
+
+    /// Remove the log directory of this run: for a start that is refused after `start`, once stopped.
+    pub fn discard_run_dir(&self) {
+        discard_run_dir(self.run_dir.as_deref(), self.made_logs);
     }
 
     fn keep(&self, task: JoinHandle<()>) {
@@ -271,6 +299,15 @@ fn create_run_dir(logs: &std::path::Path) -> Result<PathBuf> {
         }
     }
     unreachable!()
+}
+
+/// Remove a run directory, and `logs` with it when this run made it and nothing else is in it.
+fn discard_run_dir(dir: Option<&std::path::Path>, made_logs: bool) {
+    let Some(dir) = dir else { return };
+    let _ = std::fs::remove_dir_all(dir);
+    if let Some(logs) = dir.parent().filter(|_| made_logs) {
+        let _ = std::fs::remove_dir(logs);
+    }
 }
 
 /// A dictionary that differs from the previous run's is a warning, not a refusal (STO-5).

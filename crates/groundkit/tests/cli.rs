@@ -224,6 +224,31 @@ fn a_refused_option_of_run_leaves_no_run_directory() {
     }
 }
 
+/// Refusals that come after the options are read: the link port, the database, the application.
+#[test]
+fn a_run_refused_at_start_leaves_nothing_behind() {
+    let dir = scratch("nothing");
+    let held = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = held.local_addr().unwrap().to_string();
+    std::fs::write(dir.join("junk.db"), "not a database").unwrap();
+    let before = std::fs::read(dir.join("junk.db")).unwrap();
+    for options in
+        [&["--comm-tcp-address", &address][..], &["--database", "junk.db"], &["--app", "no-such-application"]]
+    {
+        let run = ["run", "--dictionary", DICTIONARY, "--bind", "127.0.0.1:0", "--comm-tcp-address", "127.0.0.1:0"];
+        let (output, _, stderr) = fprime_gk(&[&run[..], options].concat(), &dir);
+        assert!(!output.status.success(), "{options:?}");
+        let left: Vec<_> = std::fs::read_dir(&dir).unwrap().map(|entry| entry.unwrap().file_name()).collect();
+        assert_eq!(left, ["junk.db"], "{options:?}: {stderr}");
+        assert_eq!(std::fs::read(dir.join("junk.db")).unwrap(), before);
+    }
+    // A `logs` directory that was there stays, without the run.
+    std::fs::create_dir(dir.join("logs")).unwrap();
+    let run = ["run", "--dictionary", DICTIONARY, "--bind", "127.0.0.1:0", "--comm-tcp-address", &address];
+    assert!(!fprime_gk(&run, &dir).0.status.success());
+    assert_eq!(std::fs::read_dir(dir.join("logs")).unwrap().count(), 0);
+}
+
 /// SEC-11: an address that is not a loopback one is said at start and in `/status`; the default is not.
 #[test]
 fn a_bind_address_other_machines_reach_is_warned_about_at_start_and_in_the_status() {
