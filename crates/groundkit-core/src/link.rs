@@ -75,6 +75,11 @@ impl Unwritten {
         self.said = Some(now);
         Some(std::mem::take(&mut self.lines))
     }
+
+    /// A line was written; the number of lines not written and not yet reported, if any line was lost.
+    fn written(&mut self) -> Option<u64> {
+        self.said.take().map(|_| std::mem::take(&mut self.lines))
+    }
 }
 
 impl RawLog {
@@ -87,9 +92,16 @@ impl RawLog {
         line.push('\n');
         let mut log = self.0.lock().unwrap_or_else(|e| e.into_inner());
         let (file, unwritten) = &mut *log;
-        if let Err(e) = file.write_all(line.as_bytes()) {
-            if let Some(lines) = unwritten.line(std::time::Instant::now()) {
-                tracing::warn!(error = %e, lines, "raw log not written");
+        match file.write_all(line.as_bytes()) {
+            Err(e) => {
+                if let Some(lines) = unwritten.line(std::time::Instant::now()) {
+                    tracing::warn!(error = %e, lines, "raw log not written");
+                }
+            }
+            Ok(()) => {
+                if let Some(lines) = unwritten.written() {
+                    tracing::warn!(lines, "raw log written again");
+                }
             }
         }
     }
@@ -472,5 +484,9 @@ mod tests {
             .filter_map(|n| unwritten.line(start + Duration::from_millis(50 * n)).map(|lines| (n, lines)))
             .collect();
         assert_eq!(said, [(0, 1), (200, 200), (400, 200)]);
+        // The first line written says the lines lost since the last warning, once.
+        assert_eq!(unwritten.written(), Some(99));
+        assert_eq!(unwritten.written(), None);
+        assert_eq!(unwritten.line(start + Duration::from_secs(26)), Some(1));
     }
 }
