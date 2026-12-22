@@ -130,6 +130,77 @@ def test_a_sequence_is_opened_saved_built_uplinked_and_run(page, gds, groundkit_
     assert "NoOpStringReceived" in ran, ran
 
 
+def test_the_problems_listed_are_those_of_the_last_text_whatever_order_the_answers_come_in(page, gds):
+    """Two checks under way: the answer for the older text comes last, and is not the one listed."""
+    tab, written, write = editor(page)
+    held = []
+    answered = []
+
+    def check(route):
+        if "Not.a.COMMAND" in (route.request.post_data or "") and not answered:
+            held.append(route)  # the check of the first text waits for the one of the second
+        else:
+            route.continue_()
+    page.route("**/api/v1/sequences/check", check)
+    asks = lambda text: lambda request: request.url.endswith("/sequences/check") and text in request.post_data  # noqa: E731
+    with page.expect_request(asks("Not.a.COMMAND")):
+        write("R00:00:00 Not.a.COMMAND\n")
+    # The route is given to `check` by a call of the page.
+    wait_for("the check of the first text to be held", lambda: page.evaluate("1") and held)
+    with page.expect_response(lambda response: asks(NO_OP)(response.request)):
+        write(f"R00:00:00 {NO_OP}\n")
+    expect(tab.locator("#sequence-problems")).to_have_text("No problems found in the sequence.")
+    answered.append(True)
+    with page.expect_response(lambda response: asks("Not.a.COMMAND")(response.request)) as late:
+        held[0].continue_()
+    assert late.value.finished() is None
+    # A request of the page made after the late answer: once it is answered, the page has read the late one.
+    page.evaluate('() => document.querySelector("groundkit-sequences").gds.api.post("/sequences/check", { text: "" })')
+    expect(tab.locator("#sequence-problems")).to_have_text("No problems found in the sequence.")
+    assert tab.locator(".CodeMirror-lint-marker-error").count() == 0
+
+
+def test_a_build_that_fails_uplinks_nothing_though_the_same_text_was_built_before(page, gds):
+    tab, written, write = editor(page, "again.seq")
+    write(TEXT)
+    built = re.compile(r"^Sequence is \d+ bytes")
+    tab.locator("#sequence-build").click()
+    expect(tab.locator("#sequence-result")).to_have_value(built)
+    uplinks = len(gds.client.get("files/uplink")["files"])
+    refused = '{"error":{"code":"invalid","message":"try later"}}'
+    page.route("**/api/v1/sequences/compile", lambda route: route.fulfill(status=422, content_type="application/json", body=refused))
+    tab.locator("#sequence-uplink").click()
+    expect(tab.locator("#sequence-result")).to_have_value(re.compile("try later"))
+    # Build answers once Uplink is over: what Uplink queued, if anything, is in the list by then.
+    page.unroute("**/api/v1/sequences/compile")
+    tab.locator("#sequence-build").click()
+    expect(tab.locator("#sequence-result")).to_have_value(built)
+    assert len(gds.client.get("files/uplink")["files"]) == uplinks
+    assert not tab.locator("#sequence-run").is_enabled()
+
+
+def test_an_uplink_that_is_refused_keeps_the_events_of_the_sequence_uplinked_before(page, gds):
+    tab, written, write = editor(page, "kept.seq")
+    write(TEXT)
+    tab.locator("#sequence-uplink").click()
+    received = tab.locator("#sequence-events li").filter(has_text="Received file ./kept.bin")
+    expect(received).to_have_count(1)
+    refused = '{"error":{"code":"invalid","message":"try later"}}'
+
+    def upload(route):
+        if route.request.method == "POST":
+            route.fulfill(status=422, content_type="application/json", body=refused)
+        else:
+            route.continue_()
+    page.route("**/api/v1/files/uplink?*", upload)
+    tab.locator("#sequence-uplink").click()
+    expect(tab.locator("#sequence-result")).to_have_value("try later")
+    # Run still names the first file: the events that confirm it stay under its heading.
+    expect(tab.locator("h3").filter(has_text="Events that name ./kept.bin")).to_have_count(1)
+    expect(received).to_have_count(1)
+    assert tab.locator("#sequence-run").is_enabled()
+
+
 def test_command_names_and_enumeration_constants_complete_while_writing(page, gds):
     tab, written, write = editor(page)
     tab.locator("#sequence-editor .CodeMirror").click()
