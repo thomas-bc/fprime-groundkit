@@ -536,6 +536,19 @@ fn before(transfer: &Value, asked: Option<&str>) -> bool {
 
 /// The ground time of the last command of the run that names the file `name`, if one was sent.
 async fn asked_at(api: &Client, name: &str) -> Result<Option<String>> {
+    // A send is answered when its record has a number, which can be before the storage holds it: the last
+    // number given is read first, and the commands are read once the storage has that record (or after two
+    // seconds, for a record the storage did not keep).
+    let last = api.get("/cursor", &[]).await?["seq"].as_str().and_then(|seq| seq.parse::<u64>().ok()).unwrap_or(0);
+    let stored = tokio::time::Instant::now() + Duration::from_secs(2);
+    while last > 0 && tokio::time::Instant::now() < stored {
+        let query = [("after_seq", (last - 1).to_string()), ("limit", "1".to_string())];
+        let query: Vec<_> = query.iter().map(|(name, value)| (*name, value.as_str())).collect();
+        if api.get("/records", &query).await?["records"].as_array().is_some_and(|page| !page.is_empty()) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
     let (mut after, mut asked) = ("0".to_string(), None);
     loop {
         let query = [("kind", "fprime.command"), ("after_seq", after.as_str())];
