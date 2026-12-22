@@ -716,6 +716,35 @@ def test_a_gds_without_the_channels_plugin_has_a_page_that_follows_its_events(br
         gds.stop()
 
 
+def test_a_dictionary_the_gds_loads_is_shown_whatever_it_leaves_out(browser, groundkit_bin, dictionary_kept, tmp_path):
+    """The loader reads the first packet set, takes an annotation that is no text as none and does not read the
+    metadata: the page shows a dictionary that has them otherwise."""
+    with open(dictionary_kept) as file:
+        dictionary = json.load(file)
+    dictionary["metadata"]["libraryVersions"] = "lib-1.2"
+    dictionary["commands"][0]["annotation"] = 5
+    dictionary["telemetryPacketSets"] = [{"name": "First"}, {"name": "Second", "members": [{"name": "P", "id": 1, "group": 1}]}]
+    (tmp_path / "dictionary.json").write_text(json.dumps(dictionary))
+    gds = Gds(groundkit_bin, tmp_path, dictionary=tmp_path / "dictionary.json")
+    try:
+        problems = []
+        page = open_page(browser, gds.url, problems)
+        show(page, "dictionary")
+        expect(page.locator("#dictionary-version")).to_contain_text("lib-1.2")
+        first = dictionary["commands"][0]["name"]
+        expect(page.locator("#dictionary-table tbody tr").first).to_be_visible()
+        assert [r["description"] for r in rows(page, "#dictionary-table") if r["name"] == first] == [""]
+        page.click("dictionary-tab button[data-section=packets]")
+        expect(page.locator("#dictionary-table tbody tr")).to_have_count(1)
+        assert rows(page, "#dictionary-table") == [{"set": "Second", "id": "1", "name": "P", "group": "1", "channels": ""}]
+        show(page, "channels")
+        expect(page.locator(ELEMENTS["channels"])).to_be_visible()
+        assert not problems, problems
+        page.context.close()
+    finally:
+        gds.stop()
+
+
 def test_a_page_whose_streams_the_gds_refuses_says_so_until_it_has_them(browser, groundkit_bin, dictionary_kept, tmp_path):
     """The GDS serves 128 record streams at once: a page that is refused one says so, and no longer once it has it."""
     gds = Gds(groundkit_bin, tmp_path, "--framing", "fprime", dictionary=dictionary_kept)

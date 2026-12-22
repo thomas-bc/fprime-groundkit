@@ -2,7 +2,10 @@
 import { LitElement, html } from "/ui/lit.js";
 
 // A description on one line, as the Python GDS page shows it (HTML folds the line breaks of the dictionary).
-const note = (text) => (text || "").replace(/\s+/g, " ").trim();
+// An annotation that is no text is none, as for the loader of the GDS.
+const note = (text) => (typeof text === "string" ? text : "").replace(/\s+/g, " ").trim();
+// The loader of the GDS reads the members of the first packet set only, and nothing of the metadata.
+const list = (value) => (Array.isArray(value) ? value : []);
 
 // The name of a type as the dictionary writes it.
 const typeName = (type) => (type ? type.name || type.qualifiedName || type.kind : "");
@@ -38,9 +41,9 @@ const SECTIONS = [
   },
   {
     id: "packets", title: "Telemetry packets",
-    source: (d) => (d.telemetryPacketSets || []).flatMap((set) => set.members.map((p) => ({ set: set.name, ...p }))),
+    source: (d) => list(d.telemetryPacketSets).flatMap((set) => list(set.members).map((p) => ({ set: set.name, ...p }))),
     columns: ["Set", "Id", "Name", "Group", "Channels"],
-    row: (p) => [p.set, String(p.id), p.name, String(p.group), p.members.join(", ")],
+    row: (p) => [p.set, String(p.id), p.name, String(p.group), list(p.members).join(", ")],
   },
 ];
 
@@ -91,7 +94,7 @@ class DictionaryTab extends LitElement {
         <dt>Deployment</dt><dd>${meta.deploymentName || ""}</dd>
         <dt>Project version</dt><dd data-field="project-version">${meta.projectVersion || ""}</dd>
         <dt>Framework version</dt><dd>${meta.frameworkVersion || ""}</dd>
-        <dt>Library versions</dt><dd>${(meta.libraryVersions || []).join(", ") || "none"}</dd>
+        <dt>Library versions</dt><dd>${[].concat(meta.libraryVersions || []).join(", ") || "none"}</dd>
         <dt>Dictionary specification</dt><dd>${meta.dictionarySpecVersion || ""}</dd>
       </dl>
       <div class="subtabs" role="tablist">

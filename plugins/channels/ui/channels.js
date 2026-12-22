@@ -74,7 +74,7 @@ class ChannelsTab extends LitElement {
         cell: (row) => html`<gds-value .value=${this.shown(row)}></gds-value>` },
     ];
     this.packets = (dictionary.telemetryPacketSets || [])
-      .flatMap((set) => set.members.map((p) => ({ name: `${set.name}.${p.name}`, id: p.id, members: new Set(p.members) })));
+      .flatMap((set) => (set.members || []).map((p) => ({ name: `${set.name}.${p.name}`, id: p.id, members: new Set(p.members) })));
     this.start();
     this.clock = setInterval(() => { this.version += 1; }, 1000); // the ages
   }
