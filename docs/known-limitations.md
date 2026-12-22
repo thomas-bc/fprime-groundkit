@@ -109,6 +109,8 @@ as failed, and the flight software has to be started again. Measured on `Ref`, o
 - Pausing the queue cancels the file being sent; it is not continued on resume and must be queued again.
 - When the link drops, the file being sent fails and the queue stays paused after the link is back, until it
   is resumed.
+- The queue is not kept when the GDS stops: a file that still waits is not sent by the next run and must be
+  queued again. A GDS that is killed leaves the copies of those files in `files/uplink/`.
 
 ## Storage
 

@@ -2,7 +2,7 @@
 
 use crate::{base_name, path_inside, publish, Options, Shared, State, Transfer, TransferState, KIND_UPLINK};
 use futures_util::StreamExt;
-use groundkit_core::axum::body::{Body, HttpBody};
+use groundkit_core::axum::body::{Body, BodyDataStream, HttpBody};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 use groundkit_core::axum::extract::{Path, Query, State as Ctx};
@@ -162,6 +162,10 @@ impl Staging<'_> {
     /// The staged copy is whole: the transfer joins the queue, unless the queue filled meanwhile.
     fn queue(&mut self, transfer: &Transfer, max_upload: usize) -> Result<(), ApiError> {
         let mut state = self.shared.state();
+        if state.stopped {
+            let message = "the uplink queue has stopped: the file is not queued";
+            return Err(error(StatusCode::SERVICE_UNAVAILABLE, "stopped", message));
+        }
         if let Some(message) = state.full(0, max_upload) {
             return Err(queue_full(message));
         }
@@ -186,6 +190,9 @@ fn queue_full(message: String) -> ApiError {
     error(StatusCode::TOO_MANY_REQUESTS, "queue_full", message)
 }
 
+/// The bytes of a refused upload that are read after the refusal, at most: the queue never holds more.
+const DISCARDED: u64 = crate::MAX_QUEUED_BYTES;
+
 /// The request body is the content of the file.
 async fn upload(
     Ctx(ctx): Ctx<Context>,
@@ -193,7 +200,34 @@ async fn upload(
     Query(upload): Query<Upload>,
     body: Body,
 ) -> Result<Json<Value>, ApiError> {
-    let options = shared.options(&ctx)?;
+    let announced = body.size_hint().lower();
+    let mut content = body.into_data_stream();
+    let answer = staged(&ctx, &shared, &upload, announced, &mut content).await;
+    if answer.is_err() {
+        // A client sends the whole file before it reads the answer. Closing the connection on what it
+        // still sends would give it a reset in place of the refusal, so the rest is read and dropped.
+        tokio::spawn(async move {
+            let mut left = DISCARDED;
+            while let Some(Ok(part)) = content.next().await {
+                left = left.saturating_sub(part.len() as u64);
+                if left == 0 {
+                    break;
+                }
+            }
+        });
+    }
+    answer
+}
+
+/// Stage the `content` of an upload that announces `announced` bytes, and queue it.
+async fn staged(
+    ctx: &Context,
+    shared: &Arc<Shared>,
+    upload: &Upload,
+    announced: u64,
+    content: &mut BodyDataStream,
+) -> Result<Json<Value>, ApiError> {
+    let options = shared.options(ctx)?;
     let invalid = |message: String| error(StatusCode::UNPROCESSABLE_ENTITY, "invalid", message);
     let directory = options.uplink_dir().map_err(no_directory)?;
     let fits = |chunk| {
@@ -208,7 +242,6 @@ async fn upload(
     let mut transfer = upload.validated(&options, &directory, fits).map_err(invalid)?;
     // Before the content is read, with the size the request announces if it does, and again with its
     // size as it arrives.
-    let announced = body.size_hint().lower();
     if announced > options.max_upload as u64 {
         let message = format!("the file is larger than {} bytes", options.max_upload);
         return Err(error(StatusCode::PAYLOAD_TOO_LARGE, "too_large", message));
@@ -221,10 +254,9 @@ async fn upload(
     let path = path_inside(&directory, &transfer.id).map_err(invalid)?;
     let failed = |e: std::io::Error| error(StatusCode::INTERNAL_SERVER_ERROR, "internal", e.to_string());
     let mut file = crate::create_new(&path).await.map_err(failed)?;
-    let mut staging = Staging { shared: &shared, path, bytes: 0, queued: false };
+    let mut staging = Staging { shared, path, bytes: 0, queued: false };
     // The content goes to the file as it arrives: it is never held whole, and the uplink handler
     // sees the transfer only once its copy is whole.
-    let mut content = body.into_data_stream();
     while let Some(part) = content.next().await {
         let part =
             part.map_err(|e| error(StatusCode::BAD_REQUEST, "bad_request", format!("the file did not arrive: {e}")))?;
@@ -234,7 +266,7 @@ async fn upload(
     file.flush().await.map_err(failed)?;
     transfer.size = staging.bytes;
     staging.queue(&transfer, options.max_upload)?;
-    publish(&ctx, transfer.record(KIND_UPLINK)).await;
+    publish(ctx, transfer.record(KIND_UPLINK)).await;
     shared.wake.notify_one();
     // The protocol tells `fprime-gk file-uplink` which event of the flight software confirms the file.
     let mut queued = transfer.to_json();

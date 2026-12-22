@@ -680,7 +680,9 @@ With `--logs <directory>` (default `logs`) every run has its own directory, `<lo
 | `files/uplink/` | Each file uploaded through the page or the API while it waits and is sent; removed when its uplink ends |
 
 `--files-directory <directory>` keeps the files of every run in one place instead. At most 100 files or 1 GiB
-wait in the uplink queue; an upload beyond that is refused.
+wait in the uplink queue; an upload beyond that is refused. The queue is not kept when the GDS stops: the files
+that still wait are not sent by the next run, and their copies are removed. A GDS that is killed removes
+nothing: its copies stay in `files/uplink/` as `up-<start>-<number>` and can be deleted.
 
 A downlink is written under `files/downlink/.partial/` until it ends, and takes its name in `files/downlink/`
 only when it is finished: no packet is missing and the checksum agrees. What is left of one that does not finish:

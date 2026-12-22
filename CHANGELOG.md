@@ -248,6 +248,9 @@ First version.
   for yet waits for that answer (2 s at most), so each of two uplinks to one destination gets its own outcome.
 - Uplink with file packets: every file of the queue waits for the answer of the flight software about the one
   before. When the flight software sends no `FileReceived`, each file starts up to 2 s after the one before.
+- `POST /files/uplink`: the rest of a refused body is read (up to 1 GiB) so that the client reads the refusal,
+  a 413 for a file above `max-upload-bytes`, and not a closed connection. The copies of the uplinks that
+  still wait when the GDS stops are removed, and an upload that ends after that answers 503 `stopped`.
 - A request with the header `x-groundkit-run` that names a run that is no longer the live one answers 409
   `run_changed`; a file route of a GDS that has no directory for files answers 507 `no_directory`.
 - Page modules: a tab module exports `{ element, live? }`; `gds.records.follow` is the one way to read
