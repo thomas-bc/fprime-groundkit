@@ -193,9 +193,13 @@ One that is not known is refused with the names that resemble it, first the one 
 Without `--wait`, `command-send` ends when the command is written to the link. With `--wait [seconds]` (10
 by default) it waits for the event by which the command dispatcher of the flight software says how that
 command ended, prints it on one line (its record with `--json`) and exits 0 for `OpCodeCompleted`, 1 for
-`OpCodeError` or when neither came in time. The event taken is the first one with the opcode of the command
-after the command record of the send (the `entity` that `POST /commands` answers). These events carry the
-opcode only: when two sends of one command are in flight at once, the first outcome answers both.
+`OpCodeError` or when neither came in time.
+
+The flight software does not say which send an outcome belongs to: the event names the opcode only. So
+`--wait` counts. Of the sends of this command that the GDS recorded in the time of the wait before this one,
+those that no outcome answered yet take the next outcomes, in order, and this send takes the one after. It is
+wrong when something the GDS does not record sends the same command at the same time (a sequence on board,
+another ground system), or when an earlier send that is still counted was lost and is never answered.
 
 ```
 fprime-gk command-send CdhCore.cmdDisp.CMD_NO_OP

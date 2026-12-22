@@ -274,7 +274,9 @@ impl Subcommand for CommandSend {
                     .conflicts_with_all(["dry-run", "list"])
                     .help(
                         "Wait for the flight software to report the command completed or failed, at most this long \
-                         [default: 10], and print that event: exit 0 when completed, 1 on an error or when nothing came",
+                         [default: 10], and print that event: exit 0 when completed, 1 on an error or when nothing \
+                         came. The event names the opcode, not the send: sends of the same command are answered in \
+                         order, and another sender of it at the same time can make the answer wrong",
                     ),
             )
             .arg(
@@ -324,7 +326,7 @@ impl Subcommand for CommandSend {
                 }
                 Ok(sent) => {
                     if let Some(limit) = wait {
-                        return match tokio::time::timeout(limit, outcome(&api, &sent)).await {
+                        return match tokio::time::timeout(limit, outcome(&api, &sent, limit)).await {
                             Ok(event) => {
                                 let event = event?;
                                 print(&Item::from_record(&event), json);
@@ -357,31 +359,67 @@ fn completed(event: &Value) -> bool {
     event["body"]["name"].as_str().is_some_and(|name| name.ends_with(".OpCodeCompleted"))
 }
 
+/// The opcode of a command record that was written to the link, or of the event that says how a command ended.
+fn opcode_of(record: &Value) -> Option<u64> {
+    if record["kind"] == kinds::COMMAND {
+        return record["id"].as_u64().filter(|_| record["body"]["outcome"] == "sent");
+    }
+    let name = record["body"]["name"].as_str()?;
+    // The argument was named `Opcode` before F Prime 4.
+    let args = &record["body"]["args"];
+    let ended = name.ends_with(".OpCodeCompleted") || name.ends_with(".OpCodeError");
+    args.get("opcode").or_else(|| args.get("Opcode")).and_then(Value::as_u64).filter(|_| ended)
+}
+
 /// The event by which the flight software says how the command of the answer `sent` of `POST /commands`
-/// ended: the first `OpCodeCompleted` or `OpCodeError` that carries the opcode of the command record of that
-/// `entity` and comes after it. The events carry nothing else of the send: of two sends of one opcode in
-/// flight at once, the first outcome is taken for both.
-async fn outcome(api: &Client, sent: &Value) -> Result<Value> {
+/// ended. The event names the opcode and not the send, so the sends are counted: of the sends of this
+/// opcode in the `limit` before this one, those that no `OpCodeCompleted` or `OpCodeError` answered yet
+/// take the next ones, and this send takes the one after. Whoever else sends the opcode at the same time
+/// (a sequence on board, another ground system) makes it wrong.
+async fn outcome(api: &Client, sent: &Value, limit: std::time::Duration) -> Result<Value> {
     let lost = || Error::Server("the GDS did not answer with the record of the command it sent".into());
-    let mut after = groundkit_client::seq(&sent["seq"]).ok_or_else(lost)?.saturating_sub(1);
-    let (mut opcode, mut found) = (None, Value::Null);
+    let mut at = groundkit_client::seq(&sent["seq"]).ok_or_else(lost)?;
+    let before = at.to_string();
+    // The record of the send, once it is stored.
+    let (mut this, mut record) = (at - 1, Value::Null);
+    api::follow(api, kinds::COMMAND, &mut this, true, &mut |stored: &Value| {
+        record = stored.clone();
+        true
+    })
+    .await?;
+    let sent_at = record["ground_time"].as_str().and_then(groundkit_core::Timestamp::from_iso);
+    let (Some(opcode), Some(sent_at), true) = (opcode_of(&record), sent_at, record["entity"] == sent["entity"]) else {
+        return Err(lost());
+    };
+    let from = sent_at.0.saturating_sub(i64::try_from(limit.as_micros()).unwrap_or(i64::MAX)).to_string();
     let kinds = format!("{},{}", kinds::COMMAND, kinds::EVENT);
-    api::follow(api, &kinds, &mut after, true, &mut |record: &Value| {
-        if record["kind"] == kinds::COMMAND {
-            if record["entity"] == sent["entity"] && !record["entity"].is_null() {
-                opcode = record["id"].as_u64();
+    let (mut ahead, mut after) = (0u64, "0".to_string());
+    loop {
+        let query = [("kind", kinds.as_str()), ("from", &from), ("before_seq", &before), ("after_seq", &after)];
+        let page = api.get("/records", &query).await?;
+        for earlier in page["records"].as_array().into_iter().flatten() {
+            match (opcode_of(earlier) == Some(opcode), earlier["kind"] == kinds::COMMAND) {
+                (true, true) => ahead += 1,
+                (true, false) => ahead = ahead.saturating_sub(1),
+                _ => {}
             }
+        }
+        match groundkit_client::seq(&page["next"]) {
+            Some(next) => after = next.to_string(),
+            None => break,
+        }
+    }
+    let mut found = Value::Null;
+    api::follow(api, kinds::EVENT, &mut at, true, &mut |event: &Value| {
+        if opcode_of(event) != Some(opcode) {
             return false;
         }
-        let name = record["body"]["name"].as_str().unwrap_or_default();
-        // The argument was named `Opcode` before F Prime 4.
-        let args = &record["body"]["args"];
-        let of = args.get("opcode").or_else(|| args.get("Opcode")).and_then(Value::as_u64);
-        let ours = opcode.is_some() && of == opcode && (completed(record) || name.ends_with(".OpCodeError"));
-        if ours {
-            found = record.clone();
+        if ahead > 0 {
+            ahead -= 1;
+            return false;
         }
-        ours
+        found = event.clone();
+        true
     })
     .await?;
     Ok(found)

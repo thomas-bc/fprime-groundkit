@@ -136,8 +136,10 @@ a header that does not arrive in that time closes the connection.
 | `GET /data-products` | The data products indexed in this run |
 | `GET /data-products/<hash>`, `/<hash>/export`, `/<hash>/raw` | One product: decoded, as the JSON of `fprime-gk dp decode`, as its file |
 
-The outcome of a command is not in the answer to `POST /commands`: it arrives as later records of the same
-`entity`. A project binary adds its own routes under `/api/v1/<prefix>` ([plugins.md](plugins.md#a-route)).
+The outcome of a command is not in the answer to `POST /commands`, and no record has it with the `entity` of
+the send: the flight software reports it in the events `OpCodeCompleted` and `OpCodeError`, whose `entity` is
+`null` and which name the opcode only (`body.args.opcode`, the `id` of the command record). Sends of one
+opcode are answered in order; `fprime-gk command-send --wait` counts them ([user-guide.md](user-guide.md#on-a-running-gds)). A project binary adds its own routes under `/api/v1/<prefix>` ([plugins.md](plugins.md#a-route)).
 
 ## Errors
 
