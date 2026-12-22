@@ -270,7 +270,8 @@ its uplink goes on; `fprime-gk files queue` shows it.
 
 When the link drops, the file being sent fails and the queue is paused. It stays paused when the link is back,
 until `fprime-gk files resume` or `Unpause` in the Uplink tab: a file queued meanwhile is not sent, and
-`fprime-gk file-uplink` ends at its timeout. `fprime-gk files queue` and the Uplink tab say `paused`.
+`fprime-gk file-uplink` ends at its timeout and says that the queue is paused. `fprime-gk files queue` and the
+Uplink tab say `paused`.
 One that is not known is refused with the names that resemble it, first the one command it is the end of.
 
 Without `--wait`, `command-send` ends when the command is written to the link. With `--wait [seconds]` (10
