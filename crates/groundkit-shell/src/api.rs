@@ -65,8 +65,12 @@ fn core_query(path: &str) -> &'static [&'static str] {
     }
 }
 
+/// The parameters of `query` that are lists: the only ones a request may give more than once.
+const REPEATED: &[&str] = &["kind", "id", "filter"];
+
 /// Refuses a query parameter the route does not take before the route is called: those of `core_query`, or
-/// of `Registry::add_query` for a plugin route. A path that is no route is left to its 404.
+/// of `Registry::add_query` for a plugin route. One given twice is refused as well, but a list of the record
+/// routes. A path that is no route is left to its 404.
 pub async fn known_query(
     State(core): Shared,
     request: axum::extract::Request,
@@ -94,6 +98,14 @@ pub async fn known_query(
             false => format!("this route takes: {}", takes.join(", ")),
         };
         return ApiError::bad_request(format!("unknown parameter \"{name}\"; {takes}")).into_response();
+    }
+    let lists = if matches!(path, "/records" | "/records/latest" | "/stream") { REPEATED } else { NO_QUERY };
+    let mut seen = Vec::new();
+    for (name, _) in pairs.iter().filter(|(name, _)| !lists.contains(&name.as_str())) {
+        if seen.contains(&name) {
+            return ApiError::bad_request(format!("parameter \"{name}\" is given more than once")).into_response();
+        }
+        seen.push(name);
     }
     next.run(request).await
 }

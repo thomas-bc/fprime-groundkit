@@ -78,7 +78,11 @@ fn application(core: Arc<Core>, limits: Limits) -> Router {
     let same_run = middleware::from_fn_with_state(core.clone(), same_run);
     let known_query = middleware::from_fn_with_state(core.clone(), api::known_query);
     let api = api.fallback(not_found).layer(known_query).layer(same_run).layer(middleware::from_fn(json_errors));
-    let served = Router::new().route("/api", axum::routing::get(versions)).nest(groundkit_core::API_PATH, api);
+    // The path of the API with a slash is no route of the nested router: it gets the same answer here.
+    let served = Router::new()
+        .route("/api", axum::routing::get(versions))
+        .route(&format!("{}/", groundkit_core::API_PATH), axum::routing::any(not_found))
+        .nest(groundkit_core::API_PATH, api);
     let served = if core.config.no_page { served } else { served.merge(ui::routes(core.clone())) };
     served
         .layer(DefaultBodyLimit::max(core.config.max_body_bytes))

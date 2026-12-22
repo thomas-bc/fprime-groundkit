@@ -88,15 +88,17 @@ A route takes the query parameters this document names for it, and no other: a r
 answered 400 `bad_request`, with the parameters the route takes, before anything is done (`POST
 /link?enabled=false` does not switch the link). The same holds for a JSON body: one that is not an object, or
 has a member the route does not have, is answered 400 and nothing is done, on `POST /raw`, `POST /link`,
-`POST /commands`, `POST /sequences/check` and `POST /sequences/compile`. A request to a path that is no route
-answers 404 whatever its query.
+`POST /commands`, `POST /sequences/check` and `POST /sequences/compile`. A parameter given twice is answered
+400 as well, with its name; only `kind`, `id` and `filter` of `/records`, `/records/latest` and `/stream` may
+be repeated. A request to a path that is no route, `/api/v1/` included, answers 404 `not_found` whatever its
+query.
 
 ### Query parameters of `/records` and `/records/latest`
 
 | Parameter | Meaning |
 |---|---|
 | `kind` | One or several kinds, repeated or separated by commas |
-| `id` | One or several identifiers |
+| `id` | One or several identifiers, repeated or separated by commas |
 | `run` | A run number, or `all`; the live run by default. A run that is not in the database is an empty page, not an error |
 | `after_seq`, `before_seq` | Records after, or before, this sequence number |
 | `from`, `to` | Ground time: the `ground_time` of a record (ISO 8601) or microseconds since 1970; `from` inclusive, `to` exclusive |
@@ -177,7 +179,7 @@ A request that fails answers with its HTTP status and
 
 | Status | `code` | When |
 |---|---|---|
-| 400 | `bad_request` | A parameter or a body that cannot be read; a query parameter the route does not take; a member the JSON body of the route does not have |
+| 400 | `bad_request` | A parameter or a body that cannot be read; a query parameter the route does not take, or given twice; a member the JSON body of the route does not have |
 | 403 | `forbidden` | A `Host` that is not this server, or a request sent by a page of another site |
 | 429 | `queue_full` | An upload while 100 files or 1 GiB wait to be sent |
 | 507 | `no_directory` | A file route on a GDS without `--logs` and `--files-directory` |

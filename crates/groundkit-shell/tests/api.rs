@@ -707,7 +707,7 @@ async fn a_query_parameter_a_route_does_not_declare_is_refused() {
     assert_eq!(server.get("/api/v1/dictionary?run=1").await.0, 200);
 
     // A route of a plugin takes what the plugin declared for it, by method; one it declared nothing for takes none.
-    assert_eq!(server.get("/api/v1/test/item/a?color=red&size=2&color=blue").await.0, 200);
+    assert_eq!(server.get("/api/v1/test/item/a?color=red&size=2").await.0, 200);
     refused(server.get("/api/v1/test/item/a?color=red&shape=round").await, "shape", "this route takes: color, size");
     refused(server.post("/api/v1/test/item/a?color=red", json!({})).await, "color", none);
     refused(server.get("/api/v1/test/hello?x").await, "x", none);
@@ -724,6 +724,38 @@ async fn a_query_parameter_a_route_does_not_declare_is_refused() {
     assert_eq!(server.get("/api/v1/nope?bogus=1").await.0, 404);
     let page = server.http.get(format!("http://{}/?run=2", server.address)).send().await.unwrap();
     assert_eq!(page.status(), 200);
+}
+
+#[tokio::test]
+async fn a_query_parameter_given_twice_is_refused() {
+    let server = Server::start().await;
+    let refused = |answer: (u16, Value), name: &str| {
+        let message = format!("parameter \"{name}\" is given more than once");
+        assert_eq!(answer, (400, json!({"error": {"code": "bad_request", "message": message}})));
+    };
+    refused(server.get("/api/v1/records?limit=1&limit=2").await, "limit");
+    refused(server.get("/api/v1/records/latest?kind=t.sample&run=1&run=1").await, "run");
+    refused(server.get("/api/v1/dictionary?run=1&run=2").await, "run");
+    refused(server.get("/api/v1/stream?kind=t.sample&after_seq=1&after_seq=2").await, "after_seq");
+    refused(server.get("/api/v1/test/item/a?color=red&size=2&color=blue").await, "color");
+    // A parameter the route does not take is said first.
+    assert!(server.get("/api/v1/status?x=1&x=2").await.1["error"]["message"].as_str().unwrap().starts_with("unknown"));
+
+    // `kind`, `id` and `filter` of the record routes are lists: they may be repeated.
+    server.gds.receive(&[1]).await;
+    let page = "/api/v1/records?kind=t.sample&kind=gds.plugin_fault&id=1&id=2&filter=level:ge:0&filter=level:le:9";
+    assert_eq!(server.get(page).await.0, 200);
+    assert_eq!(server.get("/api/v1/records/latest?kind=t.sample&kind=gds.plugin_fault").await.0, 200);
+}
+
+#[tokio::test]
+async fn the_path_of_the_api_with_a_slash_is_no_route_and_says_so() {
+    let server = Server::start().await;
+    let no_route = (404, json!({"error": {"code": "not_found", "message": "no such route"}}));
+    for path in ["/api/v1", "/api/v1/", "/api/v1/?x=1", "/api/v1/nope"] {
+        assert_eq!(server.get(path).await, no_route, "{path}");
+    }
+    assert_eq!(server.post("/api/v1/", json!({})).await, no_route);
 }
 
 #[tokio::test]
