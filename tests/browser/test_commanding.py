@@ -102,6 +102,19 @@ def test_numbers_typed_key_by_key_are_sent_with_the_bytes_of_the_value(page, gds
     assert raw is None, raw and raw.hex()
 
 
+def test_a_command_string_for_the_command_shown_fills_the_form_it_is_sent_from(page, gds):
+    """With no message under the form, the inputs stayed empty and Send Command sent the values of the line."""
+    choose(page, TEST_CMD)
+    for line in (f"{TEST_CMD}, 41, 4.5, 42", f"{TEST_CMD}, 43, 5.5, 44"):
+        page.fill("#command-string", line)
+        page.press("#command-string", "Enter")
+        for name, text in zip(("arg1", "arg2", "arg3"), line.split(", ")[1:]):
+            expect(page.locator(f'[data-arg="{name}"]')).to_have_value(text)
+        expect(page.locator("#command-string")).to_have_value(line)
+        page.click("#command-clear")
+        expect(page.locator('[data-arg="arg1"]')).to_have_value("")
+
+
 def test_a_boolean_nobody_touched_is_not_sent_and_an_array_keeps_its_elements(page, gds):
     # The frames the Python GDS page sent to Ref for the same steps; the command packet is inside.
     untouched = "20440425001000c0000018000005002003000000000000000a6e6f66696c652e62696efff9be"

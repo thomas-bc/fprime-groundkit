@@ -301,6 +301,8 @@ class CommandsTab extends LitElement {
     this.cleared = true;
     // The search text does not stay once a command is shown (vue-select of the Python page).
     this.filter = "";
+    // The values may have changed in place (a Command String for the command already shown).
+    this.requestUpdate();
   }
 
   // A command chosen in the list: its form is shown.
