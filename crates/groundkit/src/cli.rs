@@ -157,10 +157,10 @@ fn deployment(sub: &ArgMatches, config: &mut Config) -> Result<Option<PathBuf>> 
     if let Some(directory) = sub.get_one::<String>("deployment") {
         let deployment = Deployment::find(Path::new(directory))?;
         if config.dictionary == Path::new("") {
-            config.dictionary = deployment.dictionary;
+            config.dictionary = deployment.dictionary()?;
         }
-        if !sub.get_flag("no-app") {
-            app.get_or_insert(deployment.app);
+        if app.is_none() && !sub.get_flag("no-app") {
+            app = Some(deployment.app()?);
         }
     }
     Ok(app)
