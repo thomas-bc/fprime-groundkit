@@ -387,9 +387,15 @@ impl Records {
 
     /// Records matching `filter`: those stored after `from_seq` first, then live ones,
     /// none repeated and none missing (API-5). `None` starts with the next live record.
+    /// A starting point beyond the last number given to a record (one read from another database) is
+    /// taken as that number: no record is skipped until the numbers reach it.
     pub fn subscribe(&self, filter: Filter, from_seq: Option<u64>) -> RecordStream {
+        let live = self.0.live.subscribe();
+        // The cursor, of a read-only pipeline, which numbers nothing.
+        let given = self.state().next_seq.saturating_sub(1).max(self.cursor());
+        let from_seq = from_seq.map(|seq| seq.min(given));
         RecordStream {
-            live: self.0.live.subscribe(),
+            live,
             records: self.clone(),
             filter,
             last: from_seq.unwrap_or(0),
