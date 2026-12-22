@@ -98,6 +98,8 @@ def test_the_counters_of_the_top_bar_and_clear_all(page, gds, problems):
         await document.querySelector('channels-tab').updateComplete;
         return document.querySelectorAll('#channels-table tbody tr').length; }""")
     assert left == 0, left
+    # Ref sends the counter when it changes: a command after the clear changes it.
+    gds.send(NO_OP)
     page.wait_for_function(f"""() => [...document.querySelectorAll('#channels-table td[data-col=name]')]
         .some((cell) => cell.textContent === {COUNTER!r})""")
 
