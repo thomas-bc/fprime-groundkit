@@ -757,7 +757,7 @@ dependencies = [
 name = "groundkit-commands"
 version = "0.1.0"
 dependencies = [
- "base64 0.22.1",
+ "base64 0.23.1",
  "groundkit-core",
  "groundkit-shell",
  "reqwest",
@@ -771,7 +771,7 @@ version = "0.1.0"
 dependencies = [
  "async-trait",
  "axum",
- "base64 0.22.1",
+ "base64 0.23.1",
  "bytes",
  "clap",
  "crc",
@@ -873,7 +873,7 @@ dependencies = [
 name = "groundkit-online"
 version = "0.1.0"
 dependencies = [
- "base64 0.22.1",
+ "base64 0.23.1",
  "groundkit-client",
  "groundkit-core",
  "time",
@@ -891,7 +891,7 @@ dependencies = [
 name = "groundkit-repl"
 version = "0.1.0"
 dependencies = [
- "base64 0.22.1",
+ "base64 0.23.1",
  "groundkit-client",
  "groundkit-core",
  "ratatui",
@@ -917,7 +917,7 @@ name = "groundkit-shell"
 version = "0.1.0"
 dependencies = [
  "axum",
- "base64 0.22.1",
+ "base64 0.23.1",
  "futures-util",
  "groundkit-core",
  "hyper",
