@@ -10,7 +10,7 @@ use groundkit_core::bytes::Bytes;
 use groundkit_core::serde_json::{self, Value};
 use groundkit_core::{
     async_trait, Error, FlightTime, KindSpec, Manifest, MetaValue, OptionSpec, PacketMeta, Page, Plugin, PluginConfig,
-    Query, Record, Registry, Result, RunInfo, Storage, StorageConfig, StorageInfo, Timestamp,
+    Query, Record, Registry, Result, RunInfo, Storage, StorageConfig, StorageInfo, Timestamp, RESERVE_BLOCK,
 };
 use rusqlite::types::Value as Sql;
 use rusqlite::{params, params_from_iter, Connection, ErrorCode, OpenFlags, OptionalExtension};
@@ -29,8 +29,6 @@ const READERS: usize = 4;
 /// Rows one query with a field or text filter reads before it returns its page with a cursor:
 /// such a filter is decided row by row, so this bounds the time and memory of one request.
 const SCAN_LIMIT: usize = 100_000;
-/// Sequence numbers reserved when a run begins (STO-14); the pipeline reserves more.
-const RESERVE_BLOCK: u64 = 1_000_000;
 
 const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value INTEGER NOT NULL) WITHOUT ROWID;

@@ -466,7 +466,9 @@ async fn memory_storage_conforms() {
 ```
 
 In a project the first two lines are `use groundkit::core::testing::conformance::storage_conformance;` and
-`use groundkit::core::MemoryStorage;`. A storage that keeps its records across starts also runs `persistence_conformance`. The time-out of a commit,
+`use groundkit::core::MemoryStorage;`. A storage that keeps its records across starts also runs
+`persistence_conformance`, and its `open` reserves `RESERVE_BLOCK` sequence numbers for the run
+(`reserved_seq` of `RunInfo`). The time-out of a commit,
 the `stored: false` delivery and the gap records are in the pipeline: a storage only returns an error.
 [`plugins/storage-memory`](../plugins/storage-memory/src/lib.rs) is the short one,
 [`plugins/storage-sqlite`](../plugins/storage-sqlite/src/lib.rs) the real one.

@@ -31,7 +31,7 @@ pub use http::ApiError;
 pub use link::{max_packet, Link, LinkError};
 pub use memory::MemoryStorage;
 pub use opened::OpenedFile;
-pub use pipeline::{PipelineOptions, RecordStream, Records, StreamEnd, StreamItem};
+pub use pipeline::{PipelineOptions, RecordStream, Records, StreamEnd, StreamItem, RESERVE_BLOCK};
 pub use plugin::*;
 pub use record::*;
 pub use registry::{Registry, CORE_ROUTES};

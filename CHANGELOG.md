@@ -140,6 +140,9 @@ First version.
 
 ### Interfaces
 
+- `groundkit_core::RESERVE_BLOCK`: how many sequence numbers a storage that keeps its records reserves when a
+  run begins. It is 1,000,000,000,000 (it was 1,000,000), so that a run after a long storage failure does not
+  use the numbers of records already delivered. The numbers of a run that follows a killed one start higher.
 - `Records::unwritten()`: how many records are accepted and not yet written by the storage.
 - HTTP and WebSocket API version 1 under `/api/v1`.
 - `limit=0` of `GET /records` and `/records/latest` answers 400; it gave the default page of 1,000 records.

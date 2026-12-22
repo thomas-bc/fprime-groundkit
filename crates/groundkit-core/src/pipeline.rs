@@ -22,8 +22,10 @@ pub(crate) const DEFAULT_LIMIT: u32 = 1_000;
 pub(crate) const MAX_LIMIT: u32 = 10_000;
 /// How often the size of the store and the room left are read for the status (STO-16).
 const INFO_INTERVAL: Duration = Duration::from_secs(5);
-/// Sequence numbers reserved in storage ahead of use (STO-14).
-const RESERVE_BLOCK: u64 = 1_000_000;
+/// Sequence numbers reserved in storage ahead of use (STO-14). None can be reserved while storage has failed:
+/// the half always left lasts 500 days at 10,000 records a second. A killed run uses up a whole block, and a
+/// database has 2^63 numbers: enough for 9 million of them.
+pub const RESERVE_BLOCK: u64 = 1_000_000_000_000;
 
 /// Limits of the pipeline.
 #[derive(Debug, Clone, Copy)]

@@ -104,6 +104,11 @@ as failed, and the flight software has to be started again. Measured on `Ref`, o
   next bytes of the link are written, not before: an idle GDS goes on saying `ok`. Only the database file itself
   is watched, not the `-wal` and `-shm` files beside it. On a system without device and file numbers (not
   Unix), a file replaced by another under the same name is not noticed.
+- Sequence numbers cannot be reserved in a database that has failed. At least 500,000,000,000 are reserved
+  before (500 days at 10,000 records a second). When one failure lasts for more records than that, up to the
+  end of the GDS, the next run on the database uses their numbers again; a warning in the status and the log
+  says when the reservation is passed. After a GDS that was killed, or that stopped while storage had failed,
+  the numbers of the next run start up to 1,000,000,000,000 higher.
 - The text logs are served for the live run only.
 - `raw.log` is not rotated and has no size limit: it grows with the bytes of the link for as long as the run
   lasts (7.4 MB an hour with `Ref` at its default rates, 2 GB for 30 million small packets). When it cannot be

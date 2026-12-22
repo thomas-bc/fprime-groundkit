@@ -1,5 +1,7 @@
 use groundkit_core::testing::conformance::{persistence_conformance, storage_conformance_with};
-use groundkit_core::{Error, KindSpec, Query, Record, Storage, StorageConfig, Timestamp};
+use groundkit_core::{
+    Error, Filter, KindSpec, NewRecord, Query, Record, Records, RunInfo, Status, Storage, StorageConfig, Timestamp,
+};
 use groundkit_storage_sqlite::SqliteStorage;
 use std::sync::Arc;
 
@@ -113,6 +115,54 @@ async fn a_sequence_number_stored_with_another_record_is_an_error() {
     assert_eq!(stored, [first]);
     // Storage takes the next batch.
     storage.append(&[record(run.first_seq + 3, run.run)]).await.unwrap();
+}
+
+/// Records of 115 days at 10,000 a second: more than are numbered during one storage failure.
+const LONG_FAILURE: u64 = 100_000_000_000;
+
+/// STO-14: storage fails from the first record of the run until the stop.
+#[tokio::test]
+async fn a_run_after_a_long_storage_failure_reuses_no_sequence_number() {
+    let dir = tempfile::tempdir().unwrap();
+    let cfg = config(&dir);
+    let storage = make();
+    let run = storage.open(&cfg).await.unwrap();
+    // The pipeline numbers the last records of the failure; those before are not published one by one.
+    let late = RunInfo { first_seq: run.first_seq + LONG_FAILURE, ..run };
+    let records = Records::start(storage.clone(), &late, &cfg.kinds, Status::default());
+    let mut live = records.subscribe(Filter::default(), None);
+    // A closed database refuses every write.
+    storage.close().await.unwrap();
+    let mut delivered = 0;
+    for _ in 0..10 {
+        records.publish(NewRecord::new("t.sample", serde_json::json!({}))).await.unwrap();
+        let record = live.next().await.unwrap();
+        assert!(!record.stored);
+        delivered = record.seq;
+    }
+    records.stop().await;
+
+    let next = make().open(&cfg).await.unwrap();
+    assert!(next.first_seq > delivered, "run 2 begins at {}, {delivered} was delivered", next.first_seq);
+}
+
+/// STO-14: a run that used what was reserved at its start reserves as much again.
+#[tokio::test]
+async fn a_run_reserves_sequence_numbers_for_a_long_storage_failure_as_it_goes() {
+    let dir = tempfile::tempdir().unwrap();
+    let cfg = config(&dir);
+    let storage = make();
+    let run = storage.open(&cfg).await.unwrap();
+    let late = RunInfo { first_seq: run.reserved_seq, ..run };
+    let records = Records::start(storage.clone(), &late, &cfg.kinds, Status::default());
+    let stored = records.publish(NewRecord::new("t.sample", serde_json::json!({}))).await.unwrap();
+    records.flush().await;
+    // Killed: the reservation is not given back.
+    storage.close().await.unwrap();
+
+    let next = make().open(&cfg).await.unwrap();
+    let kept = next.first_seq - stored;
+    assert!(kept > LONG_FAILURE, "{kept} numbers are kept for a storage failure after record {stored}");
 }
 
 #[tokio::test]
