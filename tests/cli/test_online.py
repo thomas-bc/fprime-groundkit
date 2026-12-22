@@ -1,7 +1,14 @@
 """The subcommands of `fprime-gk` that talk to a running GDS, against Ref: what they print, where, and how they end."""
+import json
+import socket
+import struct
+import subprocess
+import zlib
+from pathlib import Path
+
 import pytest
 
-from lib.gds import COMMAND, EVENT, flight
+from lib.gds import COMMAND, EVENT, Gds, flight
 from lib.process import wait_for
 
 NO_OP = "CdhCore.cmdDisp.CMD_NO_OP"
@@ -33,6 +40,75 @@ def test_command_send_sends_or_refuses(gds):
     wait_for("the commands at Ref", lambda: len(dispatched()) == 2)
     wait_for("the completions", lambda: len([r for r in gds.records(EVENT, after_seq=start) if "OpCodeCompleted" in r["body"]["name"]]) == 2)
     assert len(dispatched()) == 2
+
+
+def test_command_send_waits_for_what_ref_says_of_the_command(gds):
+    start = gds.client.cursor()
+    done = gds.cli("command-send", NO_OP, "--wait")
+    sent = gds.records(COMMAND, after_seq=start)[-1]
+    assert done.stderr == "" and done.stdout.count("\n") == 1
+    assert "CdhCore.cmdDisp.OpCodeCompleted" in done.stdout and f"Opcode {sent['id']:#x} completed" in done.stdout
+
+    # The record of the outcome: the completion of this opcode that follows this send, not an earlier one.
+    start = gds.client.cursor()
+    done = gds.cli("command-send", NO_OP, "--wait", "20", "--json")
+    outcome, sent = json.loads(done.stdout), gds.records(COMMAND, after_seq=start)[-1]
+    assert outcome["body"]["name"] == "CdhCore.cmdDisp.OpCodeCompleted" and outcome["body"]["args"]["opcode"] == sent["id"]
+    assert int(outcome["seq"]) > int(sent["seq"]) > start and sent["entity"]
+
+    # A command Ref fails: the error event, and exit 1.
+    done = gds.cli("command-send", "FileHandling.fileManager.RemoveFile", "--arguments", "no-such-file", "false", "--wait", check=False)
+    assert done.returncode == 1 and done.stdout.count("\n") == 1 and "CdhCore.cmdDisp.OpCodeError" in done.stdout, done
+    # Nothing in the time given: exit 1, and the command was sent all the same.
+    start = gds.client.cursor()
+    done = gds.cli("command-send", NO_OP, "--wait", "0", check=False)
+    assert done.returncode == 1 and done.stdout == "" and "was sent, the flight software said nothing of it" in done.stderr
+    gds.wait_for_event("OpCodeCompleted", start)
+    # Nothing is sent to wait for.
+    for other in ("--dry-run", "--list"):
+        assert gds.cli("command-send", NO_OP, "--wait", other, check=False).returncode == 2
+
+
+def test_a_wait_takes_the_outcome_of_its_send_among_sends_of_the_same_command(groundkit_bin, out):
+    """Two sends of one command before the flight software answers either: it says the first failed, then that
+    the second completed. The events name the opcode only; the wait of the second send takes the second."""
+    dictionary = json.loads((Path(__file__).resolve().parents[1] / "data/dictionary.json").read_text())
+    opcode = {"name": "opcode", "type": {"name": "U32", "kind": "integer", "size": 32, "signed": False}, "ref": False}
+    for name, ident in (("OpCodeError", 0x301), ("OpCodeCompleted", 0x302)):
+        dictionary["events"].append({"name": f"T.d.{name}", "severity": "COMMAND", "formalParams": [opcode], "id": ident,
+                                     "format": name + " {}"})
+    Path(out, "dictionary.json").write_text(json.dumps(dictionary))
+
+    def event(ident, seconds):
+        packet = struct.pack(">HIHBII", 2, ident, 2, 0, seconds, 0) + struct.pack(">I", 0x100)
+        head = struct.pack(">II", 0xDEADBEEF, len(packet)) + packet
+        return head + struct.pack(">I", zlib.crc32(head))
+
+    def sends():
+        return [r for r in gds.records(COMMAND) if r["body"]["outcome"] == "sent"]
+
+    def link_is_up():
+        try:
+            return gds.send("T.c.NO_OP")
+        except Exception:
+            return None
+
+    gds = Gds(groundkit_bin, out, "--framing", "fprime", dictionary=f"{out}/dictionary.json")
+    link = socket.create_connection(("127.0.0.1", gds.link_port))
+    try:
+        wait_for("the link", link_is_up)
+        link.sendall(event(0x302, 100))  # the send that found the link up is answered: one send is outstanding below
+        wait_for("its completion", lambda: gds.records(EVENT))
+        gds.send("T.c.NO_OP")
+        command = [gds.binary, "command-send", "--url", gds.url, "T.c.NO_OP", "--wait", "30", "--json"]
+        waiting = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, cwd=out)
+        wait_for("the second send", lambda: len(sends()) == 3)
+        link.sendall(event(0x301, 101) + event(0x302, 102))
+        printed, errors = waiting.communicate(timeout=60)
+        assert waiting.returncode == 0 and json.loads(printed)["body"]["name"] == "T.d.OpCodeCompleted", (printed, errors)
+    finally:
+        link.close()
+        gds.stop()
 
 
 def test_listings_and_time_outs(gds):

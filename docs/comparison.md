@@ -22,7 +22,7 @@ command packets, file packets, sequence binaries and parameter files of the two 
 | Browser | Opened unless `--skip-browser-open` | Opened only with `--open` |
 | Configuration | Command line; `fprime-gds.yml` or `-c`, a YAML file | Command line; `fprime-gk.toml` or `--config`, a TOML file |
 | What would start | none | `fprime-gk check` prints the dictionary, adapter, framing, storage, plugins and their options, tabs and subcommands, and starts nothing |
-| Platforms | Where Python runs (Unix, POSIX); its workflow runs on Linux | Its workflow runs on Linux; macOS is not built or checked |
+| Platforms | Where Python runs (Unix, POSIX); its workflow runs on Linux | Its workflow runs on Linux; macOS is reported to build and is not checked |
 
 ### The page
 
@@ -41,7 +41,7 @@ command packets, file packets, sequence binaries and parameter files of the two 
 | `fprime-gds` | `fprime-gk` | Note |
 |---|---|---|
 | `fprime-gds` | `fprime-gk run` | |
-| `fprime-cli command-send` | `fprime-gk command-send` | Refusals are one line and a non-zero exit code; `--dry-run` prints the packet |
+| `fprime-cli command-send` | `fprime-gk command-send` | Refusals are one line and a non-zero exit code; `--dry-run` prints the packet; `--wait` waits for the completion or error event |
 | `fprime-cli events`, `channels` | `fprime-gk events`, `fprime-gk channels` | `fprime-gk` adds `--history`, `--no-follow`, `--list` |
 | `fprime-cli file-uplink` | `fprime-gk file-uplink` | Waits until the flight software confirms the file |
 | `fprime-cli send-raw` | `fprime-gk send-raw` | |

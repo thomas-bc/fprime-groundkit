@@ -15,7 +15,15 @@ First version.
 - Records stored in SQLite, one database per run or one across runs (`--database`), with migration, retention
   by run and a free-space warning; `--storage memory`.
 - `--replay` serves the runs of a database without a link.
-- Configuration file `fprime-gk.toml`; `fprime-gk check` prints what would start.
+  The cursor of a GDS that only serves a database (`--replay`, `--read-only`) is the last record stored of
+  its run, so `fprime-gk events --history --no-follow` prints the run.
+- Configuration file `fprime-gk.toml`; `fprime-gk check` prints what would start, and takes `--deployment`,
+  `--app` and `--no-app` as `run` does.
+- `run` logs and `check` prints the directory the flight application runs in: the one `fprime-gk` is started from.
+- An address whose port another program holds is refused with a message that says so and names the option
+  that moves it (`--bind`, `--comm-tcp-address`, `--comm-udp-recv-port`).
+- A downlinked file is never hidden: a leading `./` or `/` of its flight path is left out and a name that
+  would start with a dot takes a `_` before it (`./DpCat/a.fdp` is `DpCat_a.fdp`, was `._DpCat_a.fdp`).
 - `fprime-gk skill` prints an Agent Skill (`SKILL.md`) on operating a GDS, for the AI agent of a user to install.
 - A failing decoder, handler, adapter or storage is reported and contained; the rest keeps running.
 
@@ -35,6 +43,9 @@ First version.
 ### Tools
 
 - `fprime-gk command-send`, `commands`, `events`, `channels`, `send-raw`, `file-uplink`, `files`.
+- `fprime-gk command-send --wait [seconds]` waits for the completion or error event of the command and exits
+  0 or 1 by it. The event names the opcode only, so sends of one command are answered in order. A name that is not known lists first the one command it is the end of.
+- `-d` is the short form of `--dictionary` on every subcommand that takes a dictionary.
 - `fprime-gk repl` and `fprime-gk tui`.
 - `fprime-gk seqgen`, `prm-write`, `prm-decode`, `merge-dictionary`, `dp decode`, `dp validate`.
 

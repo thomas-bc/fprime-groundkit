@@ -77,7 +77,9 @@ struct Server {
 impl Server {
     /// Must be called inside the runtime.
     fn bind(address: String) -> Result<Server> {
-        let listener = std::net::TcpListener::bind(&address).map_err(|e| io(&address, e))?;
+        let listener = std::net::TcpListener::bind(&address).map_err(|e| {
+            Error::link(format!("tcp {}", groundkit_core::options::listen_error("--comm-tcp-address", &address, &e)))
+        })?;
         listener.set_nonblocking(true).map_err(|e| io(&address, e))?;
         let listener = TcpListener::from_std(listener).map_err(|e| io(&address, e))?;
         let risk = "whoever connects first is taken for the spacecraft";

@@ -39,6 +39,88 @@ fn check_prints_what_would_start_and_command_line_wins_over_the_file() {
     }
 }
 
+/// `check` takes what `run` takes to find the flight software, and says what `run` would start and where.
+#[test]
+fn check_finds_the_dictionary_and_the_application_of_a_deployment() {
+    let dir = scratch("deployment");
+    let deployment = dir.join("build-artifacts/Linux/Demo");
+    for part in ["dict", "bin"] {
+        std::fs::create_dir_all(deployment.join(part)).unwrap();
+    }
+    let dictionary = deployment.join("dict/DemoTopologyDictionary.json");
+    std::fs::copy(DICTIONARY, &dictionary).unwrap();
+    std::fs::write(deployment.join("bin/Demo"), "").unwrap();
+    let here = dir.canonicalize().unwrap();
+    let app = format!("application: {}\n  runs in {}\n", deployment.join("bin/Demo").display(), here.display());
+
+    let (output, stdout, stderr) = fprime_gk(&["check", "--deployment", dir.to_str().unwrap()], &dir);
+    assert!(output.status.success(), "{stderr}");
+    assert!(stdout.contains(&format!("dictionary: {} ", dictionary.display())) && stdout.contains(&app), "{stdout}");
+
+    let (_, stdout, _) = fprime_gk(&["check", "--deployment", dir.to_str().unwrap(), "--no-app"], &dir);
+    assert!(stdout.contains("application: none"), "{stdout}");
+    let (_, stdout, _) = fprime_gk(&["check", "-d", DICTIONARY, "--app", "other/app"], &dir);
+    assert!(stdout.contains(&format!("application: other/app\n  runs in {}\n", here.display())), "{stdout}");
+    let (_, stdout, _) = fprime_gk(&["check", "-d", DICTIONARY], &dir);
+    assert!(stdout.contains("application: none"), "{stdout}");
+    let (output, _, stderr) = fprime_gk(&["check", "--deployment", "nowhere"], &dir);
+    assert!(!output.status.success() && stderr.contains("--deployment nowhere: no deployment"), "{stderr}");
+}
+
+/// `-d` is `--dictionary` wherever a dictionary is taken, and stays the destination of `files upload`.
+#[test]
+fn the_short_form_of_dictionary_is_d_on_every_subcommand_that_takes_one() {
+    let dir = scratch("short");
+    for subcommand in [
+        &["run"][..],
+        &["check"],
+        &["events"],
+        &["channels"],
+        &["command-send"],
+        &["send-raw"],
+        &["seqgen"],
+        &["prm-write"],
+        &["prm-decode"],
+        &["dp", "decode"],
+        &["dp", "validate"],
+    ] {
+        let (_, help, _) = fprime_gk(&[subcommand, &["--help"][..]].concat(), &dir);
+        assert!(help.contains("-d, --dictionary <"), "{subcommand:?}:\n{help}");
+    }
+    let (_, help, _) = fprime_gk(&["files", "upload", "--help"], &dir);
+    assert!(help.contains("-d, --destination <") && !help.contains("--dictionary"), "{help}");
+
+    for listing in [&["check"][..], &["events", "--list"], &["channels", "--list"], &["command-send", "--list"]] {
+        let (long, long_out, _) = fprime_gk(&[listing, &["--dictionary", DICTIONARY][..]].concat(), &dir);
+        let (short, short_out, stderr) = fprime_gk(&[listing, &["-d", DICTIONARY][..]].concat(), &dir);
+        assert!(long.status.success() && short.status.success(), "{listing:?}: {stderr}");
+        assert!(!short_out.is_empty() && short_out == long_out, "{listing:?}");
+    }
+    std::fs::write(dir.join("one.seq"), "R00:00:00 T.c.NO_OP\n").unwrap();
+    let (output, _, stderr) = fprime_gk(&["seqgen", "one.seq", "one.bin", "-d", DICTIONARY], &dir);
+    assert!(output.status.success() && dir.join("one.bin").exists(), "{stderr}");
+}
+
+/// A port another program holds: the message says so and names the option that moves it.
+#[test]
+fn a_port_in_use_is_refused_naming_the_option_that_moves_it() {
+    let dir = scratch("held");
+    let held = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = held.local_addr().unwrap().to_string();
+    for (options, option) in [
+        (&["--bind", &address][..], "--bind"),
+        (&["--bind", "127.0.0.1:0", "--comm-tcp-address", &address], "--comm-tcp-address"),
+    ] {
+        let run = ["run", "--dictionary", DICTIONARY, "--storage", "memory"];
+        let (output, _, stderr) = fprime_gk(&[&run[..], options].concat(), &dir);
+        let said = format!(
+            "{address}: Address already in use (os error 98): another program holds this port, often a GDS \
+             that is still running; stop it or give another address with {option}\n"
+        );
+        assert!(!output.status.success() && stderr.ends_with(&said), "{option}: {stderr}");
+    }
+}
+
 #[test]
 fn a_plugin_can_be_disabled_in_the_configuration() {
     let dir = scratch("disabled");

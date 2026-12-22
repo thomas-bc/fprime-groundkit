@@ -71,7 +71,9 @@ fn application(core: Arc<Core>, limits: Limits) -> Router {
 
 /// Bind the configured address. Separate from `serve` so that a taken port stops startup.
 pub async fn bind(address: &str) -> Result<TcpListener> {
-    TcpListener::bind(address).await.map_err(|e| Error::Config(format!("cannot listen on {address}: {e}")))
+    TcpListener::bind(address).await.map_err(|e| {
+        Error::Config(format!("cannot listen on {}", groundkit_core::options::listen_error("--bind", address, &e)))
+    })
 }
 
 /// Serve HTTP/1.1 until `shutdown` completes, within `limits`.

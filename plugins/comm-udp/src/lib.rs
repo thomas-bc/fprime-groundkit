@@ -83,7 +83,10 @@ impl Udp {
             socket.set_nonblocking(true)?;
             Ok(Arc::new(UdpSocket::from_std(socket)?))
         };
-        let receive = socket((&at.to_string(), port)).map_err(|e| Error::link(format!("udp {at}:{port}: {e}")))?;
+        let receive = socket((&at.to_string(), port)).map_err(|e| {
+            let moved_by = "--comm-udp-recv-port";
+            Error::link(format!("udp {}", groundkit_core::options::listen_error(moved_by, &format!("{at}:{port}"), &e)))
+        })?;
         let send = socket(("0.0.0.0", 0)).map_err(|e| Error::link(format!("udp: {e}")))?;
         let risk = "what anyone sends there is taken for data of the spacecraft";
         let warning = groundkit_core::options::exposure_warning("--comm-udp-recv-address", (at, port).into(), risk);
@@ -177,7 +180,11 @@ mod tests {
         assert_eq!(reader.read(&mut buf).await.unwrap(), 4);
         assert_eq!(&buf[..], b"down");
         // A second adapter on the same port is refused when it is built.
-        assert!(adapter("127.0.0.1:1", &free.to_string()).is_err());
+        let refused = adapter("127.0.0.1:1", &free.to_string()).err().unwrap().to_string();
+        assert!(
+            refused.contains("another program holds this port") && refused.contains("--comm-udp-recv-port"),
+            "{refused}"
+        );
     }
 
     #[tokio::test]

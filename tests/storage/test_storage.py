@@ -32,6 +32,19 @@ def completions(gds, **query):
     return [r for r in gds.records(EVENT, **query) if r["body"]["name"].endswith("OpCodeCompleted")]
 
 
+def served(gds):
+    """A GDS that only serves `database` is at its last record: the history the command line prints up to the
+    cursor is the stored events of the run, not nothing."""
+    try:
+        stored = list(gds.records(EVENT))
+        assert stored and gds.client.cursor() == int(list(gds.records())[-1]["seq"]) == int(gds.client.status()["cursor"])
+        printed = gds.cli("events", "--history", "--no-follow", "--json").stdout.splitlines()
+        assert sorted(json.loads(line)["seq"] for line in printed) == [r["seq"] for r in stored]
+        assert gds.cli("channels", "--history", "--no-follow").stdout
+    finally:
+        gds.stop()
+
+
 def test_kill_restart_changed_dictionary_and_replay(groundkit_bin, ref_bin, dictionary, out):
     database, link = f"{out}/gds.db", free_port()
 
@@ -146,6 +159,8 @@ def test_kill_restart_changed_dictionary_and_replay(groundkit_bin, ref_bin, dict
             return hashlib.sha256(file.read()).hexdigest()
     before, files = digest(), sorted(os.listdir(out))
     assert "gds.db-wal" not in files, "the write-ahead log remains after a GDS that was stopped properly"
+    for options in (["--read-only", "--database", database], ["--replay", database]):
+        served(Gds(groundkit_bin, out, *options))
     gds = Gds(groundkit_bin, out, "--replay", database)
     try:
         assert [r["run"] for r in gds.client.get("runs")] == [first_run, second_run, third_run]

@@ -98,9 +98,9 @@ def test_a_file_and_a_part_of_a_file_come_down_with_the_bytes_of_the_source(gds)
 
 
 def test_a_data_product_comes_down_identical_to_the_file_ref_wrote(gds):
-    """dpCat sends it as ./DpCat/<file>: its name on the ground is ._DpCat_<file>."""
+    """dpCat sends it as ./DpCat/<file>: its name on the ground is DpCat_<file>, not a hidden file."""
     product = gds.downlink_data_product()
-    name = "._DpCat_" + product
+    name = "DpCat_" + product
     wait_for("the downlink of the data product", lambda: downlinked(gds, name), 60)
     assert read(f"{gds.store}/downlink/{name}") == read(f"{gds.out}/DpCat/{product}")
 

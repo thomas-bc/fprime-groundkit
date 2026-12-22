@@ -22,13 +22,15 @@ kill <pid>                 # SIGTERM to the GDS: it stops, and the flight softwa
 - `--deployment` takes the build artefact directory of a deployment (it holds `dict/` and `bin/`). For flight
   software started separately: `fprime-gk run --dictionary <dictionary.json> --no-page`; the GDS listens for it
   on `127.0.0.1:50000`.
-- `fprime-gk check --dictionary <dictionary.json>` prints what would start and starts nothing.
+- `fprime-gk check --deployment <directory>` starts nothing and prints what `run` would start: the dictionary,
+  the application and the directory it would run in. `-d` is `--dictionary` wherever one is taken.
 - `--no-page` serves the API without the web page. The GDS writes its own messages to stderr, not to a file.
 - Stop with SIGTERM. A process a script started with `&` ignores SIGINT.
-- One GDS per address: a second one fails with `cannot listen on 127.0.0.1:5000`. Give another address with
-  `--bind`, and name it to the clients with `--url http://<address>`.
-- The flight software runs in the directory the GDS was started in; a relative path in a command is relative
-  to it.
+- One GDS per address. Check that nothing holds ports 5000 and 50000 before starting: a GDS left running is
+  the usual holder. A port in use fails with a message that names the option that moves it (`--bind`,
+  `--comm-tcp-address`); name another `--bind` to the clients with `--url http://<address>`.
+- The flight software runs in the directory the GDS was started in, and a relative path in a command or a
+  file-uplink destination is relative to it: start `run` from a scratch directory.
 
 ## Commands, events, telemetry
 
@@ -45,7 +47,8 @@ kill <pid>                 # SIGTERM to the GDS: it stops, and the flight softwa
 | List and fetch downlinked files | `fprime-gk files list`, `fprime-gk files download <name>` |
 | Decode or check a data product | `fprime-gk dp decode -b <file.fdp> -d <dictionary.json>` (writes `<file>.json`), `fprime-gk dp validate -b <file.fdp> -d <dictionary.json>` |
 
-- Names are full names, as the dictionary has them: `CdhCore.cmdDisp.CMD_NO_OP`. `-s` matches text of the
+- Names are full names, as `fprime-gk commands` lists them: `CdhCore.cmdDisp.CMD_NO_OP`. A name is never
+  completed; a refusal lists the names that resemble it. `-s` matches text of the
   printed line; `-c <component>` and `-i <id>` filter too.
 - `--json` prints one record per line: `seq`, `kind`, `id`, `ground_time`, `flight_time`, and `body` with
   `name`, `display_text` and `args` (event) or `value` (channel).
@@ -55,10 +58,17 @@ kill <pid>                 # SIGTERM to the GDS: it stops, and the flight softwa
 
 ## Waiting for the outcome of a command
 
-`command-send` does not wait: exit 0 means the command was written to the link. The flight software answers
-with the events `OpCodeCompleted` or `OpCodeError` of its command dispatcher, within a second or so. Records
-are numbered (`seq`) and stored before they are shown, so note a `seq`, send, then read what follows; do not
-sleep and hope.
+`command-send` alone does not wait: exit 0 means the command was written to the link. The flight software
+answers with the events `OpCodeCompleted` or `OpCodeError` of its command dispatcher, within a second or so.
+
+```sh
+fprime-gk command-send CdhCore.cmdDisp.CMD_NO_OP --wait        # prints that event; exit 0 completed, 1 error or nothing in 10 s
+```
+
+These events name the opcode, not the send, and have no `entity`. `--wait` gives the n-th send of a command
+that is not answered yet the n-th outcome; another sender of the same command at the same time (a sequence,
+another ground system) can make it wrong. By hand: records are numbered (`seq`) and stored before they are
+shown, so note a `seq`, send, then read what follows; do not sleep and hope.
 
 ```sh
 curl -s http://127.0.0.1:5000/api/v1/cursor                         # {"seq":"502","run":1}

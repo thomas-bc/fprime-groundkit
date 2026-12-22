@@ -47,9 +47,10 @@ def product_of(ref_dir):
         f for f in os.listdir(f"{ref_dir}/DpCat") if f.endswith(".fdp")), 30)[0]
 
 
-def ground_name(product):
-    """The name both ground systems give the product: dpCat sends it as ./DpCat/<file>."""
-    return "._DpCat_" + product
+def ground_name(product, python=False):
+    """The name on the ground of the product, which dpCat sends as ./DpCat/<file>: the Python GDS keeps the `./`
+    as `._`, a hidden file (docs/migrating-from-fprime-gds.md)."""
+    return ("._DpCat_" if python else "DpCat_") + product
 
 
 def prepare(out):
@@ -154,7 +155,7 @@ def python_once(args, out, staging):
         scenario.wait_for("the data product in the catalog", lambda: event("dpCat.DpFileAdded"))
         product = product_of(out)
         pipeline.send_command("DataProducts.dpCat.START_XMIT_CATALOG", ["NO_WAIT", "false"])
-        scenario.wait_for("the downlink of the data product", lambda: downlinked(ground_name(product)), 60)
+        scenario.wait_for("the downlink of the data product", lambda: downlinked(ground_name(product, python=True)), 60)
         found = results(args, out, proxy, f"{out}/files/fprime-downlink", product)
         return found
     except TimeoutError as timeout:
@@ -237,6 +238,9 @@ def main():
     assert python["ref_files"] == rust["ref_files"] == expected
     assert python["downlinked"]["down.bin"] == rust["downlinked"]["down.bin"] == [DOWN_SIZE, digest(content("down", DOWN_SIZE))]
     assert python["product_size"] == rust["product_size"]
+    product = rust["product"]
+    assert python["downlinked"][ground_name(python["product"], python=True)][0] == python["product_size"]
+    assert rust["downlinked"][ground_name(product)] == [rust["product_size"], rust["product_on_ref"]]
     print(f"  ok: the {len(rust['uplink_packets'])} file packets are byte-identical to those of the Python GDS "
           f"({sum(len(p) // 2 for p in rust['uplink_packets'])} bytes); the files up and down are the same with both")
 
