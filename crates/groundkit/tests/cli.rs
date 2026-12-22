@@ -286,7 +286,9 @@ fn a_refused_value_of_a_plugin_option_is_shown_as_the_file_holds_it() {
     ] {
         std::fs::write(dir.join("fprime-gk.toml"), table).unwrap();
         for subcommand in ["check", "run"] {
-            let (output, _, stderr) = fprime_gk(&[subcommand, "--dictionary", DICTIONARY], &dir);
+            // On a free port: `run` listens before it reads these options, and another test holds the default one.
+            let arguments = [subcommand, "--bind", "127.0.0.1:0", "--dictionary", DICTIONARY];
+            let (output, _, stderr) = fprime_gk(&arguments, &dir);
             assert_eq!(output.status.code(), Some(1), "{table}: {stderr}");
             assert!(
                 stderr.contains(said) && !stderr.contains("null") && !stderr.contains("toml_private"),
