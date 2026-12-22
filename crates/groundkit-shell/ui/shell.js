@@ -25,8 +25,10 @@ const api = {
 // run refuses it (`run_changed`): the GDS was restarted. The page is then loaded again and says so: on the
 // new live run when it showed the live one, so that nothing is sent while a run that is over is shown as
 // the live one; on the same stored run when it showed one, which stays read only until the operator
-// chooses another.
+// chooses another. A GDS without `--database` writes run 1 at every start: the page compares the time the
+// run started, of each `/status` answer, with the first it read.
 let liveRun = null;
+let liveStarted = null;
 let kinds = new Set(); // the record kinds the plugins of this GDS registered
 const NOTICE = "gds.notice";
 
@@ -53,6 +55,22 @@ const clock = {
 const STATUS_WAIT = 3000;
 const SEND_WAIT = 5000;
 
+// The GDS writes another run than the one this page took for the live one: the page is loaded again, on
+// the new live run, or on the stored run it shows.
+function restarted() {
+  if (leaving) return;
+  leaving = true;
+  const address = new URL(location.href);
+  if (gds.run.live) {
+    sessionStorage.setItem(NOTICE, `The GDS was restarted: run ${liveRun} is over. The page now shows the new live run.`);
+    address.searchParams.delete("run");
+  } else {
+    sessionStorage.setItem(NOTICE, `The GDS was restarted: a new live run is in the run selector. The page still shows stored run ${gds.run.number}.`);
+  }
+  history.replaceState(null, "", address);
+  location.reload();
+}
+
 async function request(path, options = {}) {
   const headers = liveRun === null ? options.headers : { ...options.headers, "x-groundkit-run": liveRun };
   const wait = path === "/status" ? STATUS_WAIT : typeof options.body === "string" ? SEND_WAIT : null;
@@ -74,19 +92,12 @@ async function request(path, options = {}) {
     const error = new Error(body && body.error ? body.error.message : response.statusText);
     error.status = response.status;
     error.code = body && body.error ? body.error.code : String(response.status);
-    if (error.code === "run_changed" && !leaving) {
-      leaving = true;
-      const address = new URL(location.href);
-      if (gds.run.live) {
-        sessionStorage.setItem(NOTICE, `The GDS was restarted: run ${liveRun} is over. The page now shows the new live run.`);
-        address.searchParams.delete("run");
-      } else {
-        sessionStorage.setItem(NOTICE, `The GDS was restarted: a new live run is in the run selector. The page still shows stored run ${gds.run.number}.`);
-      }
-      history.replaceState(null, "", address);
-      location.reload();
-    }
+    if (error.code === "run_changed") restarted();
     throw error;
+  }
+  if (path === "/status" && body) {
+    if (liveStarted === null) liveStarted = body.started;
+    else if (body.started !== liveStarted) restarted();
   }
   return body;
 }

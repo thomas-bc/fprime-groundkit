@@ -238,7 +238,8 @@ one filled with orange.
 - **Run selector.** `Run N (live)` is what the GDS receives now. An older run of the database can be chosen:
   the page then shows the records and the dictionary of that run, read only. Nothing new arrives and nothing
   can be sent. Uplink, Downlink, Charts, Logs and Sequences work on the live GDS only; in a stored run each says
-  so in place of its content.
+  so in place of its content. When the GDS is restarted, with or without `--database`, a page left open is
+  loaded again on the new live run and says so; one that shows a stored run stays on it.
 - **GDS** and **Link** badges: whether the page reaches the GDS, and the state of the flight link (`connected`,
   `disconnected`, `disabled`) with its last error as a tooltip. The round light is green while records arrive.
   A GDS that runs but gives no answer within 3 s (frozen, or its machine overloaded) is shown `not answering`

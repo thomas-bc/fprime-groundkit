@@ -63,6 +63,7 @@ async fn version(State(core): Shared) -> Json<Value> {
 async fn status(State(core): Shared) -> Json<Value> {
     let mut status = core.status.snapshot();
     status["run"] = json!(core.run.run);
+    status["started"] = json!(core.run.started.to_iso());
     status["cursor"] = json!(core.records.cursor().to_string());
     Json(status)
 }
