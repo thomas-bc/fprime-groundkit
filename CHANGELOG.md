@@ -39,6 +39,9 @@ First version.
 - A run directory, a database or a raw log removed, renamed or replaced during a run is reported: storage is
   `failed` in the status and records are marked as not stored, where they were lost while the status said `ok`.
   A storage failure of any cause is now also listed in the `warnings` of the status, until the GDS stops.
+- The packet types are those of the dictionary: a project whose `ComCfg.Apid` gives `FW_PACKET_PACKETIZED_TLM`
+  or another type a value of its own has its packets decoded and its commands and files sent with that value
+  (`PacketType::in_dictionary`); they were `gds.unknown_packet` records.
 - The time base and the time context of a flight time are kept up to 32 bits (`FwTimeBaseStoreType`,
   `FwTimeContextStoreType`); a value beyond 32 bits is a decode error, and a data product with such a value
   is listed as not valid, with that error.

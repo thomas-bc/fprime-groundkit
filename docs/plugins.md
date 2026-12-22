@@ -157,6 +157,9 @@ the option `apid`.
   (here the application identifier of the Space Packet), or both. A packet type is written
   `packet_type: Some(PacketType(0x10))`; `PacketType::EVENT` and the like name the ones of F Prime. A rule with metadata wins over a packet type
   alone. Two rules that can take the same packet with equal precedence stop the start, naming both plugins.
+- The constants of `PacketType` are the values of F Prime as distributed. A rule that names one takes the
+  packets of the value the dictionary gives that type in `ComCfg.Apid`; an encoder writes
+  `PacketType::COMMAND.in_dictionary(dict)`.
 - A decoder may return several records for one packet; `raw` of each is the bytes of that item.
 - An error, or a panic, becomes a `gds.decode_error` record with the reason and the packet. The link goes on.
 - Put the text to show in the body: an old run is displayed from what was stored.

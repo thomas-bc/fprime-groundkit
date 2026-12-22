@@ -78,3 +78,31 @@ async fn invalid_commands_are_rejected_and_recorded_but_not_sent() {
     assert!(records.iter().all(|r| r.body["outcome"] == "rejected"));
     assert_eq!(records[1].body["request"], json!({"name": "T.c.NOPE"}));
 }
+
+/// The dictionary of a project that gives the packet types other values than F Prime does.
+fn other_packet_types() -> Dictionary {
+    let mut json: groundkit_core::serde_json::Value = groundkit_core::serde_json::from_str(DICTIONARY).unwrap();
+    let constant = |name: &str, value: u32| json!({"name": name, "value": value});
+    json["typeDefinitions"].as_array_mut().unwrap().push(json!({
+        "kind": "enum",
+        "qualifiedName": "ComCfg.Apid",
+        "representationType": {"name": "U16", "kind": "integer", "size": 16, "signed": false},
+        "enumeratedConstants": [
+            constant("FW_PACKET_COMMAND", 16),
+            constant("FW_PACKET_TELEM", 1),
+            constant("FW_PACKET_LOG", 2),
+            constant("FW_PACKET_FILE", 3),
+            constant("FW_PACKET_PACKETIZED_TLM", 32),
+        ],
+        "default": "ComCfg.Apid.FW_PACKET_COMMAND",
+    }));
+    Dictionary::parse("apid.json", &json.to_string()).unwrap()
+}
+
+#[tokio::test]
+async fn a_command_packet_has_the_packet_type_the_dictionary_gives_it() {
+    let gds = FakeGds::start(&[&groundkit_commands::CommandsPlugin], other_packet_types()).await.unwrap();
+    gds.core.uplink.send("command", &json!({"name": "T.c.NO_OP"}), "test").await.unwrap();
+    // `FW_PACKET_COMMAND` is 16 in this dictionary, then the opcode.
+    assert_eq!(gds.link.sent(), [LengthFraming::frame(&[0, 16, 0, 0, 1, 0])]);
+}

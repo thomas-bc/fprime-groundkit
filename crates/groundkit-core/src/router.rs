@@ -32,7 +32,12 @@ pub struct Router {
 impl Router {
     /// `decoders` are the built decoders with their owning plugin (`Registry::build_decoders`).
     pub fn new(decoders: &[(String, Arc<dyn Decoder>)], dict: &Dictionary) -> Router {
-        let mut rules: Vec<_> = decoders.iter().map(|(_, d)| (d.matches(), d.clone())).collect();
+        // A rule names a packet type by its usual value; the dictionary says what it is on this link.
+        let in_dictionary = |mut rule: PacketMatch| {
+            rule.packet_type = rule.packet_type.map(|t| t.in_dictionary(dict));
+            rule
+        };
+        let mut rules: Vec<_> = decoders.iter().map(|(_, d)| (in_dictionary(d.matches()), d.clone())).collect();
         rules.sort_by_key(|(rule, _)| std::cmp::Reverse((rule.meta.len(), rule.packet_type.is_some())));
         let descriptor_bits = match dict.config_type("FwPacketDescriptorType", Type::U16) {
             Type::Int { bits, .. } => bits,

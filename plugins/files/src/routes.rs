@@ -274,7 +274,7 @@ async fn cancel_packet(Ctx(ctx): Ctx<Context>, Extension(shared): Files) -> Resu
         return Err(error(StatusCode::CONFLICT, "conflict", message));
     }
     let bytes =
-        crate::packet::encode(crate::packet::descriptor_bytes(&ctx.dictionary), 0, &crate::packet::FilePacket::Cancel);
+        crate::packet::encode(&crate::packet::descriptor(&ctx.dictionary), 0, &crate::packet::FilePacket::Cancel);
     match ctx.uplink.send_packet(&bytes, &Default::default(), "files", false).await {
         Ok(_) => Ok(Json(json!({ "sequence": 0 }))),
         Err(e) => Err(error(StatusCode::SERVICE_UNAVAILABLE, "link_down", e.to_string())),

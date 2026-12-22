@@ -112,3 +112,41 @@ async fn a_time_base_and_context_wider_than_the_defaults_are_kept() {
     );
     assert_eq!(samples[0].body["value"], 256);
 }
+
+/// The dictionary of a project that gives the packet types other values than F Prime does.
+fn other_packet_types() -> Dictionary {
+    let mut json: groundkit_core::serde_json::Value = groundkit_core::serde_json::from_str(DICTIONARY).unwrap();
+    let constant = |name: &str, value: u32| json!({"name": name, "value": value});
+    json["typeDefinitions"].as_array_mut().unwrap().push(json!({
+        "kind": "enum",
+        "qualifiedName": "ComCfg.Apid",
+        "representationType": {"name": "U16", "kind": "integer", "size": 16, "signed": false},
+        "enumeratedConstants": [
+            constant("FW_PACKET_COMMAND", 16),
+            constant("FW_PACKET_TELEM", 1),
+            constant("FW_PACKET_LOG", 2),
+            constant("FW_PACKET_FILE", 3),
+            constant("FW_PACKET_PACKETIZED_TLM", 32),
+        ],
+        "default": "ComCfg.Apid.FW_PACKET_COMMAND",
+    }));
+    Dictionary::parse("apid.json", &json.to_string()).unwrap()
+}
+
+#[tokio::test]
+async fn a_telemetry_packet_has_the_packet_type_the_dictionary_gives_it() {
+    let gds = FakeGds::start(&[&groundkit_channels::ChannelsPlugin], other_packet_types()).await.unwrap();
+    let label = [0, 2, b'h', b'i', 0, 0, 0, 0, 0, 0];
+    let values = [&label[..], &[0, 0, 0, 9], &1.25f32.to_be_bytes()].concat();
+    // `FW_PACKET_PACKETIZED_TLM` is 32 in this dictionary: 4 is no packet type of it.
+    gds.receive(&[&[0, 32, 0, 1][..], &TIME, &values].concat()).await;
+    gds.receive(&[&[0, 4, 0, 1][..], &TIME, &values].concat()).await;
+    // A type the dictionary leaves at its usual value.
+    gds.receive(&channel(768, &[0, 0, 0, 10])).await;
+
+    let samples = gds.records(&["fprime.channel"]).await;
+    let got: Vec<_> = samples.iter().map(|r| (r.id.unwrap(), r.body["value"].clone())).collect();
+    assert_eq!(got, [(770, json!("hi")), (768, json!(9)), (769, json!(1.25)), (768, json!(10))]);
+    let unknown = gds.records(&["gds.unknown_packet"]).await;
+    assert_eq!(unknown.iter().map(|r| r.body["packet_type"].clone()).collect::<Vec<_>>(), [json!(4)]);
+}

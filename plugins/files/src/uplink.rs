@@ -275,9 +275,9 @@ impl UplinkHandler {
 
     /// Send one packet. No answer within the time-out is no progress (FIL-5).
     async fn send(&self, ctx: &Context, sent: &mut Progress, file_packet: FilePacket) -> Result<(), Stop> {
-        let descriptor = packet::descriptor_bytes(&ctx.dictionary);
+        let descriptor = packet::descriptor(&ctx.dictionary);
         let bytes = match self.options.cfdp {
-            None => packet::encode(descriptor, sent.seq, &file_packet),
+            None => packet::encode(&descriptor, sent.seq, &file_packet),
             // The same packet type field, then the PDU: `CfdpManager` takes it off before it reads the PDU.
             Some(entities) => {
                 let header = pdu::Header {
@@ -300,8 +300,7 @@ impl UplinkHandler {
                     FilePacket::Cancel => (eof(pdu::CANCELED), Vec::new()),
                 };
                 // The packet type, in the bytes of the descriptor, then the PDU.
-                let kind = u64::from(groundkit_core::PacketType::FILE.0).to_be_bytes();
-                let mut bytes = kind[8 - descriptor.min(8)..].to_vec();
+                let mut bytes = descriptor;
                 bytes.extend(pdu::encode(pdu::WIDTH, &header, &pdu, &data).map_err(Stop::Failed)?);
                 bytes
             }
