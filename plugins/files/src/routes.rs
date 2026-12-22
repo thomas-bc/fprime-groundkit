@@ -108,6 +108,9 @@ impl Upload {
                 _ => return Err("Specify packet numbers as comma-separated list".into()),
             }
         }
+        if options.cfdp.is_some() && !packets.is_empty() {
+            return Err("packets cannot be selected with protocol cfdp: a class 1 transfer sends the whole file".into());
+        }
         packets.sort_unstable();
         packets.dedup();
         if self.chunk.is_some_and(|chunk| chunk == 0 || chunk > usize::from(u16::MAX)) {
@@ -189,7 +192,15 @@ async fn upload(
     let options = shared.options(&ctx)?;
     let invalid = |message: String| error(StatusCode::UNPROCESSABLE_ENTITY, "invalid", message);
     let directory = options.uplink_dir().map_err(no_directory)?;
-    let fits = |chunk| crate::chunk_fits(chunk, ctx.uplink.max_packet(), ctx.uplink.packet_limit(), &ctx.dictionary);
+    let fits = |chunk| {
+        crate::chunk_fits(
+            chunk,
+            options.cfdp.is_some(),
+            ctx.uplink.max_packet(),
+            ctx.uplink.packet_limit(),
+            &ctx.dictionary,
+        )
+    };
     let mut transfer = upload.validated(&options, &directory, fits).map_err(invalid)?;
     // Before the content is read, with the size the request announces if it does, and again with its
     // size as it arrives.
@@ -248,6 +259,10 @@ async fn resume(Ctx(ctx): Ctx<Context>, Extension(shared): Files) -> Result<Json
 /// no file is being sent, and the index starts again at zero at the end of each file. While a file is being sent
 /// it is refused: the flight side would drop the rest of the file, and the page disables its button then.
 async fn cancel_packet(Ctx(ctx): Ctx<Context>, Extension(shared): Files) -> Result<Json<Value>, ApiError> {
+    if shared.options(&ctx)?.cfdp.is_some() {
+        let message = "no cancel packet with protocol cfdp: cancel the uplink in the queue instead";
+        return Err(error(StatusCode::CONFLICT, "conflict", message));
+    }
     if shared.state().uplinks.iter().any(|t| t.state == TransferState::Transferring) {
         let message = "a file is being sent: cancel that uplink instead";
         return Err(error(StatusCode::CONFLICT, "conflict", message));

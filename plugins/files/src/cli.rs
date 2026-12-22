@@ -111,8 +111,13 @@ fn refusal(error: ClientError) -> Result<String> {
     }
 }
 
+/// Flight events that end the wait of `fprime-gk file-uplink` with a receipt: of `FileUplink`, and of
+/// `CfdpManager` (option `protocol = cfdp` of the GDS).
+const FLIGHT_RECEIPTS: [&str; 2] = ["FileReceived", "RxFileTransferCompleted"];
+
 /// Flight events that end the wait of `fprime-gk file-uplink` with a failure.
-const FLIGHT_FAILURES: [&str; 7] = [
+const FLIGHT_FAILURES: [&str; 8] = [
+    "RxFileTransferFailed",
     "FileOpenError",
     "FileWriteError",
     "PacketOutOfBounds",
@@ -265,7 +270,7 @@ async fn wait_confirmed(api: &Client, mut after: String, deadline: tokio::time::
         let page = api.get("/records", &[("kind", kinds::EVENT), ("after_seq", &after)]).await?;
         for record in page["records"].as_array().into_iter().flatten() {
             let line = || groundkit_core::visible(&groundkit_core::event_line(record)).into_owned();
-            if ends(record, &["FileReceived"]) {
+            if ends(record, &FLIGHT_RECEIPTS) {
                 groundkit_core::out!("Flight software confirmed receipt: {}", line());
                 return Ok(ExitCode::SUCCESS);
             }

@@ -767,3 +767,502 @@ async fn an_upload_announced_as_more_than_the_queue_has_room_for_is_refused_at_o
     assert_eq!(server.announce(room + 1).await, "HTTP/1.1 413");
     server.healthy();
 }
+
+// CFDP class 1 (`protocol = cfdp`): the test is `CfdpManager`.
+
+use groundkit_files::cfdp::pdu::{self, Header, Pdu};
+
+/// The flight side sends from entity 42 to the ground, entity 100.
+fn flight(transaction: u64) -> Header {
+    Header { source_entity: 42, destination_entity: 100, transaction, acknowledged: false }
+}
+
+/// A packet of the flight side: the packet type, then the PDU.
+fn cfdp(transaction: u64, pdu: &Pdu, data: &[u8]) -> Vec<u8> {
+    [&FILE_PACKET.to_be_bytes()[..], &pdu::encode(&flight(transaction), pdu, data).unwrap()].concat()
+}
+
+fn metadata(transaction: u64, size: u64, destination: &str) -> Vec<u8> {
+    let pdu = Pdu::Metadata {
+        size,
+        source: "/flight/src.bin".into(),
+        destination: destination.into(),
+        modular_checksum: true,
+    };
+    cfdp(transaction, &pdu, &[])
+}
+
+fn file_data(transaction: u64, offset: u64, chunk: &[u8]) -> Vec<u8> {
+    cfdp(transaction, &Pdu::FileData { offset, length: chunk.len() }, chunk)
+}
+
+fn eof(transaction: u64, chunks: &[&[u8]]) -> Vec<u8> {
+    let size = chunks.concat().len() as u64;
+    cfdp(transaction, &Pdu::Eof { condition: 0, checksum: checksum(chunks), size }, &[])
+}
+
+/// The packets of a file of `fixtures/cfdp`, as captured from `Ref` with `CfdpManager`.
+fn captured(file: &str) -> Vec<Vec<u8>> {
+    let bytes = fixture(file);
+    let (mut packets, mut at) = (Vec::new(), 0);
+    while at < bytes.len() {
+        let length = u16::from_be_bytes([bytes[at], bytes[at + 1]]) as usize;
+        packets.push(bytes[at + 2..at + 2 + length].to_vec());
+        at += 2 + length;
+    }
+    packets
+}
+
+fn fixture(file: &str) -> Vec<u8> {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/cfdp").join(file);
+    std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
+}
+
+impl Server {
+    /// Wait for the downlink named `name` to reach `state`.
+    async fn downlink(&self, name: &str, state: &str) -> Value {
+        for _ in 0..3000 {
+            let transfers = self.downlinks().await;
+            if let Some(found) = transfers.into_iter().rev().find(|t| t["name"] == name && t["state"] == state) {
+                return found;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        panic!("no {state} downlink named {name:?} in {:?}", self.downlinks().await);
+    }
+
+    /// Wait for a report of a problem or of a packet that was not decoded that holds `text`.
+    async fn report(&self, text: &str) {
+        for _ in 0..3000 {
+            if self.reports().await.iter().any(|report| report.contains(text)) {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        panic!("no report with {text:?} in {:?}", self.reports().await);
+    }
+
+    async fn reports(&self) -> Vec<String> {
+        let reports = self.gds.records(&["fprime.file.problem", "gds.decode_error"]).await;
+        reports.iter().map(|r| r.body.to_string()).collect()
+    }
+}
+
+/// The files `Ref` sent, packet for packet as it sent them, are the files it had.
+#[tokio::test]
+async fn cfdp_downlinks_captured_from_ref_give_the_files_it_sent() {
+    use sha2::Digest;
+    let server = Server::start("cfdp-captured", &[("protocol", "cfdp")]).await;
+    let sums = String::from_utf8(fixture("files.sha256")).unwrap();
+    for (name, pdus) in [("few", 3), ("segment", 3), ("segment-plus-1", 4), ("large", 308)] {
+        let packets = captured(&format!("downlink/{name}.pdus"));
+        assert_eq!(packets.len(), pdus, "{name}");
+        for packet in &packets {
+            assert_eq!(packet[..2], FILE_PACKET.to_be_bytes());
+            server.gds.receive(packet).await;
+        }
+        // `SendFile` named the destination `downlink/<name>.bin`.
+        let kept = format!("downlink_{name}.bin");
+        let transfer = server.downlink(&kept, "finished").await;
+        let content = std::fs::read(server.store.join("downlink").join(&kept)).unwrap();
+        assert_eq!((&transfer["size"], &transfer["done"]), (&json!(content.len()), &json!(content.len())));
+        assert_eq!(transfer["source"], format!("{name}.bin"));
+        let sum: String = sha2::Sha256::digest(&content).iter().map(|byte| format!("{byte:02x}")).collect();
+        assert!(sums.contains(&format!("{sum}  {name}.bin")), "{name}: {sum}");
+    }
+    assert_eq!(server.reports().await, Vec::<String>::new());
+    assert_eq!(names(&server.store.join("downlink/.partial")), Vec::<String>::new());
+    assert!(server.gds.records(&["fprime.file.packet"]).await.is_empty());
+    server.healthy();
+}
+
+/// FIL-2, FIL-3 over CFDP: PDUs lost, late, repeated or wrong, two files at once, and names and sizes
+/// the flight side chooses.
+#[tokio::test]
+async fn cfdp_downlinks_with_pdus_lost_reordered_or_wrong_end_as_the_right_file_or_none() {
+    let server = Server::start("cfdp-downlink", &[("protocol", "cfdp"), ("timeout", "1.5")]).await;
+    let (a, b, c) = (&[b'A'; 300][..], &[b'B'; 300][..], &[b'C'; 77][..]);
+    let whole = [a, b, c];
+    let mut corrupt = b.to_vec();
+    corrupt[0] = b'X';
+    let cancel = cfdp(13, &Pdu::Eof { condition: pdu::CANCELED, checksum: 0, size: 300 }, &[]);
+    let fault = cfdp(14, &Pdu::Eof { condition: 4, checksum: 0, size: 300 }, &[]);
+    let wrong_size = cfdp(15, &Pdu::Eof { condition: 0, checksum: checksum(&whole), size: 600 }, &[]);
+    let crc32 = Pdu::Metadata { size: 77, source: "s".into(), destination: "crc.bin".into(), modular_checksum: true };
+    let mut crc32 = cfdp(16, &crc32, &[]);
+    // The checksum type is the low half of the byte after the directive code: 3 is CRC-32.
+    crc32[2 + 16 + 1] |= 3;
+    let other = |code: u8| [&FILE_PACKET.to_be_bytes()[..], &[0x20, 0, 3, 0, 42, 30, 100, code, 0, 0]].concat();
+    let elsewhere = Header { destination_entity: 101, ..flight(31) };
+    let elsewhere = [
+        &FILE_PACKET.to_be_bytes()[..],
+        &pdu::encode(&elsewhere, &Pdu::FileData { offset: 0, length: 77 }, c).unwrap(),
+    ]
+    .concat();
+    let class_2 = Header { acknowledged: true, ..flight(17) };
+    let mut class_2 = pdu::encode(&class_2, &Pdu::FileData { offset: 0, length: 77 }, c).unwrap();
+    // The transmission mode is bit 2 of the first byte: 0 is acknowledged.
+    class_2[0] &= !0x04;
+    let class_2 = [&FILE_PACKET.to_be_bytes()[..], &class_2].concat();
+    type Case<'a> = (&'a str, Vec<Vec<u8>>, Option<(&'a str, &'a str)>, Option<&'a str>);
+    let cases: Vec<Case> = vec![
+        // (what, packets, the transfer expected and its state, text expected in a report or the reason)
+        (
+            "a good file",
+            vec![
+                metadata(1, 677, "good.bin"),
+                file_data(1, 0, a),
+                file_data(1, 300, b),
+                file_data(1, 600, c),
+                eof(1, &whole),
+            ],
+            Some(("good.bin", "finished")),
+            None,
+        ),
+        (
+            "data out of order, twice, and after the EOF PDU",
+            vec![
+                file_data(2, 300, b),
+                metadata(2, 677, "order.bin"),
+                file_data(2, 0, a),
+                file_data(2, 0, a),
+                eof(2, &whole),
+                file_data(2, 600, c),
+            ],
+            Some(("order.bin", "finished")),
+            None,
+        ),
+        (
+            "no Metadata PDU",
+            vec![file_data(3, 0, a), file_data(3, 300, b), file_data(3, 600, c), eof(3, &whole)],
+            Some(("cfdp-42-3", "finished")),
+            Some("no Metadata PDU was received"),
+        ),
+        ("a PDU after the end", vec![file_data(3, 0, a)], None, Some("a transfer that has ended")),
+        ("an empty file", vec![metadata(4, 0, "empty.bin"), eof(4, &[])], Some(("empty.bin", "finished")), None),
+        (
+            "lost file data",
+            vec![metadata(5, 677, "lost.bin"), file_data(5, 0, a), file_data(5, 600, c), eof(5, &whole)],
+            Some(("lost.bin", "failed")),
+            Some("file data was lost"),
+        ),
+        (
+            "corrupted file data",
+            vec![
+                metadata(6, 677, "corrupt.bin"),
+                file_data(6, 0, a),
+                file_data(6, 300, &corrupt),
+                file_data(6, 600, c),
+                eof(6, &whole),
+            ],
+            Some(("corrupt.bin", "failed")),
+            Some("file data was lost"),
+        ),
+        (
+            "no EOF PDU",
+            vec![metadata(7, 677, "eof.bin"), file_data(7, 0, a), file_data(7, 300, b), file_data(7, 600, c)],
+            Some(("eof.bin", "failed")),
+            Some("no EOF PDU"),
+        ),
+        (
+            "two files at once",
+            vec![
+                metadata(8, 600, "one.bin"),
+                metadata(9, 377, "two.bin"),
+                file_data(8, 0, a),
+                file_data(9, 0, a),
+                file_data(9, 300, c),
+                eof(9, &[a, c]),
+                file_data(8, 300, b),
+                eof(8, &[a, b]),
+            ],
+            Some(("one.bin", "finished")),
+            None,
+        ),
+        // The same sequence number from another entity is another transfer.
+        (
+            "data past the file size",
+            vec![metadata(10, 10, "past.bin"), file_data(10, 0, a)],
+            Some(("past.bin", "failed")),
+            Some("ends after the file size"),
+        ),
+        (
+            "a Metadata PDU that says less than was received",
+            vec![file_data(11, 0, a), metadata(11, 10, "less.bin")],
+            Some(("less.bin", "failed")),
+            Some("the Metadata PDU says 10 bytes"),
+        ),
+        (
+            "an EOF PDU that says less than was received",
+            vec![file_data(12, 0, a), file_data(12, 300, b), eof(12, &[a])],
+            Some(("", "failed")),
+            Some("the EOF PDU says 300 bytes"),
+        ),
+        (
+            "a canceled file",
+            vec![metadata(13, 300, "cancel.bin"), file_data(13, 0, a), cancel],
+            Some(("cancel.bin", "canceled")),
+            None,
+        ),
+        (
+            "a fault of the flight side",
+            vec![metadata(14, 300, "fault.bin"), file_data(14, 0, a), fault],
+            Some(("fault.bin", "failed")),
+            Some("CFDP condition code 4"),
+        ),
+        (
+            "an EOF PDU of another size than the Metadata PDU",
+            vec![
+                metadata(15, 677, "size.bin"),
+                file_data(15, 0, a),
+                file_data(15, 300, b),
+                file_data(15, 600, c),
+                wrong_size,
+            ],
+            Some(("size.bin", "failed")),
+            Some("the EOF PDU says 600 bytes, the Metadata PDU 677"),
+        ),
+        (
+            "another checksum than the modular one",
+            vec![crc32, file_data(16, 0, c), eof(16, &[c])],
+            Some(("crc.bin", "failed")),
+            Some("not the modular one"),
+        ),
+        ("a class 2 transfer", vec![class_2, eof(17, &[c])], Some(("", "failed")), Some("only class 1 is supported")),
+        (
+            "a name outside the storage",
+            vec![metadata(20, 77, "../../../outside.bin"), file_data(20, 0, c), eof(20, &[c])],
+            Some((".._.._.._outside.bin", "finished")),
+            None,
+        ),
+        (
+            "an unusable name",
+            vec![metadata(21, 77, ".."), file_data(21, 0, c), eof(21, &[c])],
+            Some(("", "failed")),
+            None,
+        ),
+        ("an empty name", vec![metadata(22, 77, ""), file_data(22, 0, c), eof(22, &[c])], Some(("", "failed")), None),
+        (
+            "a name that is taken",
+            vec![metadata(23, 77, "good.bin"), file_data(23, 0, c), eof(23, &[c])],
+            Some(("good.bin.1", "finished")),
+            None,
+        ),
+        ("an ACK PDU", vec![other(6)], None, Some("Ack PDU ignored: only class 1 is supported")),
+        ("a NAK PDU", vec![other(8)], None, Some("Nak PDU ignored")),
+        ("a Finished PDU", vec![other(5)], None, Some("Finished PDU ignored")),
+        ("a Keep Alive PDU", vec![other(12)], None, Some("KeepAlive PDU ignored")),
+        ("a Prompt PDU", vec![other(9)], None, Some("Prompt PDU ignored")),
+        ("a PDU for another entity", vec![elsewhere], None, Some("for entity 101; this ground is entity 100")),
+        ("an F Prime file packet", vec![start(0, 677, b"s", b"fprime.bin")], None, Some("CFDP PDU")),
+        (
+            "a packet type and nothing else",
+            vec![FILE_PACKET.to_be_bytes().to_vec()],
+            None,
+            Some("0 bytes are no CFDP PDU"),
+        ),
+        (
+            "a PDU and one more byte",
+            vec![[metadata(24, 77, "more.bin"), vec![0]].concat()],
+            None,
+            Some("its length field says"),
+        ),
+    ];
+    for (what, packets, expected, report) in cases {
+        for packet in &packets {
+            server.gds.receive(packet).await;
+        }
+        let mut reason = String::new();
+        if let Some((name, state)) = expected {
+            reason = server.downlink(name, state).await["reason"].to_string();
+        }
+        if let Some(report) = report.filter(|report| !reason.contains(report)) {
+            server.report(report).await;
+        }
+        let ended_well = expected.is_none_or(|(_, state)| state == "finished" || state == "canceled");
+        assert!(ended_well || reason != "null", "{what}: no reason");
+        server.healthy();
+    }
+    server.downlink("two.bin", "finished").await;
+
+    // Only a file that came whole has a name in the directory, and nothing is left of the others.
+    let downlink = server.store.join("downlink");
+    let expected: Vec<(&str, Vec<u8>)> = vec![
+        (".._.._.._outside.bin", c.to_vec()),
+        ("cfdp-42-3", whole.concat()),
+        ("empty.bin", Vec::new()),
+        ("good.bin", whole.concat()),
+        ("good.bin.1", c.to_vec()),
+        ("one.bin", [a, b].concat()),
+        ("order.bin", whole.concat()),
+        ("two.bin", [a, c].concat()),
+    ];
+    let kept: Vec<String> = names(&downlink).into_iter().filter(|name| name != ".partial").collect();
+    assert_eq!(kept, expected.iter().map(|(name, _)| *name).collect::<Vec<_>>());
+    for (name, content) in expected {
+        assert_eq!(std::fs::read(downlink.join(name)).unwrap(), content, "{name}");
+    }
+    assert_eq!(names(&downlink.join(".partial")), Vec::<String>::new());
+    assert!(!server.store.join("outside.bin").exists() && !server.store.parent().unwrap().join("outside.bin").exists());
+    assert!(server.gds.records(&["fprime.file.packet"]).await.is_empty());
+    let progress = server.gds.records(&["fprime.file.downlink"]).await;
+    assert!(!progress.is_empty() && progress.iter().all(|r| r.entity.is_some()));
+    server.healthy();
+}
+
+/// `spacepackets` 0.19 panics on some PDUs. Every transfer here has one PDU cut at some length or with
+/// one byte changed: nothing faults, and every file kept is the file that was sent.
+#[tokio::test]
+async fn cfdp_pdus_cut_or_changed_fault_nothing_and_give_no_wrong_file() {
+    let server = Server::start("cfdp-malformed", &[("protocol", "cfdp"), ("timeout", "0.3")]).await;
+    let content: Vec<u8> = (1..=10).collect();
+    let transfer = |trial: u64| {
+        [metadata(trial, 10, &format!("t{trial:04}.bin")), file_data(trial, 0, &content), eof(trial, &[&content])]
+    };
+    // (the PDU of the transfer that is changed, where, and how: `None` cuts it there)
+    let mut changes: Vec<(usize, usize, Option<u8>)> = Vec::new();
+    for (which, packet) in transfer(0).iter().enumerate() {
+        for at in 2..packet.len() {
+            changes.push((which, at, None));
+            changes.extend([0x01, 0x80, 0xff].map(|mask| (which, at, Some(mask))));
+        }
+    }
+    for (batch, changes) in changes.chunks(12).enumerate() {
+        for (index, (which, at, mask)) in changes.iter().enumerate() {
+            let mut packets = transfer((batch * 12 + index) as u64 + 1);
+            match mask {
+                Some(mask) => packets[*which][*at] ^= mask,
+                None => packets[*which].truncate(*at),
+            }
+            for packet in &packets {
+                server.gds.receive(packet).await;
+            }
+        }
+        // A transfer that cannot end is given up after the time-out; at most 16 are in progress.
+        wait_for!(
+            "the transfers to end",
+            server.downlinks().await.iter().all(|t| t["state"] != "transferring").then_some(())
+        );
+    }
+    server.healthy();
+    let downlink = server.store.join("downlink");
+    let kept: Vec<String> = names(&downlink).into_iter().filter(|name| name != ".partial").collect();
+    // A change of the name, or of a byte nothing reads, still gives the file.
+    assert!(kept.len() > 100 && kept.len() < changes.len(), "{} files of {} transfers", kept.len(), changes.len());
+    for name in &kept {
+        assert_eq!(std::fs::read(downlink.join(name)).unwrap(), content, "{name}");
+    }
+    assert_eq!(names(&downlink.join(".partial")), Vec::<String>::new());
+    let refused = server.gds.records(&["gds.decode_error"]).await;
+    assert!(refused.len() > 100, "{} decode errors", refused.len());
+    assert!(
+        !refused.iter().any(|r| r.body.to_string().contains("panic")),
+        "a panic was caught: the checks before the decoding missed it"
+    );
+}
+
+/// The PDUs of an uplink, without the packet type: what each says, and its file data.
+fn uplinked(server: &Server) -> Vec<(Header, Pdu, Vec<u8>)> {
+    let decoded = |packet: &Vec<u8>| {
+        let (header, pdu) = pdu::decode(packet).unwrap();
+        let data = match pdu {
+            Pdu::FileData { length, .. } => packet[packet.len() - length..].to_vec(),
+            _ => Vec::new(),
+        };
+        (header, pdu, data)
+    };
+    server.sent().iter().map(decoded).collect()
+}
+
+/// An event of `CfdpManager` about the reception of `transaction` from entity 100.
+async fn cfdp_event(server: &Server, name: &str, severity: &str, transaction: u64) {
+    let args = json!({"seqNum": transaction, "transactionSeq": transaction, "srcEid": 100});
+    let name = format!("FileHandlingCfdp.cfdpManager.{name}");
+    let body = json!({"name": name, "severity": severity, "args": args, "display_text": "text"});
+    let record = groundkit_core::NewRecord::new("fprime.event", body);
+    server.gds.context("events").records.publish(record).await.unwrap();
+}
+
+/// FIL-1 over CFDP: the files captured with `Ref` go up as the PDUs `Ref` accepted, and the events of
+/// `CfdpManager` say how an uplink ended.
+#[tokio::test]
+async fn cfdp_uplinks_send_metadata_file_data_and_eof_and_end_as_the_flight_side_says() {
+    let server = Server::start("cfdp-uplink", &[("protocol", "cfdp"), ("cooldown", "0.001")]).await;
+    let mut transactions = Vec::new();
+    for name in ["empty", "few", "segment", "segment-plus-1"] {
+        let (content, before) = (fixture(&format!("{name}.bin")), server.sent().len());
+        let destination = format!("uplink-{name}.bin");
+        assert_eq!(server.upload(&[("name", "ground.bin"), ("destination", &destination)], &content).await.0, 200);
+        // Metadata, the file in segments of 981 bytes, EOF.
+        let count = 2 + content.len().div_ceil(981);
+        wait_for!(format!("the PDUs of {name}"), (server.sent().len() == before + count).then_some(()));
+        let ours = uplinked(&server)[before..].to_vec();
+        let header = ours[0].0;
+        assert_eq!((header.source_entity, header.destination_entity, header.acknowledged), (100, 42, false));
+        assert!(ours.iter().all(|(other, ..)| *other == header) && !transactions.contains(&header.transaction));
+        transactions.push(header.transaction);
+        let Pdu::Metadata { size, destination: named, modular_checksum: true, .. } = &ours[0].1 else {
+            panic!("{name}: {:?}", ours[0].1)
+        };
+        assert_eq!((*size, named), (content.len() as u64, &destination));
+        // What follows the Metadata PDU says what the PDUs `Ref` accepted say.
+        let theirs: Vec<_> = captured(&format!("uplink/{name}.pdus"))
+            .iter()
+            .map(|packet| (pdu::decode(&packet[2..]).unwrap().1, packet.clone()))
+            .collect();
+        assert_eq!(theirs.len(), ours.len(), "{name}");
+        for ((our, data), (their, packet)) in ours.iter().map(|(_, pdu, data)| (pdu, data)).zip(&theirs).skip(1) {
+            assert_eq!(our, their, "{name}");
+            assert_eq!(data[..], packet[packet.len() - data.len()..], "{name}");
+        }
+        // Every packet starts with the packet type; the PDU follows.
+        let raw: Vec<u8> = server.gds.link.sent().iter().flat_map(|frame| frame.to_vec()).collect();
+        assert_eq!(raw[2..6], [0, 3, 0x24, 0]);
+    }
+    // An event about another transaction says nothing of this one, and without one the file was sent.
+    cfdp_event(&server, "RxFileTransferCompleted", "ACTIVITY_HI", transactions[3] + 100).await;
+    wait_for!("segment-plus-1 to end", (server.uplink("ground.bin").await["state"] == "sent").then_some(()));
+
+    // The flight software holds five receptions at a time: the sixth file would wait in the queue.
+    let server = Server::start("cfdp-events", &[("protocol", "cfdp"), ("cooldown", "0.001")]).await;
+    let upload = |destination: &'static str| {
+        let server = &server;
+        async move {
+            let before = server.sent().len();
+            assert_eq!(server.upload(&[("name", "e.bin"), ("destination", destination)], &[7; 2000]).await.0, 200);
+            wait_for!("its PDUs", (server.sent().len() == before + 5).then_some(()));
+            uplinked(server).last().unwrap().0.transaction
+        }
+    };
+    let transaction = upload("/flight/done.bin").await;
+    cfdp_event(&server, "RxFileTransferCompleted", "ACTIVITY_HI", transaction).await;
+    wait_for!("the receipt", (server.uplink("e.bin").await["state"] == "finished").then_some(()));
+    for name in ["RxFileTransferFailed", "RxTransactionLimitReached"] {
+        let transaction = upload("/flight/failed.bin").await;
+        cfdp_event(&server, name, "WARNING_LO", transaction).await;
+        let failed = wait_for!(name, Some(server.uplink("e.bin").await).filter(|t| t["state"] == "failed"));
+        assert!(failed["reason"].as_str().unwrap().contains(name), "{failed}");
+    }
+
+    // What class 1 cannot do is refused with the reason, and what it can do differently is done.
+    let (status, message) =
+        server.upload(&[("name", "p.bin"), ("destination", "p.bin"), ("packets", "1,2")], &[7; 600]).await;
+    assert_eq!(status, 422, "{message}");
+    assert!(message.as_str().unwrap().contains("packets cannot be selected with protocol cfdp"), "{message}");
+    let (status, answer) = server.post("/uplink/cancel-packet").await;
+    assert_eq!(status, 409);
+    assert!(answer["error"]["message"].as_str().unwrap().contains("protocol cfdp"), "{answer}");
+    // A canceled uplink ends with an EOF PDU that says so, for the flight side to drop what it has.
+    let server =
+        Server::start("cfdp-cancel", &[("protocol", "cfdp"), ("cooldown", "0.02"), ("chunk-size", "100")]).await;
+    assert_eq!(server.upload(&[("name", "c.bin"), ("destination", "c.bin")], &vec![7; 50_000]).await.0, 200);
+    wait_for!("c.bin to start", (server.uplink("c.bin").await["done"].as_u64() > Some(0)).then_some(()));
+    let id = server.uplink("c.bin").await["id"].as_str().unwrap().to_string();
+    assert_eq!(server.post(&format!("/uplink/{id}/cancel")).await.0, 200);
+    wait_for!("c.bin to be canceled", (server.uplink("c.bin").await["state"] == "canceled").then_some(()));
+    let (_, last, _) =
+        wait_for!("the EOF PDU", uplinked(&server).pop().filter(|(_, pdu, _)| matches!(pdu, Pdu::Eof { .. })));
+    let Pdu::Eof { condition, size, .. } = last else { unreachable!() };
+    assert!(condition == pdu::CANCELED && size > 0 && size < 50_000, "{last:?}");
+    server.healthy();
+}
