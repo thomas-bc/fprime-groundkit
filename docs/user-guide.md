@@ -238,6 +238,15 @@ These reach the GDS at `--url` (default: the address of `--bind`).
 | `fprime-gk tui` | The same prompt on a screen of three panes: [tui.md](tui.md). |
 
 A command is named in full, as `fprime-gk commands` lists it (`Ref.cmdSeq.CS_RUN`); a name is never completed.
+
+`fprime-gk file-uplink` waits 60 s unless `--timeout <seconds>` says otherwise; `--no-wait` queues the file and
+returns at once. With the defaults (256 bytes per packet, 0.05 s between two packets) a file of about 290 kB or
+more takes longer than that: give a larger `--timeout`. When the wait ends the file is still in the queue and
+its uplink goes on; `fprime-gk files queue` shows it.
+
+When the link drops, the file being sent fails and the queue is paused. It stays paused when the link is back,
+until `fprime-gk files resume` or `Unpause` in the Uplink tab: a file queued meanwhile is not sent, and
+`fprime-gk file-uplink` ends at its timeout. `fprime-gk files queue` and the Uplink tab say `paused`.
 One that is not known is refused with the names that resemble it, first the one command it is the end of.
 
 Without `--wait`, `command-send` ends when the command is written to the link. With `--wait [seconds]` (10
