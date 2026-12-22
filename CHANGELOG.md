@@ -462,6 +462,8 @@ First version.
 - `fprime_groundkit`: `TestApi.send_command` sends arguments given by name (a `dict`) by name; it sent the names
   of the parameters as the values. `uplink_file_and_await_completion` and `uplink_sequence_and_await_completion`
   wait for `RxFileTransferCompleted` when the GDS transfers files by CFDP (they raised `KeyError` for `FileReceived`).
+  They follow their own uplink, and return `False` as soon as it ends without being `finished` (they returned
+  `True` at the receipt of any file, and waited the whole time for one that had failed).
 - `fprime_groundkit`, `TestApi`: `await_file_downlink` called again for a name waits for a second downlink and
   returns its content (it returned the first file at once). A subhistory filter that raises is written to the
   test log and the item still reaches the other histories. After `teardown()` a search raises `RuntimeError`
