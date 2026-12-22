@@ -185,7 +185,16 @@ mod tests {
                 .map(|line| line.split_once(": ").unwrap().1.split_once(": ").unwrap().1.to_string())
         };
         assert_eq!(said("  ip-client: false\n  no-app: False\n"), None);
-        assert_eq!(said("  ip-client: false\n  communication-selection: ip\n").as_deref(), Some("--comm tcp-server"));
+        // The link is then the server, which `fprime-gk` is without an option: only the port is said.
+        assert_eq!(said("  ip-client: false\n  communication-selection: ip\n"), None);
+        assert_eq!(
+            said("  ip-client: false\n  communication-selection: ip\n  ip-port: 50055\n").as_deref(),
+            Some("--comm-tcp-address 127.0.0.1:50055")
+        );
+        assert_eq!(
+            said("  ip-client:\n  communication-selection: ip\n  ip-port: 50055\n").as_deref(),
+            Some("--comm tcp-client --comm-tcp-address 127.0.0.1:50055")
+        );
         assert_eq!(said("  ip-client: true\n  no-app:\n").as_deref(), Some("--comm tcp-client --no-app"));
         std::fs::remove_dir_all(&dir).unwrap();
     }
