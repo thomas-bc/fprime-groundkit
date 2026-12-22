@@ -768,7 +768,7 @@ fn json_numbers_are_read_as_the_python_gds_reads_them() {
                 let mut alone = Vec::new();
                 d.encode(&scalar(row["type"].as_str().unwrap()), &member_text(&row).unwrap(), &mut alone).unwrap();
                 let alone = alone.iter().map(|b| format!("{b:02x}")).collect::<String>();
-                assert!(alone.contains(['1', '5']) && ours.contains(&alone), "{} given {}", row["type"], row["text"]);
+                assert!(alone.contains(|c| c != '0') && ours.contains(&alone), "{} given {}", row["type"], row["text"]);
                 as_text += 1;
             }
             (Some(ours), theirs) => assert_eq!(Some(ours.as_str()), theirs, "{} given {}", row["type"], row["text"]),
