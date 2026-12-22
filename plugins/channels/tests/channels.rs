@@ -84,3 +84,31 @@ async fn a_telemetry_packet_becomes_one_sample_per_channel() {
     assert_eq!(errors[0].body["reason"], "telemetry packet 7 is not in the dictionary");
     assert_eq!(errors.len(), 2);
 }
+
+/// The dictionary with a 32-bit time base and a 16-bit time context.
+fn wide_time() -> Dictionary {
+    let mut json: groundkit_core::serde_json::Value = groundkit_core::serde_json::from_str(DICTIONARY).unwrap();
+    let types = json["typeDefinitions"].as_array_mut().unwrap();
+    for (name, bits) in [("FwTimeBaseStoreType", 32), ("FwTimeContextStoreType", 16)] {
+        let ty = json!({"name": format!("U{bits}"), "kind": "integer", "size": bits, "signed": false});
+        types.push(json!({"kind": "alias", "qualifiedName": name, "type": ty, "underlyingType": ty}));
+    }
+    Dictionary::parse("wide.json", &json.to_string()).unwrap()
+}
+
+/// Time tag of `wide_time`: base 0x00010002, context 0x0102, 1000 s, 500 µs.
+const WIDE_TIME: [u8; 14] = [0, 1, 0, 2, 1, 2, 0, 0, 3, 0xE8, 0, 0, 1, 0xF4];
+
+#[tokio::test]
+async fn a_time_base_and_context_wider_than_the_defaults_are_kept() {
+    let gds = FakeGds::start(&[&groundkit_channels::ChannelsPlugin], wide_time()).await.unwrap();
+    gds.receive(&[&[0, 1, 0, 0, 3, 0][..], &WIDE_TIME, &[0, 0, 1, 0]].concat()).await;
+    let samples = gds.records(&["fprime.channel"]).await;
+    assert_eq!(samples.len(), 1);
+    let time = samples[0].flight_time.unwrap();
+    assert_eq!(
+        (u64::from(time.base), u64::from(time.context), time.seconds, time.microseconds),
+        (65538, 258, 1000, 500)
+    );
+    assert_eq!(samples[0].body["value"], 256);
+}

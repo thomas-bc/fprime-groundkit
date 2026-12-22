@@ -138,9 +138,13 @@ impl Dictionary {
             Some(Type::Int { bits, .. }) => *bits,
             _ => default,
         };
+        let mut field = |name: &str, default: u8| {
+            let value = r.uint(bits(name, default))?;
+            u32::try_from(value).or_else(|_| fail(format!("{name}: {value} does not fit 32 bits")))
+        };
         Ok(Time {
-            base: r.uint(bits("FwTimeBaseStoreType", 16))? as u16,
-            context: r.uint(bits("FwTimeContextStoreType", 8))? as u8,
+            base: field("FwTimeBaseStoreType", 16)?,
+            context: field("FwTimeContextStoreType", 8)?,
             seconds: r.uint(32)? as u32,
             microseconds: r.uint(32)? as u32,
         })

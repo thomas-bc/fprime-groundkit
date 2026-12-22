@@ -101,11 +101,12 @@ pub struct Channel {
     pub description: String,
 }
 
-/// A flight time tag as it is on the wire.
+/// A flight time tag as it is on the wire. The base and the context have the width of
+/// `FwTimeBaseStoreType` and `FwTimeContextStoreType`, up to 32 bits.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Time {
-    pub base: u16,
-    pub context: u8,
+    pub base: u32,
+    pub context: u32,
     pub seconds: u32,
     pub microseconds: u32,
 }

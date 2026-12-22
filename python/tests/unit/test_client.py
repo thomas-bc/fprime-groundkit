@@ -78,6 +78,15 @@ def test_event_and_channel_items():
     assert Time(2, 0, 1, 0) < Time(2, 0, 1, 1) < Time(2, 0, 2, 0)
 
 
+def test_a_time_base_and_context_wider_than_the_defaults_are_kept():
+    # FwTimeBaseStoreType = U32, FwTimeContextStoreType = U16: the record has them whole.
+    time = Time.from_json({"base": 65538, "context": 258, "seconds": 1000, "microseconds": 500})
+    assert (time.base, time.context, time.seconds, time.useconds) == (65538, 258, 1000, 500)
+    assert str(time) == "(65538(258)-1000:500)"
+    assert time.to_readable() == "65538: 1000.000500s, context=258"
+    assert Time(2, 0, 1000, 500) < time < Time(65539, 0, 0, 0)
+
+
 def test_predicates_run_locally():
     pred = predicates.event_predicate(predicates.equal_to(0x101), predicates.args_predicate([predicates.greater_than(2), None]))
     assert pred(event(1)) and not pred(event(1, args={"code": 1, "why": "x"}))

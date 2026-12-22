@@ -17,6 +17,8 @@ First version.
 - `--replay` serves the runs of a database without a link.
 - Configuration file `fprime-gk.toml`; `fprime-gk check` prints what would start.
 - A failing decoder, handler, adapter or storage is reported and contained; the rest keeps running.
+- The time base and the time context of a flight time are kept up to 32 bits (`FwTimeBaseStoreType`,
+  `FwTimeContextStoreType`); a value beyond 32 bits is a decode error.
 
 ### Page
 

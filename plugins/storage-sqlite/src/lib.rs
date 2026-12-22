@@ -251,7 +251,7 @@ fn read_runs(conn: &Connection) -> Result<Vec<RunInfo>> {
 }
 
 fn record_from(row: &rusqlite::Row<'_>) -> rusqlite::Result<Record> {
-    let flight_time = match row.get::<_, Option<u16>>(6)? {
+    let flight_time = match row.get::<_, Option<u32>>(6)? {
         Some(base) => Some(FlightTime { base, context: row.get(7)?, seconds: row.get(8)?, microseconds: row.get(9)? }),
         None => None,
     };

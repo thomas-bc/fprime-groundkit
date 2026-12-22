@@ -255,3 +255,15 @@ async fn keep_runs_deletes_the_older_runs_at_start() {
         assert!(error.contains("keep-runs: "), "{error}");
     }
 }
+
+#[tokio::test]
+async fn a_time_base_and_context_of_32_bits_are_read_back_as_written() {
+    let dir = tempfile::tempdir().unwrap();
+    let storage = make();
+    let run = storage.open(&config(&dir)).await.unwrap();
+    let mut written = record(run.first_seq, run.run);
+    written.flight_time =
+        Some(groundkit_core::FlightTime { base: u32::MAX, context: 65_535, seconds: 1000, microseconds: 500 });
+    storage.append(std::slice::from_ref(&written)).await.unwrap();
+    assert_eq!(storage.query(&Query { limit: 10, ..Default::default() }).await.unwrap().records, [written]);
+}
