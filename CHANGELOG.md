@@ -197,6 +197,8 @@ First version.
   the page asked for every record stored, and the light of the header said data was arriving.
 - A status request without an answer no longer replaces the answers of the requests sent after it: the
   header said `not answering` for a second while the GDS answered.
+- The Dictionaries and Channels tabs show a dictionary the GDS loads whose packet set or packet has no
+  `members`, whose `libraryVersions` is a text or whose `annotation` is no text: they showed an error panel.
 - Channels marks a sample older than a minute as stale; its checkbox `Show the last sample received`
   replaces the setting of Advanced.
 - `Clear All` of the problems of Advanced is kept for the run it was made in: it no longer hides the
