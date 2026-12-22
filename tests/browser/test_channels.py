@@ -138,6 +138,26 @@ def test_a_view_loaded_from_a_file_holds_its_names_and_an_empty_file_is_no_view(
     page.wait_for_function(f"() => document.querySelectorAll('#channels-table tbody tr').length >= {every}")
 
 
+def test_a_view_that_names_no_channel_of_the_dictionary_says_so_instead_of_an_empty_table(page):
+    """A view of another dictionary lists nothing: the tab says why and how to list the channels again."""
+    shown(page)
+    note = page.locator("#channels-view-unknown")
+    expect(note).to_have_count(0)
+    page.click("#view-edit")
+    page.locator("#view-load").set_input_files({"name": "current-view.txt", "mimeType": "text/plain", "buffer": b"Nope.Nothing\n"})
+    page.wait_for_function("() => localStorage.getItem('gds.channels.view') === '[\"Nope.Nothing\"]'")
+    expect(note).to_have_count(0)  # while editing every channel is listed
+    page.click("#view-done")
+    expect(note).to_contain_text("The view names no channel of this dictionary (Nope.Nothing)")
+    expect(page.locator("#channels-table tbody tr")).to_have_count(0)
+    page.click("#view-edit")
+    page.locator("#view-load").set_input_files(
+        {"name": "current-view.txt", "mimeType": "text/plain", "buffer": f"Nope.Nothing\n{COUNTER}\n".encode()})
+    page.click("#view-done")
+    expect(page.locator("#channels-table td[data-col=name]")).to_have_text([COUNTER])
+    expect(note).to_have_count(0)
+
+
 def test_a_stored_view_that_is_not_a_list_of_names_is_no_view(page):
     """The storage of the browser may hold anything under the key of the view: the tab takes a list of names only."""
     shown(page)

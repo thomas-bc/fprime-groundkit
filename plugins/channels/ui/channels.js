@@ -158,9 +158,15 @@ class ChannelsTab extends LitElement {
       if (this.component && format.component(d.name) !== this.component) return false;
       return !packet || packet.members.has(d.name);
     }).map((d) => ({ d, r: this.latest.get(d.id) }));
+    // A view of another dictionary, or a file that was not a view: the table would be empty without a word.
+    const unknown = !this.editing && this.definitions.length > 0 && this.view.length > 0
+      && !this.definitions.some((d) => this.view.includes(d.name));
     return html`
       <h2>Channels</h2>
       ${this.error ? html`<p id="channels-error" class="error-text" role="alert">${this.error}</p>` : ""}
+      ${unknown ? html`<p id="channels-view-unknown" role="status">The view names no channel of this dictionary
+        (${this.view.slice(0, 3).join(", ")}${this.view.length > 3 ? ", …" : ""}): nothing is listed.
+        <code>Edit View</code> then <code>Clear View</code> lists every channel again.</p>` : ""}
       <gds-table id="channels-table" name="channels" .columns=${this.editing ? [this.boxes(), ...this.columns] : this.columns} .rows=${rows}
         .rowClass=${({ d, r }) => { const limit = r ? beyond(d.limits, r.body.value) : ""; return limit ? `limit-${limit}` : ""; }}
         .rowId=${({ r }) => (r ? r.seq : "")}

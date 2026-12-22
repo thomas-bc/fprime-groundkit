@@ -199,6 +199,8 @@ First version.
   header said `not answering` for a second while the GDS answered.
 - Channels marks a sample older than a minute as stale; its checkbox `Show the last sample received`
   replaces the setting of Advanced.
+- Channels says when its view names no channel of the dictionary (a view of another deployment): the table
+  was empty without a word.
 - `Clear All` of the problems of Advanced is kept for the run it was made in: it no longer hides the
   problems of another GDS at the same address whose run has the same number. `gds.run` has `started`.
 - A value the browser holds for what `Clear All` cleared that is not a sequence number is not used: it
