@@ -30,6 +30,9 @@ const NOTHING_DECODED_WARNING: usize = 8 * 1024;
 pub enum LinkError {
     #[error("link down")]
     Down,
+    /// The GDS is stopping (`Link::stop`): nothing was written.
+    #[error("the GDS is stopping: nothing is sent")]
+    Stopping,
     /// A framing layer refused the packet (too large, for example): nothing was written.
     #[error("{0}")]
     Invalid(String),
@@ -49,6 +52,8 @@ struct Shared {
     framers: std::sync::Mutex<Vec<Box<dyn Frame>>>,
     max_packet: Option<usize>,
     writer: Mutex<Option<Box<dyn crate::LinkWriter>>>,
+    /// Set when the GDS stops: no write starts any more.
+    stopping: std::sync::atomic::AtomicBool,
     enabled: watch::Sender<bool>,
     status: Status,
     raw_log: Option<RawLog>,
@@ -267,6 +272,7 @@ impl Link {
             max_packet,
             framers: std::sync::Mutex::new(framers),
             writer: Mutex::new(None),
+            stopping: Default::default(),
             enabled: watch::channel(true).0,
             status,
             raw_log,
@@ -317,6 +323,17 @@ impl Link {
         self.0.enabled.send_if_modified(|current| std::mem::replace(current, enabled) != enabled);
     }
 
+    /// The GDS stops: from now on a write is refused with `LinkError::Stopping` before a byte is written,
+    /// since the record of what is sent would no longer be kept.
+    pub fn stop(&self) {
+        self.0.stopping.store(true, Ordering::SeqCst);
+    }
+
+    /// Wait for the write that holds the link, if any, and close the connection.
+    pub(crate) async fn close(&self) {
+        *self.0.writer.lock().await = None;
+    }
+
     /// Frame a packet and write it. Returns the bytes written to the link.
     pub async fn write_packet(&self, packet: &[u8], meta: &PacketMeta) -> Result<Bytes, LinkError> {
         self.write(packet, meta, None).await
@@ -352,6 +369,9 @@ impl Link {
                 }
             }
         };
+        if self.0.stopping.load(Ordering::SeqCst) {
+            return Err(LinkError::Stopping);
+        }
         let Some(writer) = slot.as_mut() else {
             return Err(LinkError::Down);
         };

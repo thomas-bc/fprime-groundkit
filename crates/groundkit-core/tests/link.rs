@@ -268,6 +268,21 @@ async fn stop_waits_for_handlers_then_closes_storage() {
     assert_eq!(stored.last().unwrap().body, json!({"last": true}));
 }
 
+/// LNK-11: a request still open when the GDS stops is refused before a byte is written, since its record
+/// would not be kept; one written before the stop has its record in storage.
+#[tokio::test]
+async fn a_send_after_the_stop_is_refused_and_writes_nothing() {
+    let gds = gds().await;
+    gds.core.uplink.send_packet(&[1], &PacketMeta::default(), "tester", true).await.unwrap();
+    gds.core.stop().await.unwrap();
+    let late = gds.core.uplink.send_packet(&[2], &PacketMeta::default(), "tester", true).await;
+    assert_eq!(late, Err(SendError::Stopping));
+    assert_eq!(gds.link.sent().len(), 1, "written to the link after the stop");
+    let query = Query { kinds: vec![KIND_RAW_SENT.into()], limit: 100, ..Default::default() };
+    let stored = gds.core.registry.storages["memory"].1.query(&query).await.unwrap().records;
+    assert_eq!(stored.len(), 1, "a record for each write: {stored:?}");
+}
+
 #[tokio::test]
 async fn stop_does_not_wait_for_ever_for_a_stuck_handler() {
     let gds = FakeGds::start(&[&TestPlugin::new(true)], empty_dictionary()).await.unwrap();

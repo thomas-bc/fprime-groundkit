@@ -236,6 +236,8 @@ impl Core {
     /// tasks still running after 2 s are aborted, and an error says when storage did
     /// not finish.
     pub async fn stop(&self) -> Result<()> {
+        // Before anything else stops: a request still open must not write what would have no record.
+        self.link.stop();
         self.stop.send_replace(true);
         let tasks: Vec<JoinHandle<()>> = std::mem::take(&mut *self.tasks.lock().unwrap_or_else(|e| e.into_inner()));
         let aborts: Vec<_> = tasks.iter().map(JoinHandle::abort_handle).collect();
@@ -253,6 +255,9 @@ impl Core {
         let raw_log = tokio::task::spawn_blocking(move || link.end_raw_log());
         let storage = self.registry.storages[&self.config.storage].1.clone();
         let close = async {
+            // A write that began before the stop ends, and is recorded, before the records are closed.
+            // One that does not end is not waited for: it fails at its own time limit.
+            let _ = tokio::time::timeout(Duration::from_secs(1), self.link.close()).await;
             self.records.stop().await;
             storage.close().await
         };
