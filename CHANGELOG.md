@@ -145,6 +145,9 @@ First version.
 - Sequences: the text and the name being written are still there after the page was loaded again because
   the GDS was restarted (they were lost). The page sends the event `gds-reload` to `window` before it does so.
 - Dashboard from a JSON definition file; a project adds widget types.
+- Dashboard: a definition is refused when the `args` of a command widget hold a whole number beyond 2^53 or
+  `-0` as a number, with a message that asks for it as text: the button sent another value (`9007199254740993`
+  as `...992`, `-0.0` as `0.0`) and said `sent`. A definition the browser kept is refused in the same way.
 - `/favicon.ico` answers 204: a browser asks for it by itself, and the 404 was an error in the console of the
   first visit of every address.
 - Controls are labelled and reachable by keyboard; column titles sort with Enter.

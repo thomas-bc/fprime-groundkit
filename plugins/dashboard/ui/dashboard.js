@@ -27,6 +27,37 @@ function depth(list, limit) {
   return 1 + deepest;
 }
 
+// What is wrong with a value of the "args" of a command widget, or "". A number of the file is a double
+// here, and is sent as JSON: a whole number beyond 2^53 was already read as another one, and -0 is sent as 0.
+// As text ("9007199254740993", "-0.0") the GDS reads the value as written.
+function inexact(value) {
+  if (Object.is(value, -0)) return '-0 loses its sign when it is sent: write it as text, "-0.0"';
+  if (typeof value === "number") {
+    return Number.isInteger(value) && !Number.isSafeInteger(value)
+      ? `the whole number ${value} is beyond 2^53 and may not be the one of the file: write it as text, in quotes` : "";
+  }
+  if (value === null || typeof value !== "object") return "";
+  for (const member of Object.values(value)) {
+    const wrong = inexact(member);
+    if (wrong) return wrong;
+  }
+  return "";
+}
+
+// The first command widget of a list, at any depth, whose "args" would be sent as other values: throws.
+function exact(list) {
+  if (!Array.isArray(list)) return;
+  for (const options of list) {
+    if (options === null || typeof options !== "object") continue;
+    const wrong = options.type === "command" && Array.isArray(options.args) ? inexact(options.args) : "";
+    if (wrong) throw new Error(`"args" of the command ${typeof options.command === "string" ? options.command : ""}: ${wrong}`);
+    exact(options.widgets);
+    for (const tab of Array.isArray(options.tabs) ? options.tabs : []) {
+      if (tab !== null && typeof tab === "object") exact(tab.widgets);
+    }
+  }
+}
+
 // The definition a text holds; throws an error that says what is wrong with it.
 export function parse(text) {
   let definition;
@@ -41,6 +72,7 @@ export function parse(text) {
   if (depth(definition.widgets, DEPTH) > DEPTH) {
     throw new Error(`the file nests widgets more than ${DEPTH} deep`);
   }
+  exact(definition.widgets);
   return definition;
 }
 
