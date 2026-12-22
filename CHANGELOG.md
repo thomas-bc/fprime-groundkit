@@ -20,6 +20,8 @@ First version.
   XML dictionary is refused by that name.
 - Records stored in SQLite, one database per run or one across runs (`--database`), with migration, retention
   by run and a free-space warning; `--storage memory`.
+- A dictionary with many channels in telemetry packets loads in a time that grows with their number, not
+  with its square: 30,000 channels in packets added 2 s to each start of a GDS or of a tool that reads it.
 - `--replay` serves the runs of a database without a link.
   `docs/known-limitations.md` says how long a large database takes to open (21 s for 8.1 GB) and why.
   The cursor of a GDS that only serves a database (`--replay`, `--read-only`) is the last record stored of
