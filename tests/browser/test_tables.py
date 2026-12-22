@@ -485,6 +485,9 @@ def test_a_stored_run_is_shown_read_only_with_its_records(page, gds):
     late = page.context.new_page()
     late.goto(f"{gds.url}/?run=9")
     expect(late.locator(".error-panel")).to_contain_text("the database holds no run 9")
+    # It is said as what it is: no tab failed, and there is no stack to read.
+    expect(late.locator(".error-panel h2")).to_have_text("Run 9 is not stored")
+    assert "failed" not in late.locator(".error-panel").inner_text() and late.locator(".error-panel pre").count() == 0
     # The run selector still offers the runs stored: there was no way back but writing the address.
     expect(late.locator("#run-select option:checked")).to_have_text("Run 9 (not stored)")
     late.select_option("#run-select", "1")

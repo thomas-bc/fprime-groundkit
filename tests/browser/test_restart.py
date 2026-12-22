@@ -233,3 +233,21 @@ def test_a_gds_that_only_serves_a_database_names_no_live_run_to_choose(browser, 
     finally:
         replay.stop()
         gds.start()
+
+
+def test_the_restart_is_said_once_and_not_over_a_run_chosen_later_or_in_a_new_window(page, gds):
+    """The notice stayed until dismissed: over a stored run chosen after it, after a reload, in a new window."""
+    gds.stop()
+    gds.start()
+    expect(page.locator("#notice")).to_contain_text("The page now shows the new live run", timeout=30000)
+    page.wait_for_selector("body[data-ready=true]")
+    with page.expect_popup() as opened:
+        page.click("#new-window")
+    window = opened.value
+    window.wait_for_selector("body[data-ready=true]")
+    expect(window.locator("#notice")).to_be_hidden()
+    window.close()
+    page.select_option("#run-select", "1")
+    expect(page.locator("#stored-run")).to_be_visible()
+    page.wait_for_selector("body[data-ready=true]")
+    expect(page.locator("#notice")).to_be_hidden()

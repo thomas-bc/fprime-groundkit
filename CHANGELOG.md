@@ -175,6 +175,10 @@ First version.
 - Events: the events of the run are read once for the header counters and the tab; each read the whole
   history and held a stream of its own. `gds.records.follow` takes `keep` for a reading that followers share.
 - Run selector: any stored run, read only; the tabs that work on the live GDS only say so.
+- Run selector: an address that names a run the database does not hold (`?run=99`) says `Run 99 is not
+  stored` and to choose one, where it said that the tab "GDS" failed, with a stack. The notice of a GDS that
+  was restarted is said once, by the page loaded because of it: it stayed over a run chosen afterwards, after a
+  reload, and in a window opened from the page.
 - Light and dark themes on every tab.
 - The header has two rows, the tabs on the second; the tab shown, and the sub-tab shown within a tab, is
   filled with orange (`--highlight` and `--on-highlight` for the tab of a plugin). Text of the page is 14 px.
