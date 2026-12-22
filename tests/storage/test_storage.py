@@ -1,7 +1,7 @@
 """The stock `fprime-gk` with its default storage (SQLite) against a running Ref, on one database:
 
   1. the GDS is killed (SIGKILL) while records arrive: the database holds every record up to a last one,
-     and what is missing after it is what one commit takes, 100 commands at the very most (STO-11);
+     and what is missing after it was answered in the last 0.5 s (STO-11);
   2. restarted on the same database: a new run, no sequence number used twice; the history of both runs,
      then the live stream, without a gap or a repeat (STO-4, STO-5);
   3. restarted with a changed dictionary: a warning, and the earlier runs keep their own dictionary and
@@ -22,6 +22,9 @@ from lib.gds import EVENT, Gds, start_ref
 from lib.process import free_port, stop, wait_for
 
 NO_OP = "CdhCore.cmdDisp.CMD_NO_OP"
+# Seconds after which a record answered is in the database whatever happens to the GDS: the 200 ms of STO-11
+# and what a loaded machine adds to a commit.
+KEPT_AFTER = 0.5
 
 
 def increasing(numbers):
@@ -67,12 +70,26 @@ def test_kill_restart_changed_dictionary_and_replay(groundkit_bin, ref_bin, dict
         gds.send(NO_OP)
         wait_for("the first command to complete", lambda: completions(gds))
         before_kill = gds.records(EVENT)
-        # Commands until the kill, so records are arriving when it happens.
-        answered = set()
+        # Commands until the kill, so records are arriving when it happens. The command queue of Ref holds
+        # 10 messages and Ref asserts when it is full, so 6 are sent when Ref has completed every command
+        # before them, however slowly it runs.
+        start, answered = gds.client.cursor(), {}
+
+        def send(count):
+            for _ in range(count):
+                seq = int(gds.send(NO_OP)["seq"])
+                answered[seq] = time.monotonic()
+
         end = time.monotonic() + 1.5
         while time.monotonic() < end:
-            answered.add(int(gds.send(NO_OP)["seq"]))
-            time.sleep(0.004)  # about 200 commands a second: more overflows the command queue of Ref
+            wait_for("Ref to complete the commands", lambda: len(completions(gds, after_seq=start)) == len(answered))
+            send(6)
+        # The last 6 are not waited for, which would wait for their commit: they are left the time of STO-11,
+        # then 2 more are answered just before the kill.
+        aged = max(answered.values()) + KEPT_AFTER
+        wait_for("the last commands to be older than what a kill may lose", lambda: time.monotonic() > aged)
+        send(2)
+        killed = time.monotonic()
         gds.kill()
     finally:
         stop_both(gds)
@@ -86,12 +103,13 @@ def test_kill_restart_changed_dictionary_and_replay(groundkit_bin, ref_bin, dict
         first = gds.records(run=first_run)
         numbers = [int(r["seq"]) for r in first]
         assert increasing(numbers)
-        # A command is answered when its record has a number, before the commit: the last ones may be lost,
-        # within the bound. Records are stored in order, so what the kill lost is the end.
-        missing = sorted(answered - set(numbers))
+        # A command is answered when its record has a number, before the commit: those answered just before
+        # the kill may be lost. Records are stored in order, so what the kill lost is the end.
+        missing = sorted(set(answered) - set(numbers))
         holes = [seq for seq in missing if seq < numbers[-1]]
         assert not holes, f"records before the last stored one are not in the database: {holes[:5]}"
-        assert len(missing) <= 100, f"{len(missing)} answered records are not in the database"
+        late = [seq for seq in missing if answered[seq] < killed - KEPT_AFTER]
+        assert not late, f"records answered more than {KEPT_AFTER} s before the kill are not in the database: {late}"
         stored_events = {r["seq"] for r in first if r["kind"] == EVENT}
         assert {r["seq"] for r in before_kill} <= stored_events, "records read before the kill are gone"
 
