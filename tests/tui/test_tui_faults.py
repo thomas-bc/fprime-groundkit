@@ -185,7 +185,7 @@ def test_a_line_feed_is_enter(groundkit_bin, out):
         fake.delay = 0.0
         # A carriage return and a line feed are one Enter: no empty line is run between the two lines.
         screen.type("unmute events\r\nmute channels\r\n")
-        ran = screen.expect(lambda: "muted: channels" in screen.events().split("unmuted: events")[-1])
+        ran = screen.expect(lambda: "muted: channels" in screen.events().partition("unmuted: events")[2])
         after = screen.events().split("fprime-gk> unmute events")[-1]
         require("a carriage return and its line feed are one Enter", ran and after.count("fprime-gk>") == 1 and "fprime-gk> mute channels" in after, screen.text())
         # A line feed alone after typed text.
