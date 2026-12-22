@@ -1,0 +1,41 @@
+"""`fprime-gk run` keeps its link when its own log cannot be written (LNK-6, LNK-17)."""
+import socket
+import struct
+import subprocess
+
+from fprime_groundkit import Client
+
+from lib.process import adopt, free_port, stop, wait_for
+
+
+def test_link_survives_a_log_that_cannot_be_written(groundkit_bin, dictionary, out):
+    """The reader of standard error goes away (`fprime-gk run 2>&1 | tee`, a launcher that ends), then the
+    flight side resets its connection, which the link logs: the link must take the next connection."""
+    http, link = free_port(), free_port()
+    command = [str(groundkit_bin), "run", "--bind", f"127.0.0.1:{http}", "--dictionary", str(dictionary),
+               "--logs", f"{out}/logs", "--comm-tcp-address", f"127.0.0.1:{link}"]
+    gds = subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, cwd=out, start_new_session=True)
+    adopt(gds)
+    client = Client(f"http://127.0.0.1:{http}", name="check", check_version=False)
+
+    def link_is(state):
+        return client.status()["link"]["state"] == state
+
+    def connect():
+        flight = socket.create_connection(("127.0.0.1", link), timeout=5)
+        wait_for("the link connected", lambda: link_is("connected"), 10)
+        return flight
+    try:
+        wait_for("fprime-gk to answer", client.version)
+        gds.stderr.close()
+        for _ in range(2):
+            flight = connect()
+            # Closed with a reset, as by a flight application that crashed: the read of the GDS fails.
+            flight.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
+            flight.close()
+            wait_for("the link disconnected", lambda: link_is("disconnected"), 10)
+        connect().close()
+        status = client.status()
+        assert status["link"]["error"] is None and gds.poll() is None, status["link"]
+    finally:
+        stop(gds)

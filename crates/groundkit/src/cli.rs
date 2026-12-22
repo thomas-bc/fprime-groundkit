@@ -65,11 +65,14 @@ impl std::io::Write for VisibleStderr {
             Some(line) => (line, "\n"),
             None => (&*text, ""),
         };
-        std::io::stderr().write_all(format!("{}{end}", groundkit_core::visible(line)).as_bytes())?;
+        // A log line that cannot be written (the terminal is gone, the disk of the log file is full) is
+        // dropped: the task that logs keeps running.
+        let _ = std::io::stderr().write_all(format!("{}{end}", groundkit_core::visible(line)).as_bytes());
         Ok(buf.len())
     }
     fn flush(&mut self) -> std::io::Result<()> {
-        std::io::stderr().flush()
+        let _ = std::io::stderr().flush();
+        Ok(())
     }
 }
 
@@ -401,7 +404,7 @@ fn check(registry: &Registry, config: &Config, app: Option<&Path>) -> Result<Exi
 /// `fprime-gk run`: the start order of docs/architecture.md, then serve until interrupted.
 fn serve(registry: Registry, config: Config, app: Option<PathBuf>, open: bool) -> Result<ExitCode> {
     // No colours: the lines hold no escape sequence, of the program or of the data.
-    tracing_subscriber::fmt().with_ansi(false).with_writer(|| VisibleStderr).init();
+    tracing_subscriber::fmt().with_ansi(false).log_internal_errors(false).with_writer(|| VisibleStderr).init();
     let runtime = tokio::runtime::Runtime::new().map_err(Error::Io)?;
     runtime.block_on(async {
         // An old database is shown with the dictionary it was recorded with (STO-5).

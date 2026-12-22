@@ -6,6 +6,7 @@
 | `test_online.py` | the subcommands of `plugins/online` and `file-uplink` against `Ref`: what they print, where, and the exit code |
 | `test_options.py` | `fprime-gk check` and `fprime-gk run` refuse the same plugin option values |
 | `test_visible.py` | no text output carries a control character of the data |
+| `test_log.py` | `fprime-gk run` keeps its link when its standard error cannot be written |
 
 `python/tests/unit` (`fprime_groundkit` against a fake GDS, without flight software) is run by `scripts/check.sh fast`.
 

@@ -235,7 +235,8 @@ impl Link {
                 *link.0.writer.lock().await = None;
                 link.set_state(LinkState::Disconnected, None, Some(fault.clone()));
                 if reported.as_ref() != Some(&fault) {
-                    crate::report_fault(&records, &link.0.status, &plugin, &fault).await;
+                    // Caught as well: this loop is what connects again, nothing may end it.
+                    let _ = caught(crate::report_fault(&records, &link.0.status, &plugin, &fault)).await;
                     reported = Some(fault);
                 }
                 tokio::select! {

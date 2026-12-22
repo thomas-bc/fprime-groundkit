@@ -79,10 +79,14 @@ macro_rules! out {
     ($($arg:tt)*) => { println!("{}", $crate::visible(&format!($($arg)*))) };
 }
 
-/// `eprintln!` with the control characters of the whole line shown: one call, one line.
+/// `eprintln!` with the control characters of the whole line shown: one call, one line. A standard
+/// error that cannot be written is not a panic: the line is dropped.
 #[macro_export]
 macro_rules! err {
-    ($($arg:tt)*) => { eprintln!("{}", $crate::visible(&format!($($arg)*))) };
+    ($($arg:tt)*) => {{
+        use ::std::io::Write as _;
+        let _ = writeln!(::std::io::stderr(), "{}", $crate::visible(&format!($($arg)*)));
+    }};
 }
 
 #[cfg(test)]
