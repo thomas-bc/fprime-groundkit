@@ -243,6 +243,7 @@ class TestApi:
     # Life cycle.
 
     def setup(self) -> "TestApi":
+        """Open the test log, read the dictionary and start reading records: the histories hold what arrives from now on."""
         if self.logpath is not None:
             os.makedirs(self.logpath, exist_ok=True)
             name = datetime.datetime.now().strftime("test-%Y%m%d-%H%M%S-%f.log")
@@ -257,6 +258,7 @@ class TestApi:
         return self
 
     def teardown(self) -> None:
+        """Stop reading records, close the test log and remove the temporary files."""
         for directory in self._sequence_tempdirs:
             shutil.rmtree(directory, ignore_errors=True)
         self._sequence_tempdirs = []
@@ -345,9 +347,11 @@ class TestApi:
                 pass
 
     def log(self, msg: Any, color: Any = None) -> None:
+        """Write a line of the test to the test log; `color` is accepted and ignored."""
         self.__log(str(msg), sender="API user")
 
     def start_test_case(self, case_name: str, case_id: Any) -> None:
+        """Mark the start of a case in the test log and clear the histories: the case sees only what arrives after."""
         self.__log(f"[STARTING CASE] {case_name} ({case_id})")
         cursor = self.client.cursor()
         with self._changed:
@@ -358,6 +362,7 @@ class TestApi:
     # Assertions.
 
     def test_assert(self, value: Any, msg: Any = "", expect: bool = False) -> bool:
+        """Assert `value`, with `msg` in the test log; with `expect` a false value is logged and returned, not raised."""
         kind = "User expectation" if expect else "User assertion"
         text = f"{kind} {'succeeded' if value else 'failed'}: {msg}"
         self.__log(text)
@@ -366,6 +371,7 @@ class TestApi:
         return value
 
     def predicate_assert(self, predicate: Predicate, value: Any, msg: Any = "", expect: bool = False) -> bool:
+        """Assert that `predicate(value)` holds, with the predicate described in the failure; `expect` as in `test_assert`."""
         predicates.refuse_python_gds_enums(predicate)
         return self.__assert_pred("User", predicate, value, msg, expect)
 
@@ -418,9 +424,11 @@ class TestApi:
 
     @property
     def dictionaries(self) -> Dictionaries:
+        """The definitions of the dictionary: `command_name`, `command_id`, `event_name`, `event_id`, `channel_name`, `channel_id`."""
         return self._dictionaries
 
     def get_latest_time(self) -> Time:
+        """The latest flight time among the events and telemetry received."""
         for history in (self.event_history, self.telemetry_history):
             items = history.retrieve()
             if items:
@@ -435,12 +443,15 @@ class TestApi:
         self.__log("Clearing Test Histories" + (f" after {time_stamp}" if time_stamp is not None else ""))
 
     def get_command_test_history(self) -> History:
+        """The history of the commands this client sent."""
         return self.command_history
 
     def get_telemetry_test_history(self) -> History:
+        """The history of the telemetry received since `setup` or the last clear, in flight-time order."""
         return self.telemetry_history
 
     def get_event_test_history(self) -> History:
+        """The history of the events received since `setup` or the last clear, in flight-time order."""
         return self.event_history
 
     def get_telemetry_subhistory(self, telemetry_filter: Optional[Predicate] = None, fsw_order: bool = True) -> History:
@@ -459,6 +470,7 @@ class TestApi:
         return self.__subhistory(EventData, event_filter, fsw_order)
 
     def remove_event_subhistory(self, subhist: History) -> bool:
+        """Stop filling a history made by `get_event_subhistory`; false when it was not one."""
         return self.__remove_subhistory(EventData, subhist)
 
     def __subhistory(self, kind, filter_pred, fsw_order):
@@ -502,6 +514,7 @@ class TestApi:
         return answer
 
     def set_tlm_packet_level(self, level: int = 3, timeout: float = 10, commander: str = "cmdDisp") -> None:
+        """Send every `SET_LEVEL` command of the dictionary (telemetry packetizer) with `level` and assert its completion."""
         matches = [name for name in self._dictionaries.command_name if name.endswith(".SET_LEVEL")]
         if not matches:
             self.__log("SET_LEVEL command not found in dictionary; skipping set_tlm_packet_level")
@@ -509,15 +522,19 @@ class TestApi:
             self.send_and_assert_command(name, [level], timeout=timeout, commander=commander)
 
     def send_and_await_telemetry(self, command: Union[str, int], args: Optional[Sequence[Any]] = None, channels: Any = None, timeout: float = 5) -> Any:
+        """Send a command, then `await_telemetry` (one channel) or `await_telemetry_sequence` (a list) from that moment; asserts nothing."""
         return self.__send_then(self.telemetry_history, self.await_telemetry_sequence, self.await_telemetry, command, args, channels, timeout)
 
     def send_and_await_event(self, command: Union[str, int], args: Optional[Sequence[Any]] = None, events: Any = None, timeout: float = 5) -> Any:
+        """Send a command, then `await_event` (one event) or `await_event_sequence` (a list) from that moment; asserts nothing."""
         return self.__send_then(self.event_history, self.await_event_sequence, self.await_event, command, args, events, timeout)
 
     def send_and_assert_telemetry(self, command: Union[str, int], args: Optional[Sequence[Any]] = None, channels: Any = None, timeout: float = 5) -> Any:
+        """Send a command, then `assert_telemetry` (one channel) or `assert_telemetry_sequence` (a list) from that moment."""
         return self.__send_then(self.telemetry_history, self.assert_telemetry_sequence, self.assert_telemetry, command, args, channels, timeout)
 
     def send_and_assert_event(self, command: Union[str, int], args: Optional[Sequence[Any]] = None, events: Any = None, timeout: float = 5) -> Any:
+        """Send a command, then `assert_event` (one event) or `assert_event_sequence` (a list) from that moment."""
         return self.__send_then(self.event_history, self.assert_event_sequence, self.assert_event, command, args, events, timeout)
 
     def __send_then(self, history, for_list, for_one, command, args, items, timeout):
@@ -553,9 +570,11 @@ class TestApi:
         raise KeyError(f"The {what} id, {name}, wasn't in the dictionary")
 
     def translate_telemetry_name(self, channel: Any, force_component: bool = True) -> Any:
+        """The identifier of a channel given by its name, full or without the component when that names one channel; an identifier is checked."""
         return self.__translate("telemetry", self._dictionaries.channel_name, "id", channel, force_component)
 
     def translate_event_name(self, event: Any, force_component: bool = True) -> Any:
+        """The identifier of an event given by its name, full or without the component when that names one event; an identifier is checked."""
         return self.__translate("event", self._dictionaries.event_name, "id", event, force_component)
 
     @staticmethod
@@ -565,6 +584,7 @@ class TestApi:
         return predicates.equal_to(identifier)
 
     def get_telemetry_pred(self, channel: Any = None, value: Any = None, time_pred: Optional[Predicate] = None) -> predicates.telemetry_predicate:
+        """A predicate on telemetry: `channel` is a name, an identifier, a list or a predicate; `value` a value or a predicate of `predicates`."""
         predicates.refuse_python_gds_enums(channel, value, time_pred)
         if not predicates.is_predicate(value) and value is not None:
             value = predicates.equal_to(value)
@@ -581,14 +601,17 @@ class TestApi:
         return predicates.telemetry_predicate(channel, value, time_pred)
 
     def await_telemetry(self, channel: Any, value: Any = None, time_pred: Optional[Predicate] = None, history: Optional[History] = None, start: Start = "NOW", timeout: float = 5) -> Optional[ChData]:
+        """Wait up to `timeout` s for an update of the channel that arrives from now on (`start`); the `ChData`, or `None`. Asserts nothing."""
         pred = self.get_telemetry_pred(channel, value, time_pred)
         return self.find_history_item(pred, self.telemetry_history if history is None else history, start, timeout)
 
     def await_telemetry_sequence(self, channels: Any, history: Optional[History] = None, start: Start = "NOW", timeout: float = 5) -> List[ChData]:
+        """Wait for updates of the channels in this order, others allowed in between; those found, fewer when the time ran out."""
         preds = [self.get_telemetry_pred(channel) for channel in channels]
         return self.find_history_sequence(preds, self.telemetry_history if history is None else history, start, timeout)
 
     def await_telemetry_count(self, count: Union[int, Predicate], channels: Any = None, history: Optional[History] = None, start: Start = "NOW", timeout: float = 5) -> List[ChData]:
+        """Wait for `count` (a number or a predicate) updates of the channels, or of any channel; those found."""
         search = self.__any_of(channels, self.get_telemetry_pred)
         return self.find_history_count(count, self.telemetry_history if history is None else history, search, start, timeout)
 
@@ -606,6 +629,9 @@ class TestApi:
             raise AssertionError(message)
 
     def assert_telemetry(self, channel: Any, value: Any = None, time_pred: Optional[Predicate] = None, history: Optional[History] = None, start: Start = None, timeout: float = 0) -> Optional[ChData]:
+        """As `await_telemetry` over the whole history (what arrived since `setup`), then up to `timeout` s more; fails when none matched.
+
+        `value` is a value or a predicate (`predicates.greater_than(3)`). Returns the `ChData`: `.get_val()`, `.get_time()`."""
         pred = self.get_telemetry_pred(channel, value, time_pred)
         result = self.await_telemetry(channel, value, time_pred, history, start, timeout)
         searched = self.telemetry_history if history is None else history
@@ -614,12 +640,14 @@ class TestApi:
         return result
 
     def assert_telemetry_sequence(self, channels: Any, history: Optional[History] = None, start: Start = None, timeout: float = 0) -> List[ChData]:
+        """As `await_telemetry_sequence` over the whole history; fails unless every update was found."""
         results = self.await_telemetry_sequence(channels, history, start, timeout)
         missing = lambda: self.__sequence_missing([self.get_telemetry_pred(channel) for channel in channels], results, self._dictionaries.channel_id)  # noqa: E731
         self.__assert_pred("Telemetry sequence", predicates.equal_to(len(channels)), len(results), "checks if sequence search found every update", missing=missing)
         return results
 
     def assert_telemetry_count(self, count: Union[int, Predicate], channels: Any = None, history: Optional[History] = None, start: Start = None, timeout: float = 0) -> List[ChData]:
+        """As `await_telemetry_count` over the whole history; fails unless the count is `count` or satisfies it."""
         results = self.await_telemetry_count(count, channels, history, start, timeout)
         self.__assert_pred("Telemetry count", self.__count_pred(count), len(results), "checks if count search found a correct amount of updates")
         return results
@@ -627,6 +655,7 @@ class TestApi:
     # Events.
 
     def get_event_pred(self, event: Any = None, args: Any = None, severity: Any = None, time_pred: Optional[Predicate] = None) -> predicates.event_predicate:
+        """A predicate on events: `event` is a name, an identifier, a list or a predicate; `args` a list in order of values, predicates or `None` (any)."""
         predicates.refuse_python_gds_enums(event, args, severity, time_pred)
         if isinstance(event, predicates.event_predicate):
             return event
@@ -641,18 +670,25 @@ class TestApi:
         return predicates.event_predicate(event, args, severity, time_pred)
 
     def await_event(self, event: Any, args: Optional[Sequence[Any]] = None, severity: Any = None, time_pred: Optional[Predicate] = None, history: Optional[History] = None, start: Start = "NOW", timeout: float = 5) -> Optional[EventData]:
+        """Wait up to `timeout` s for an event that arrives from now on (`start`); the `EventData`, or `None`. Asserts nothing."""
         pred = self.get_event_pred(event, args, severity, time_pred)
         return self.find_history_item(pred, self.event_history if history is None else history, start, timeout)
 
     def await_event_sequence(self, events: Any, history: Optional[History] = None, start: Start = "NOW", timeout: float = 5) -> List[EventData]:
+        """Wait for the events in this order, others allowed in between; those found, fewer when the time ran out."""
         preds = [self.get_event_pred(event) for event in events]
         return self.find_history_sequence(preds, self.event_history if history is None else history, start, timeout)
 
     def await_event_count(self, count: Union[int, Predicate], events: Any = None, history: Optional[History] = None, start: Start = "NOW", timeout: float = 5) -> List[EventData]:
+        """Wait for `count` (a number or a predicate) events among `events`, or of any event; those found."""
         search = self.__any_of(events, self.get_event_pred)
         return self.find_history_count(count, self.event_history if history is None else history, search, start, timeout)
 
     def assert_event(self, event: Any, args: Optional[Sequence[Any]] = None, severity: Any = None, time_pred: Optional[Predicate] = None, history: Optional[History] = None, start: Start = None, timeout: float = 0) -> Optional[EventData]:
+        """As `await_event` over the whole history (what arrived since `setup`), then up to `timeout` s more; fails when none matched.
+
+        `args` is a list in the order of the event: values, predicates or `None` for any; an enumeration constant is its name.
+        Returns the `EventData`: `.get_args()`, `.get_severity()`, `.get_display_text()`."""
         pred = self.get_event_pred(event, args, severity, time_pred)
         result = self.await_event(event, args, severity, time_pred, history, start, timeout)
         searched = self.event_history if history is None else history
@@ -661,12 +697,14 @@ class TestApi:
         return result
 
     def assert_event_sequence(self, events: Any, history: Optional[History] = None, start: Start = None, timeout: float = 0) -> List[EventData]:
+        """As `await_event_sequence` over the whole history; fails unless every event was found."""
         results = self.await_event_sequence(events, history, start, timeout)
         missing = lambda: self.__sequence_missing([self.get_event_pred(event) for event in events], results, self._dictionaries.event_id)  # noqa: E731
         self.__assert_pred("Event sequence", predicates.equal_to(len(events)), len(results), "checks if sequence search found every event", missing=missing)
         return results
 
     def assert_event_count(self, count: Union[int, Predicate], events: Any = None, history: Optional[History] = None, start: Start = None, timeout: float = 0) -> List[EventData]:
+        """As `await_event_count` over the whole history; fails unless the count is `count` or satisfies it."""
         results = self.await_event_count(count, events, history, start, timeout)
         self.__assert_pred("Event count", self.__count_pred(count), len(results), "checks if count search found a correct amount of events")
         return results
@@ -674,12 +712,15 @@ class TestApi:
     # Deployment configuration: the JSON file of `--deployment-config`, as in the F Prime API.
 
     def get_deployment(self) -> Optional[str]:
+        """The name of the deployment, from the dictionary."""
         return self.client.dictionary().get("metadata", {}).get("deploymentName")
 
     def get_config_file_path(self) -> Optional[Path]:
+        """The path of the deployment configuration given to the constructor, or `None`."""
         return self.deployment_config if self.deployment_config else None
 
     def load_config_file(self) -> Optional[Dict[Any, Any]]:
+        """The deployment configuration (JSON) as a dictionary; `None` without one or when it cannot be read, which is logged."""
         path = self.get_config_file_path()
         if path is None:
             return None
@@ -693,6 +734,7 @@ class TestApi:
         return None
 
     def get_mnemonic(self, comp: Optional[str] = None, name: Optional[str] = None) -> str:
+        """The instance name the deployment configuration gives the component `comp` (`comp` itself without one), followed by `.name` when given."""
         mnemonic = (self.load_config_file() or {}).get(comp)
         if mnemonic is None:
             if self.get_config_file_path() is not None:
@@ -701,6 +743,7 @@ class TestApi:
         return f"{mnemonic}.{name}" if name else f"{mnemonic}"
 
     def get_prm_db_path(self) -> Optional[str]:
+        """The absolute path `Svc.PrmDb.filename` of the deployment configuration, or `None`."""
         path = (self.load_config_file() or {}).get("Svc.PrmDb.filename")
         if path is None:
             return None

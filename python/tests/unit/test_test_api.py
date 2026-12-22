@@ -817,3 +817,11 @@ def test_plugins_named_one_by_one_load_in_either_order(both_installed, monkeypat
     plugins = ["-p", "fprime_groundkit.pytest_plugin", "-p", "fprime_test_api"]
     both_installed("groundkit", "def test_one():\n    pass\n", *plugins)
     both_installed("groundkit", "def test_one():\n    pass\n", *plugins[2:], *plugins[:2])
+
+
+def test_every_operation_of_the_test_api_says_what_it_does():
+    """`help(TestApi)` is where a test writer reads what an operation does: none is a bare signature."""
+    import inspect
+    public = {name: member for name, member in inspect.getmembers(TestApi) if not name.startswith("_")}
+    assert len(public) > 50, sorted(public)
+    assert [name for name, member in public.items() if not inspect.getdoc(member)] == []
