@@ -1008,9 +1008,6 @@ impl Storage for SqliteStorage {
     async fn close(&self) -> Result<()> {
         let Some(open) = locked(&self.0).take() else { return Ok(()) };
         tokio::task::spawn_blocking(move || {
-            // The reader goes first: the last connection to close is then the writer,
-            // which folds the write-ahead log into the file and removes it, so the file
-            // alone is the database.
             // No record may have come since the database left its path: its log is put aside before the
             // stop too, or it would stay there for the next program to apply to another database.
             if let Some(Err(e)) = open.opened.as_ref().map(|opened| opened.check()) {
@@ -1018,17 +1015,16 @@ impl Storage for SqliteStorage {
                     tracing::error!(error = %format!("{e}; {kept}"), "storage failed at the stop");
                 }
             }
-            match Arc::try_unwrap(open) {
-                Ok(Open { writer, readers, .. }) => {
-                    drop(readers);
-                    drop(writer);
-                }
-                // A query is still running: its connection closes when it ends.
-                Err(open) => {
-                    if let Ok(writer) = open.writer() {
-                        let _ = writer.execute_batch("PRAGMA wal_checkpoint(TRUNCATE)");
-                    }
-                }
+            // The write-ahead log is folded into the file, so the file alone is the database:
+            // a replay of another process, or a query still running here, keeps the log open.
+            if let Ok(writer) = open.writer() {
+                let _ = writer.execute_batch("PRAGMA wal_checkpoint(TRUNCATE)");
+            }
+            // The reader goes first: the last connection to close is then the writer, which
+            // removes the log. A query still running closes its connection when it ends.
+            if let Ok(Open { writer, readers, .. }) = Arc::try_unwrap(open) {
+                drop(readers);
+                drop(writer);
             }
         })
         .await

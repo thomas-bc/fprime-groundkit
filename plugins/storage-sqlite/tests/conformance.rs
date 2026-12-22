@@ -193,6 +193,10 @@ async fn a_database_in_use_is_refused_and_read_only_changes_no_byte() {
         if cfg!(target_os = "macos") { &["gds.db"] } else { &["gds.db", "gds.db-shm", "gds.db-wal"] };
     for (mode, beside) in [(0o555, &["gds.db"][..]), (0o755, followed)] {
         std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(mode)).unwrap();
+        // Root writes to a directory of any mode: the first case is then the second.
+        let made =
+            std::fs::write(dir.path().join("made"), "").and_then(|_| std::fs::remove_file(dir.path().join("made")));
+        let beside = if made.is_ok() { followed } else { beside };
         let read_only = make();
         read_only.open(&StorageConfig { read_only: true, ..config(&dir) }).await.unwrap();
         assert_eq!(read_only.query(&Query { limit: 10, ..Default::default() }).await.unwrap().records.len(), 1);
@@ -699,7 +703,20 @@ async fn a_replay_follows_a_gds_that_starts_on_its_database() {
     cfg.options.set("keep-runs", "1");
     let next = second.open(&cfg).await.expect("a replay does not keep a GDS from starting");
     fill(second.clone(), next.clone()).await;
+    assert_eq!(replay.query(&all).await.unwrap().records[0].seq, next.first_seq, "read while the GDS writes");
+    // A GDS that stops properly leaves its records in the file itself, an open replay or not.
     second.close().await.unwrap();
+    assert_eq!(
+        std::fs::metadata(dir.path().join("gds.db-wal")).unwrap().len(),
+        0,
+        "the log was not folded into the file"
+    );
+    let alone = tempfile::tempdir().unwrap();
+    std::fs::copy(dir.path().join("gds.db"), alone.path().join("gds.db")).unwrap();
+    let copy = make();
+    let last = copy.open(&StorageConfig { read_only: true, ..config(&alone) }).await.unwrap();
+    assert_eq!(last.run, next.run, "the file alone holds the run of the GDS that stopped");
+    copy.close().await.unwrap();
 
     for after in (0..20_000).step_by(500) {
         for first_seq in [run.first_seq, next.first_seq] {

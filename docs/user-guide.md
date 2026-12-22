@@ -642,8 +642,9 @@ a sequence number.
   `(live)`, and Send Command and the tabs of the live GDS (Uplink among them) are not available. Such a tab
   says that there is no live run to choose, and Advanced gives `none (--replay)` as the live run.
   A GDS can start on the database while it is replayed: the replay then answers from the file as that GDS
-  changes it. For that SQLite makes `gds.db-shm` and an empty `gds.db-wal` beside the database, which the next
-  GDS that stops on that file removes; `gds.db` itself is not changed. In a directory that cannot be written
+  changes it. For that SQLite makes `gds.db-shm` and an empty `gds.db-wal` beside the database, which a GDS
+  that stops on that file when no replay is open removes; `gds.db` itself is not changed. A GDS that stops
+  while the replay is open leaves all its records in `gds.db` and the log empty. In a directory that cannot be written
   no file is made, and a replay does not follow a GDS that starts on the database
   ([known-limitations.md](known-limitations.md#checks)).
 
