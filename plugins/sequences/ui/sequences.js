@@ -9,12 +9,13 @@ import "./codemirror/lint.js";
 
 const CodeMirror = globalThis.CodeMirror;
 
-for (const sheet of ["codemirror/codemirror.css", "codemirror/show-hint.css", "sequences.css"]) {
+const SHEETS = ["codemirror/codemirror.css", "codemirror/show-hint.css", "sequences.css"].map((sheet) => {
   const link = document.createElement("link");
   link.rel = "stylesheet";
   link.href = new URL(sheet, import.meta.url).pathname;
   document.head.append(link);
-}
+  return link;
+});
 
 // As the name field of the Python GDS page (`pattern`).
 const NAME = /^[^;\\/]+\.seq$/;
@@ -103,6 +104,9 @@ class SequencesTab extends LitElement {
       },
       lint: { getAnnotations: (text, done) => this.check(text).then(done), async: true, delay: 300 },
     });
+    // An editor made before its style sheets are applied (a page loaded on this tab) has measured a column
+    // of line numbers as wide as itself, which puts the text out of view: it measures again once they are.
+    for (const link of SHEETS) if (!link.sheet) link.addEventListener("load", () => this.editor.refresh(), { once: true });
     this.editor.on("change", () => { this.built = null; });
     // The page is loaded again when the GDS was restarted: the text and the name being written come back.
     this.keep = () => {
