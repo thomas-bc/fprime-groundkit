@@ -252,7 +252,7 @@ def main():
     product = rust["product"]
     assert python["downlinked"][ground_name(python["product"], python=True)][0] == python["product_size"]
     assert rust["downlinked"][ground_name(product)] == [rust["product_size"], rust["product_on_ref"]]
-    print(f"  ok: the {len(rust['uplink_packets'])} file packets are byte-identical to those of the Python GDS "
+    print(f"  ok: the {len(rust['uplink_packets'])} file packets are those of the Python GDS but for the source of a start packet "
           f"({sum(len(p) // 2 for p in rust['uplink_packets'])} bytes); the files up and down are the same with both")
 
 
