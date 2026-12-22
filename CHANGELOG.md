@@ -338,6 +338,9 @@ First version.
 - `fprime-gk repl` and `fprime-gk tui`: Tab counts an argument in quotes that holds spaces as one argument; it
   offered the values of the wrong parameter after one.
 - `fprime-gk seqgen`, `prm-write`, `prm-decode`, `merge-dictionary`, `dp decode`, `dp validate`.
+- The help of `check` says that it does not listen (an address of `--bind` that is in use passes), and the
+  help of `seqgen` that a refusal is on the standard output, as with `fprime-seqgen`; `prm-write` and
+  `prm-decode` print theirs on the error output.
 - The help of `seqgen --timebase` says that the time base is a number and that its default is `0xFFFF`, any time
   base: it named `any`, which the option refuses, as `fprime-seqgen` does.
 - `prm-write` and `prm-decode` take a time that grows with the number of parameters, not with its square:

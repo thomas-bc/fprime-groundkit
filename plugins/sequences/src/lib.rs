@@ -334,6 +334,9 @@ impl Subcommand for SeqgenCommand {
     fn command(&self) -> Command {
         Command::new("seqgen")
             .about("Build the binary file of a command sequence")
+            .after_help(
+                "A sequence that is refused is said on the standard output, as by fprime-seqgen; the exit code is 1.",
+            )
             .arg(Arg::new("sequence").required(true).help("Path of the sequence text file"))
             .arg(Arg::new("output").help("Path of the binary file [default: the sequence path with .bin]"))
             .arg(
