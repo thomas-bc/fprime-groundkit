@@ -547,6 +547,23 @@ def test_an_empty_input_is_marked_when_another_is_out_of_range(page, gds):
     assert [i for i, mark in enumerate(marked) if mark] == [numbers[0]], marked
 
 
+def test_what_was_said_of_a_refused_send_goes_when_an_argument_is_edited(page, gds):
+    """The red line stayed under the form while the value it was about was corrected."""
+    choose(page, TEST_CMD)
+    page.fill("[data-arg=arg1]", "not a number")
+    page.fill("[data-arg=arg2]", "2.5")
+    page.fill("[data-arg=arg3]", "3")
+    page.click("#command-send")
+    expect(page.locator("#command-message.error-text")).to_contain_text("CMD_TEST_CMD_1 was not sent: argument arg1")
+    page.fill("[data-arg=arg1]", "1")
+    expect(page.locator("#command-message")).to_have_count(0)
+    # What is said of a command that was sent stays while the form is used again.
+    page.click("#command-send")
+    expect(page.locator("#command-message")).to_contain_text("CMD_TEST_CMD_1 sent (record")
+    page.fill("[data-arg=arg1]", "2")
+    expect(page.locator("#command-message")).to_contain_text("CMD_TEST_CMD_1 sent (record")
+
+
 def test_show_parameter_commands_lists_or_hides_them(page, gds):
     """Ticked at start; without it the _PRM_SET and _PRM_SAVE commands leave the list, but for the one selected."""
     listed = lambda: page.eval_on_selector_all("#command-select option", "(all) => all.map((o) => o.value)")

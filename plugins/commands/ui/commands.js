@@ -556,7 +556,13 @@ class CommandsTab extends LitElement {
     const scalar = type.kind !== "array" && type.kind !== "struct";
     // Marked once a send was tried: an input that holds nothing. Marked at once: a float it cannot show.
     const problem = scalar && ((this.was && missing(type, state)) || notShown(type, state) !== null);
-    const set = (e) => { this.lineRefused = false; this.lineError = ""; this.setAt(path, e.target.value); };
+    // What was said of a send that was refused is about the values before this one.
+    const set = (e) => {
+      this.lineRefused = false;
+      this.lineError = "";
+      if (this.message && this.message.error) this.message = null;
+      this.setAt(path, e.target.value);
+    };
     // What the dictionary says of the argument: its type, then its description.
     const tip = [hint(type), description].filter(Boolean).join(": ");
     // The name, with the index or the member, then the description.

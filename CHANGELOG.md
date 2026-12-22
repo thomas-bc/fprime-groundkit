@@ -162,6 +162,8 @@ First version.
 - Controls are labelled and reachable by keyboard; column titles sort with Enter.
 - Commanding: the error under the Command String goes when an argument is edited, the arguments are cleared
   or a command is chosen; it stayed, in red, after the command was sent from the form.
+- Commanding: the red line of a send that was refused (`... was not sent: ...`) goes when an argument is
+  edited; it stayed under the form while the value it was about was corrected.
 - Commanding: a refused command whose array or structure argument holds one value has a history row and no
   longer ends the tab; `Resend` sends its row whatever the Command String holds; the Command String writes a
   `\` of a text as `\\`, and refuses a member the structure does not have, more elements than the array has
