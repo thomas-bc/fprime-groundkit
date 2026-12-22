@@ -23,7 +23,8 @@ def test_a_sample_older_than_a_minute_is_marked_stale_in_its_age_cell(page):
     shown(page)
     age = page.locator(f"#channels-table tr:has(td[data-col=name]:text-is('{COUNTER}')) td[data-col=age] .stale")
     assert age.count() == 0
-    page.evaluate("() => { window.realNow = Date.now; Date.now = () => window.realNow() + 120000; }")
+    # Two minutes later by both clocks: the page is kept from measuring the difference between them again.
+    page.evaluate("() => { window.gds.clock.measure = () => {}; window.realNow = Date.now; Date.now = () => window.realNow() + 120000; }")
     expect(age).to_have_count(1)
     expect(age).to_contain_text("· stale")
     page.evaluate("() => { Date.now = window.realNow; }")
@@ -31,7 +32,8 @@ def test_a_sample_older_than_a_minute_is_marked_stale_in_its_age_cell(page):
 
 
 def test_the_age_is_counted_with_the_clock_of_the_gds_not_the_one_of_the_browser(page):
-    """With the browser 10 minutes ahead every sample was stale; behind, a sample of any age was `0 s` and none was."""
+    """With the browser 10 minutes ahead every sample was stale; behind, a sample of any age was `0 s` and none was.
+    The same when the clock of the browser is set while the page is open."""
     shown(page)
     age = page.locator(f"#channels-table tr:has(td[data-col=name]:text-is('{COUNTER}')) td[data-col=age]")
     for minutes in (10, -10):
@@ -41,9 +43,10 @@ def test_the_age_is_counted_with_the_clock_of_the_gds_not_the_one_of_the_browser
         expect(age).to_have_text(re.compile(r"^[1-5]?\d s$"))
         # The difference is known to the second: the GDS gives its time in whole seconds.
         assert abs(page.evaluate("() => window.gds.clock.offset") + minutes * 60000) < 2000
-        # The difference is measured once: the age then follows the clock of the browser.
+        # The clock of the browser is set while the page is open: the difference is measured again.
         page.evaluate(f"() => {{ Date.now = () => window.realNow() + {minutes * 60000 + 120000}; }}")
-        expect(age).to_contain_text("· stale")
+        page.wait_for_function(f"() => Math.abs(window.gds.clock.offset + {minutes * 60000 + 120000}) < 2000")
+        expect(age).to_have_text(re.compile(r"^[1-5]?\d s$"))
 
 
 def test_without_display_last_received_a_later_sample_is_still_shown(page):
