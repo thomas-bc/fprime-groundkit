@@ -125,6 +125,18 @@ def test_only_a_page_of_many_events_is_in_the_document_and_every_action_answers_
     assert times()[-1] == flight(MANY + 1), times()[-1]
 
 
+def test_the_filter_cuts_its_words_at_any_run_of_blanks(page, gds):
+    """Two spaces or a tab beside `-or-` give no empty word, which is in every row; `-or-` with nothing after it adds none."""
+    events_loaded(page)
+    one, other = flight(MANY - 2), flight(MANY - 1)
+    # Each text keeps another number of rows than the one before it, so that the position shown is of this text.
+    for text, kept in ((f"{one}  -or- {other}", [one, other]), (f"{one} -or- ", [one]), (f"{one} -or-  {other}", [one, other]),
+                       (f"{other}\tNoOpReceived", [other]), (f"{one}\t-or-\t{other}", [one, other])):
+        page.fill("#events-filter", text)
+        expect(page.locator("#events-position")).to_have_text(f"1–{len(kept)} of {len(kept)}")
+        assert [r["time"] for r in rows(page, "#events-table")] == kept, text
+
+
 def test_export_csv_gives_the_rows_the_filter_keeps_in_the_columns_shown(page, gds):
     events_loaded(page)
     page.fill("#events-filter", f"{flight(MANY - 2)} -or- {flight(MANY - 1)}")
@@ -485,6 +497,21 @@ def test_a_page_whose_streams_the_gds_refuses_says_so_until_it_has_them(browser,
         page.close()
     finally:
         gds.stop()
+
+
+def test_a_page_that_cannot_read_the_list_of_tabs_says_so(browser, gds):
+    """The request of `/ui/tabs` is lost: the page has no tab to show, and an error panel with the cause in their place."""
+    page = browser.new_page()
+    try:
+        page.route("**/ui/tabs", lambda route: route.abort())
+        page.goto(gds.url)
+        expect(page.locator("#tab .error-panel")).to_contain_text("/ui/tabs")
+        expect(page.locator("#tab .error-panel pre")).to_contain_text("Failed to fetch")
+        assert page.locator("#tabs button").count() == 0
+        expect(page.locator("#gds-state .badge")).to_have_text("running")  # the header is still that of the GDS
+        expect(page.locator("#counters [data-counter=GDS_Errors]")).to_have_text("GDS Errors: 0")  # reported once, in the panel
+    finally:
+        page.close()
 
 
 def test_the_header_says_so_when_the_link_goes_down(page, gds):

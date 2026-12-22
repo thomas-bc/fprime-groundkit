@@ -191,13 +191,13 @@ const records = {
 const pad = (n, width) => String(n).padStart(width, "0");
 
 const format = {
-  // The filter of the tables: the text is cut at spaces,
+  // The filter of the tables: the text is cut at each run of spaces or tabs,
   // every word must be in the line (the column texts joined by spaces), case ignored; `a -or- b` takes either.
   // Quotes are characters like any other. Returns the test of a line.
   filter(text) {
     const all = [];
     let either = false;
-    for (const word of text.toLowerCase().split(" ")) {
+    for (const word of text.toLowerCase().split(/\s+/).filter(Boolean)) {
       if (word === "-or-") either = true;
       else if (either && all.length) { all[all.length - 1].push(word); either = false; }
       else { all.push([word]); either = false; }
@@ -572,7 +572,13 @@ async function start() {
   status.refresh();
   setInterval(() => status.refresh(), 1000);
 
-  const listed = await (await fetch("/ui/tabs")).json();
+  let listed;
+  try {
+    listed = await (await fetch("/ui/tabs")).json();
+  } catch (error) {
+    document.querySelector("#tab").append(errorPanel({ id: "shell", title: "GDS", module: "/ui/tabs" }, error));
+    return;
+  }
   const modules = []; // without a title: loaded for `setup` only (a renderer, an input)
   for (const entry of listed) {
     const tab = { id: entry.id, title: entry.title, module: entry.module, panel: null, error: null, unavailable: false, definition: {} };
