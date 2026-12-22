@@ -594,12 +594,14 @@ def test_await_data_product_gives_the_decoded_product(gds, api):
 
 
 def test_await_data_product_does_not_give_a_product_it_already_gave(gds, api):
-    for digest, name in (("abc", "one.fdp"), ("def", "two.fdp"), ("123", "one.fdp")):
+    for digest, name in (("abc", "one.fdp"), ("def", "two.fdp"), ("789", "three.fdp"), ("123", "one.fdp")):
         gds.products[digest] = {"product": {"hash": digest, "name": name}, "decoded": {"header": {"Id": 1}, "records": []}, "error": None}
     gds.publish("fprime.data_product", "one.fdp", {"hash": "abc"})
     gds.publish("fprime.data_product", "two.fdp", {"hash": "def"})
+    gds.publish("fprime.data_product", "three.fdp", {"hash": "789"})
     assert api.await_data_product("one.fdp", timeout=5)["product"]["hash"] == "abc"
     assert api.await_data_product("one.fdp", timeout=0.2) is None, "the one already given, given again"
+    assert api.await_data_product("three.fdp", timeout=5)["product"]["hash"] == "789"
     assert api.await_data_product(timeout=5)["product"]["hash"] == "def", "two.fdp was not given yet"
     assert api.await_data_product(timeout=0.2) is None, "both were given"
     assert api.await_data_product("two.fdp", timeout=0.2) is None
