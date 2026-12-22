@@ -169,6 +169,19 @@ async fn a_request_that_names_another_run_as_the_live_one_is_refused() {
     server.gds.wait_for_link(groundkit_core::LinkState::Disabled).await;
 }
 
+/// A run named with bytes that are not text is not the live run either: refused, not taken for no header.
+#[tokio::test]
+async fn a_run_header_that_is_not_text_is_refused_as_another_run() {
+    let server = Server::start().await;
+    let run = reqwest::header::HeaderValue::from_bytes(b"\xff1").unwrap();
+    let request = server.http.post(format!("http://{}/api/v1/link", server.address));
+    let refused = request.header("x-groundkit-run", run).json(&json!({"enabled": false})).send().await.unwrap();
+    assert_eq!(refused.status().as_u16(), 409);
+    let error = refused.json::<Value>().await.unwrap();
+    assert_eq!(error["error"]["code"], "run_changed", "{error}");
+    assert_eq!(server.get("/api/v1/status").await.1["link"]["state"], "connected");
+}
+
 #[tokio::test]
 async fn the_link_is_switched_and_raw_bytes_are_sent() {
     let server = Server::start().await;
@@ -457,6 +470,77 @@ async fn a_slow_stream_client_is_told_it_lagged_and_one_that_does_not_read_is_dr
     assert_eq!(last["type"], "record", "{last}");
 }
 
+/// The stream takes no input: a message of its client closes it, and one too large to be a
+/// control frame is not read into memory first. A ping is answered and leaves the stream open.
+#[tokio::test]
+async fn the_stream_is_closed_by_a_message_of_its_client_and_answers_a_ping() {
+    use futures_util::SinkExt;
+    let server = Server::start().await;
+    let url = format!("ws://{}/api/v1/stream?kind=t.sample", server.address);
+    let limit = std::time::Duration::from_secs(20);
+    // What the server sends that is not a message of the stream; `None` when the connection ends without it.
+    async fn answer<S>(socket: &mut tokio_tungstenite::WebSocketStream<S>) -> Option<Message>
+    where
+        S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin,
+    {
+        loop {
+            match socket.next().await {
+                Some(Ok(Message::Text(_))) => continue,
+                Some(Ok(other)) => return Some(other),
+                Some(Err(_)) | None => return None,
+            }
+        }
+    }
+
+    let (mut socket, _) = tokio_tungstenite::connect_async(&url).await.unwrap();
+    // Refused while it is sent, or at the next read.
+    let _ = socket.send(Message::Binary(vec![0u8; 8 * 1024 * 1024].into())).await;
+    let ended = tokio::time::timeout(limit, answer(&mut socket)).await;
+    let ended = ended.expect("8 MiB of input were read and the stream is still open");
+    // It is not read to be refused: the connection ends without the close frame a message that is read gets.
+    assert!(ended.is_none(), "{ended:?}");
+
+    let (mut socket, _) = tokio_tungstenite::connect_async(&url).await.unwrap();
+    socket.send(Message::Text("more".into())).await.unwrap();
+    let closed = tokio::time::timeout(limit, answer(&mut socket)).await.expect("the stream is still open");
+    let Some(Message::Close(Some(close))) = closed else { panic!("{closed:?}") };
+    assert!(close.reason.contains("takes no input"), "{close:?}");
+
+    let (mut socket, _) = tokio_tungstenite::connect_async(&url).await.unwrap();
+    socket.send(Message::Ping(b"alive".as_slice().into())).await.unwrap();
+    let pong = tokio::time::timeout(limit, answer(&mut socket)).await.expect("no answer to the ping");
+    assert!(matches!(&pong, Some(Message::Pong(data)) if data.as_ref() == b"alive"), "{pong:?}");
+    server.gds.receive(&[1]).await;
+    assert_eq!(tokio::time::timeout(limit, next_seq(&mut socket)).await.expect("the stream ended"), "2");
+}
+
+/// `Limits::read` ends a client that stops sending; it ends one that stops reading its answer too,
+/// and its place among the connections is given to the next.
+#[tokio::test]
+async fn a_client_that_stops_reading_its_answer_is_closed_and_leaves_its_connection() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let read = std::time::Duration::from_millis(300);
+    let server = Server::within(groundkit_shell::Limits { read, connections: 1, ..Default::default() }).await;
+    // 40 MB of answer: more than the buffers of the two sockets hold.
+    let pad = "x".repeat(4000);
+    for _ in 0..10_000 {
+        server.gds.core.records.publish(NewRecord::new("t.sample", json!({"pad": pad}))).await.unwrap();
+    }
+    let mut stalled = tokio::net::TcpStream::connect(&server.address).await.unwrap();
+    stalled.write_all(b"GET /api/v1/records?limit=10000 HTTP/1.1\r\nHost: localhost\r\n\r\n").await.unwrap();
+    let mut first = [0u8; 12];
+    stalled.read_exact(&mut first).await.unwrap();
+    assert_eq!(&first, b"HTTP/1.1 200");
+    // It reads nothing more and stays open: the only connection is its own until the server closes it.
+    let next = server.http.get(format!("http://{}/api/v1/version", server.address)).send();
+    let answered = tokio::time::timeout(std::time::Duration::from_secs(20), next).await;
+    assert_eq!(answered.expect("the stalled client holds the connection").unwrap().status(), 200);
+    drop(stalled);
+    // A client that reads its answer has the whole of it.
+    let (status, whole) = server.get("/api/v1/records?limit=10000").await;
+    assert_eq!((status, whole["records"].as_array().map(Vec::len)), (200, Some(10_000)));
+}
+
 impl Server {
     /// The status of `GET path` asked of this server under the name `host`.
     async fn get_as(&self, path: &str, host: &str) -> u16 {
@@ -507,6 +591,16 @@ async fn the_bind_address_and_the_configured_names_are_this_server() {
     for host in ["other.example", "gds.example.evil.example"] {
         assert_eq!(server.get_as("/api/v1/status", host).await, 403, "{host}");
     }
+}
+
+#[tokio::test]
+async fn an_origin_that_is_not_text_is_refused_as_another_site() {
+    let server = Server::start().await;
+    let origin = reqwest::header::HeaderValue::from_bytes(b"http://\xe9vil.example").unwrap();
+    let request = server.http.post(format!("http://{}/api/v1/link", server.address));
+    let refused = request.header("origin", origin).json(&json!({"enabled": false})).send().await.unwrap();
+    assert_eq!(refused.status().as_u16(), 403);
+    assert_eq!(server.get("/api/v1/status").await.1["link"]["state"], "connected");
 }
 
 #[tokio::test]

@@ -1,7 +1,7 @@
 //! The core routes of `/api/v1` (docs/api.md). Values are encoded as
 //! API-4 requires by `Record::to_json`.
 
-use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
+use axum::extract::ws::{close_code, CloseFrame, Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{Query as Params, State};
 use axum::http::StatusCode;
 use axum::response::Response;
@@ -159,6 +159,9 @@ fn query(params: &[(String, String)]) -> Result<Query, ApiError> {
     Ok(q)
 }
 
+/// The most a client of the stream may send in one message: the payload of a ping.
+const MAX_INPUT: usize = 125;
+
 /// `WS /api/v1/stream?kind=&after_seq=`: stored records after `after_seq`, then live
 /// ones, each as `{"type": "record", "record": ...}`. Without `after_seq`, live only.
 /// `{"type": "live", "seq": ...}` is sent once, when the stored records have all been
@@ -166,6 +169,7 @@ fn query(params: &[(String, String)]) -> Result<Query, ApiError> {
 /// A client that falls too far behind gets `{"type": "lagged", "last_seq": ...}` and
 /// the connection is closed; it reconnects with `after_seq=<last_seq>` (API-6).
 /// A stream over the limit of open streams is refused (503 `too_many_streams`).
+/// A text or binary message of the client closes the stream.
 async fn stream(
     State(core): Shared,
     Params(params): Pairs,
@@ -185,6 +189,8 @@ async fn stream(
         core.status.warn(message);
         ApiError::new(StatusCode::SERVICE_UNAVAILABLE, "too_many_streams", message)
     })?;
+    // The stream takes no input: nothing larger than a control frame is read into memory.
+    let upgrade = upgrade.max_message_size(MAX_INPUT).max_frame_size(MAX_INPUT);
     Ok(upgrade.on_upgrade(move |socket| feed(socket, core, q, streams.send, open)))
 }
 
@@ -209,10 +215,16 @@ async fn feed(
                 }
                 Err(StreamEnd::Closed) => return,
             },
-            // The client closed, or sent something: this stream takes no input.
             received = socket.recv() => match received {
+                // A ping, which is answered, or a pong.
+                Some(Ok(Message::Ping(_) | Message::Pong(_))) => continue,
+                Some(Ok(Message::Text(_) | Message::Binary(_))) => {
+                    let reason = "the stream takes no input".into();
+                    let close = Message::Close(Some(CloseFrame { code: close_code::UNSUPPORTED, reason }));
+                    let _ = tokio::time::timeout(std::time::Duration::from_secs(1), socket.send(close)).await;
+                    return;
+                }
                 Some(Ok(Message::Close(_))) | Some(Err(_)) | None => return,
-                Some(Ok(_)) => continue,
             },
         };
         // A client that stopped reading must not hold the task and its records for ever.
