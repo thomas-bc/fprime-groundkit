@@ -169,3 +169,24 @@ def test_a_gds_that_only_serves_a_database_has_no_live_run_and_sends_nothing(bro
     finally:
         replay.stop()
         gds.start()
+
+
+def test_a_gds_that_only_serves_a_database_names_no_live_run_to_choose(browser, gds, groundkit_bin, module_out):
+    """Under `--replay` an unavailable tab said to choose the live run, and Advanced gave a live run."""
+    gds.stop()
+    replay = Gds(groundkit_bin, f"{module_out}/replay-text", "--replay", f"{module_out}/operator.db")
+    try:
+        problems = []
+        page = open_page(browser, replay.url, problems)
+        page.locator("#tabs button", has_text="Uplink").click()
+        panel = page.locator("[data-unavailable]")
+        expect(panel).to_contain_text("Not available while a stored run is shown")
+        expect(panel).to_contain_text("this GDS only serves a database (--replay) and has no live run")
+        expect(panel).not_to_contain_text("Choose the live run")
+        show(page, "advanced")
+        expect(page.locator("#advanced-link [data-field=live-run]")).to_have_text("none (--replay)")
+        page.context.close()
+        assert not problems, problems
+    finally:
+        replay.stop()
+        gds.start()

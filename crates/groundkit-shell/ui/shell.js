@@ -398,7 +398,8 @@ function unavailablePanel(tab) {
   render(html`
     <h2>${tab.title}</h2>
     <div>${UNAVAILABLE}: this tab works on the live GDS only, and run ${gds.run.number} is read from the database.
-      Choose the live run in the run selector of the header to use it.</div>
+      ${gds.run.replay ? "There is none to choose: this GDS only serves a database (--replay) and has no live run."
+        : "Choose the live run in the run selector of the header to use it."}</div>
   `, panel);
   return panel;
 }
@@ -537,7 +538,7 @@ async function start() {
       runSelector(runs, live, asked);
       throw new Error(`the database holds no run ${asked}: choose one in the run selector`);
     }
-    gds.run = { number, live: number === live };
+    gds.run = { number, live: number === live, replay: live === null };
     liveRun = current.run;
     runSelector(runs, live);
     [gds.dictionary, gds.version] = await Promise.all([api.get(`/dictionary?run=${number}`), api.get("/version")]);

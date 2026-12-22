@@ -95,7 +95,7 @@ class AdvancedTab extends LitElement {
         <dt>Link</dt><dd data-field="link">${s.link.state}${s.link.peer ? ` (${s.link.peer})` : ""}</dd>
         <dt>Link problem</dt><dd>${s.link.error || "none"}</dd>
         <dt>Storage</dt><dd data-field="storage">${s.storage.state}${s.storage.gap ? ` (records lost: ${format.value(s.storage.gap)})` : ""}</dd>
-        <dt>Live run</dt><dd>${s.run}</dd>
+        <dt>Live run</dt><dd data-field="live-run">${s.storage.state === "read-only" ? "none (--replay)" : s.run}</dd>
         <dt>Last record</dt><dd>${s.cursor}</dd>
         <dt>Warnings</dt><dd>${s.warnings.join("; ") || "none"}</dd>
       </dl>
