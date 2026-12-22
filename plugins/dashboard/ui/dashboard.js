@@ -58,7 +58,9 @@ class DashboardTab extends LitElement {
   connectedCallback() {
     super.connectedCallback();
     const kept = this.gds.settings.get(KEPT, null);
-    if (kept) this.show(kept.name, kept.text);
+    // Only what this tab wrote is shown; anything else under that name is forgotten.
+    if (kept && typeof kept.name === "string" && typeof kept.text === "string") this.show(kept.name, kept.text);
+    else if (kept !== null) this.gds.settings.set(KEPT, null);
   }
 
   show(name, text) {
