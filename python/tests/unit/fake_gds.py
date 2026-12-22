@@ -41,6 +41,7 @@ DICTIONARY = {
                           {"name": "a.b.Ratio", "id": 10, "type": F32}],
     "events": [{"name": "a.b.Stored", "id": 0x103, "formalParams": [{"name": "size", "type": U64}, {"name": "name", "type": {"name": "string", "kind": "string"}}]},
                {"name": "a.b.Ratios", "id": 0x104, "formalParams": [{"name": "ratios", "type": {"name": "a.Floats", "kind": "qualifiedIdentifier"}}, {"name": "name", "type": {"name": "string", "kind": "string"}}]}],
+    "records": [{"name": "a.b.SizeRecord", "id": 5, "type": U64, "array": False}, {"name": "a.b.RatioRecord", "id": 6, "type": F32, "array": True}],
 }
 IDS = {d["name"]: d.get("id", d.get("opcode")) for group in DEFINITIONS.values() for d in group}
 

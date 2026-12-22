@@ -89,7 +89,7 @@ The kinds of the stock binary: `fprime.event`, `fprime.channel`, `fprime.command
 | `from`, `to` | Ground time: the `ground_time` of a record (ISO 8601) or microseconds since 1970; `from` inclusive, `to` exclusive |
 | `text` | Records whose text fields contain this |
 | `filter` | `<field>:<op>:<value>` on a field the kind declares; `op` is `eq`, `ne`, `lt`, `le`, `gt`, `ge`, `contains`, `in` (one of a comma-separated list) or `prefix` (text that starts with the value). Repeatable |
-| `limit` | Records in the page: 1,000 by default, at most 10,000 |
+| `limit` | Records in the page: 1 or more, 1,000 by default; above 10,000 gives 10,000 |
 
 ```
 curl "http://127.0.0.1:5000/api/v1/records?kind=fprime.event&filter=severity:eq:WARNING_HI&limit=1"

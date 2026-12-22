@@ -169,6 +169,23 @@ def test_an_awaited_sequence_has_nothing_before_its_start_time(gds, api):
     assert api.telemetry_history.size() == 2
 
 
+def test_an_awaited_count_has_nothing_before_its_start_time(gds, api):
+    gds.channel("a.b.Count", 1, seconds=80)
+    start = api.await_telemetry("a.b.Count", start=0, timeout=5).get_time()
+    later(api, gds.channel, "a.b.Count", 2, 70)
+    assert [item.get_val() for item in api.await_telemetry_count(2, "a.b.Count", start=start, timeout=0.5)] == [1]
+    assert api.telemetry_history.size() == 2
+    later(api, gds.channel, "a.b.Count", 3, 90)
+    assert [item.get_val() for item in api.await_telemetry_count(2, "a.b.Count", start=start, timeout=5)] == [1, 3]
+
+
+def test_dataflow_is_seen_after_the_flight_time_went_back(gds, api):
+    gds.channel("a.b.Count", 1, seconds=80)
+    api.assert_telemetry_count(1, timeout=5)
+    later(api, gds.channel, "a.b.Count", 2, 5)
+    api.wait_for_dataflow(timeout=5)
+
+
 def test_a_gds_restarted_with_an_empty_database_is_reported(gds, api):
     for code in (1, 2, 3):
         gds.event("a.b.Done", {"code": code})
@@ -327,6 +344,15 @@ def test_await_data_product_gives_the_decoded_product(gds, api):
     assert api.await_data_product("one.fdp", timeout=5) == detail
     assert api.await_data_product("other.fdp", timeout=0.2) is None
     assert api.client.data_products() == [detail["product"]]
+
+
+def test_a_decoded_product_has_numbers_where_the_api_writes_text(gds, api):
+    records = [{"Record": {"record_id": 5, "is_array": False}, "Data": str(2**64 - 1)},
+               {"Record": {"record_id": 6, "is_array": True}, "Data": [1.5, "Infinity", "-Infinity"]}]
+    gds.products["abc"] = {"product": {"hash": "abc", "name": "one.fdp"}, "decoded": {"Header": {}, "Records": records}, "error": None}
+    gds.publish("fprime.data_product", "one.fdp", {"hash": "abc"})
+    decoded = api.await_data_product(timeout=5)["decoded"]
+    assert [record["Data"] for record in decoded["Records"]] == [2**64 - 1, [1.5, math.inf, -math.inf]]
 
 
 def test_get_mnemonic_reads_the_deployment_configuration(gds, tmp_path):

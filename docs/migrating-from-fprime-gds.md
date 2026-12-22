@@ -122,6 +122,21 @@ running `fprime-gk` over its API and needs neither the Rust build nor the Python
 [python-client.md](python-client.md) lists every method as supported, different or dropped, and the suites
 that were run unchanged.
 
+What the items of a test hold also differs in places. A test that uses one of these needs an edit:
+
+| In the Python GDS | In `fprime_groundkit` |
+|---|---|
+| An array or a structure is a wrapper object | A `list` or a `dict` |
+| `time_a - time_b` is a time, with `.seconds` and `.get_float()` | The seconds between the two, a `float` |
+| `time.timeBase` (an enumeration), `time.timeContext`, `time.compare(a, b)` | `time.base` and `time.context`, both numbers; `<`, `==` and `>` |
+| `get_display_text()` of telemetry is the value | Always text; `get_val()` is the value |
+| An array in the text of an event is `['RED', 'BLUE']` | `["RED","BLUE"]` |
+| `item.template` is the entry of the dictionary | It has the names and the identifier: `get_id`, `get_name`, `get_comp_name`, `get_full_name` |
+| `fprime_gds.common.testing_fw.api`, `fprime_gds.common.data_types` and other modules | Only `testing_fw.predicates` and `utils.event_severity` are there without the Python GDS |
+
+`await_event` and `await_telemetry` with a flight time as `start` take the first match that arrives during the wait,
+also one of an earlier flight time, as the Python GDS does. The counts and the sequences leave it out.
+
 ## Customizing
 
 `fprime-gds` loads Python plugins at start. `fprime-gk` plugins are Rust crates compiled into a project binary:

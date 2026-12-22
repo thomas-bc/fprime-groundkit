@@ -1,6 +1,8 @@
 """Parts of `fprime_groundkit` that need no running GDS."""
 import json
+import pathlib
 import threading
+import tomllib
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import pytest
@@ -106,9 +108,22 @@ def test_history_orders_by_time_and_clears_on_the_client_only():
     assert history.size() == 0
 
 
+def test_an_item_has_the_names_of_the_template_of_the_python_gds():
+    template = EventData(record(1, "fprime.event", 0x101, 1, {"name": "Ref.typeDemo.Done"})).get_template()
+    assert (template.get_id(), template.get_full_name()) == (0x101, "Ref.typeDemo.Done")
+    assert (template.get_comp_name(), template.get_name()) == ("Ref.typeDemo", "Done")
+    update = ChData(record(2, "fprime.channel", 7, 1, {"name": "Ref.typeDemo.Count", "value": 1}))
+    assert update.template.get_name() == "Count"
+
+
+def test_the_plugin_has_the_name_that_p_loads_it_under():
+    """`-p <module>` registers the module name: an entry point of another name registers it twice, which pytest refuses."""
+    project = tomllib.loads((pathlib.Path(__file__).parents[2] / "pyproject.toml").read_text())["project"]
+    assert project["entry-points"]["pytest11"] == {"fprime_groundkit.pytest_plugin": "fprime_groundkit.pytest_plugin"}
+
+
 def test_the_api_version_is_the_one_of_the_server():
     """`groundkit_core::API_VERSION` is the one definition; this client states the version it was written for."""
-    import pathlib
     import re
 
     import fprime_groundkit
