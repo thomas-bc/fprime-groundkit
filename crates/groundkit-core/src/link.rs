@@ -360,16 +360,21 @@ impl Downlink {
                                     Some((lost, received)) if decoded == 0 => Some((lost + discarded, received + n)),
                                     _ => None,
                                 };
+                                // Discarded bytes are of the framing; packets that came out of it and were
+                                // not decoded may as well be of another dictionary.
+                                let framing = "the flight software probably does not frame as --framing says";
                                 let suspect = undecoded.and_then(|(lost, received)| match () {
-                                    () if lost >= NO_PACKET_WARNING => Some(NO_PACKET_WARNING),
-                                    () if received >= NOTHING_DECODED_WARNING => Some(NOTHING_DECODED_WARNING),
+                                    () if lost >= NO_PACKET_WARNING => Some((NO_PACKET_WARNING, "")),
+                                    () if received >= NOTHING_DECODED_WARNING => {
+                                        Some((NOTHING_DECODED_WARNING, ", or the dictionary is not its own"))
+                                    }
                                     () => None,
                                 });
-                                if let Some(bytes) = suspect {
+                                if let Some((bytes, or_dictionary)) = suspect {
                                     undecoded = None;
                                     let warning = format!(
                                         "the first {bytes} bytes received from the link hold no packet the GDS decodes: \
-                                         the flight software probably does not frame as --framing says (`fprime-gk check` prints the profile)"
+                                         {framing}{or_dictionary} (`fprime-gk check` prints the profile)"
                                     );
                                     tracing::warn!("{warning}");
                                     shared.status.warn(&warning);
@@ -418,7 +423,8 @@ impl Downlink {
                     status.count("packets_received", 1);
                     let records = self.router.route(&bytes, &meta, &self.dict);
                     let problem = |r: &NewRecord| [KIND_UNKNOWN_PACKET, KIND_DECODE_ERROR].contains(&r.kind.as_str());
-                    decoded += usize::from(!records.iter().all(problem));
+                    // A decoder that gives no record decoded the packet.
+                    decoded += usize::from(records.is_empty() || !records.iter().all(problem));
                     records
                 }
                 Deframed::Discarded { bytes, reason } => {

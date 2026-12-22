@@ -158,7 +158,8 @@ A link that drops is tried again every second. The header of the page and
 
 A link that connects and delivers no packet is most often framed otherwise than `--framing` says: after 1024
 bytes discarded, or 8192 bytes received, on a connection that gave no packet a decoder decoded yet, the GDS
-says so once, in its log and in the warnings of its status.
+says so once, in its log and in the warnings of its status (in the second case the dictionary may be the
+cause as well, and the warning names both).
 
 ### The configuration file
 
