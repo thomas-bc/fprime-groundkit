@@ -31,6 +31,8 @@ kill <pid>                 # SIGTERM to the GDS: it stops, and the flight softwa
   `--comm-tcp-address`); name another `--bind` to the clients with `--url http://<address>`.
 - The flight software runs in the directory the GDS was started in, and a relative path in a command or a
   file-uplink destination is relative to it: start `run` from a scratch directory.
+- Flight software with `CfdpManager` in place of `FileUplink` and `FileDownlink` needs
+  `fprime-gk run --files-protocol cfdp`; nothing detects it.
 
 ## Commands, events, telemetry
 
@@ -44,6 +46,7 @@ kill <pid>                 # SIGTERM to the GDS: it stops, and the flight softwa
 | Current value of a channel | `fprime-gk channels --json --history --no-follow -s <channel name>` (last line) |
 | Wait for the next sample of a channel | `fprime-gk channels --json --timeout 10 -s <channel name>` |
 | Uplink a file and wait for the receipt | `fprime-gk file-uplink <file> <destination path>` |
+| Downlink a file over CFDP | `fprime-gk command-send FileHandlingCfdp.cfdpManager.SendFile --arguments 0 100 CLASS_1 KEEP 0 <source> <destination>` |
 | List and fetch downlinked files | `fprime-gk files list`, `fprime-gk files download <name>` |
 | Decode or check a data product | `fprime-gk dp decode -b <file.fdp> -d <dictionary.json>` (writes `<file>.json`), `fprime-gk dp validate -b <file.fdp> -d <dictionary.json>` |
 

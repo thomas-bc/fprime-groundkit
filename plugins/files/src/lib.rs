@@ -6,7 +6,11 @@
 //! records. Uplink: a handler owns the queue, sends file packets with
 //! `Uplink::send_packet` and publishes `fprime.file.uplink` progress records. File
 //! content is in files only, never in a stored record.
+//!
+//! With the option `protocol = cfdp` the same queue, records, routes and files are carried by CFDP
+//! class 1 PDUs instead of F Prime file packets: see `cfdp`.
 
+pub mod cfdp;
 mod cli;
 mod downlink;
 pub mod packet;
@@ -54,6 +58,8 @@ pub(crate) struct Options {
     pub cooldown: Duration,
     pub timeout: Duration,
     pub max_upload: usize,
+    /// `protocol = cfdp`: the entity ids. `None`: F Prime file packets.
+    pub cfdp: Option<cfdp::Entities>,
 }
 
 impl Options {
@@ -62,7 +68,17 @@ impl Options {
         if let Some(text) = config.get("directory") {
             groundkit_core::options::check_directory("directory", &text)?;
         }
-        let chunk = config.parse_optional::<u16>("chunk-size")?.unwrap_or(256);
+        let entity = |name: &str, default| Ok::<u32, Error>(config.parse_optional(name)?.unwrap_or(default));
+        // The defaults are those of `Svc.Ccsds.CfdpManager`: `FileInDefaultDestEntityId`, `LocalEid` and,
+        // for the chunk size, `OutgoingFileChunkSize`.
+        let entities =
+            cfdp::Entities { ground: entity("cfdp-ground-entity", 100)?, flight: entity("cfdp-flight-entity", 42)? };
+        let cfdp = match config.get("protocol").as_deref() {
+            None | Some("fprime") => None,
+            Some("cfdp") => Some(entities),
+            Some(other) => return Err(Error::Config(format!("protocol: fprime or cfdp, not \"{other}\""))),
+        };
+        let chunk = config.parse_optional::<u16>("chunk-size")?.unwrap_or(if cfdp.is_some() { 981 } else { 256 });
         if chunk == 0 {
             return Err(Error::Config("chunk-size: a whole number between 1 and 65535".into()));
         }
@@ -82,6 +98,7 @@ impl Options {
             cooldown: seconds("cooldown", 0.01)?,
             timeout,
             max_upload: max_upload as usize,
+            cfdp,
         })
     }
 
@@ -384,18 +401,24 @@ pub(crate) struct Shared {
 }
 
 /// Refuse a chunk size whose data packet the framing layers do not carry (`max_packet`, from the framers).
+/// `cfdp`: the packet is a File Data PDU.
 pub(crate) fn chunk_fits(
     chunk: usize,
+    cfdp: bool,
     max_packet: Option<usize>,
     said: Option<String>,
     dictionary: &Dictionary,
 ) -> Result<(), String> {
-    let header = packet::encode(
-        packet::descriptor_bytes(dictionary),
-        0,
-        &packet::FilePacket::Data { offset: 0, data: Vec::new() },
-    );
-    match max_packet.map(|max| max.saturating_sub(header.len()).min(usize::from(u16::MAX))) {
+    let header = match cfdp {
+        true => packet::descriptor_bytes(dictionary) + cfdp::pdu::FILE_DATA_OVERHEAD,
+        false => packet::encode(
+            packet::descriptor_bytes(dictionary),
+            0,
+            &packet::FilePacket::Data { offset: 0, data: Vec::new() },
+        )
+        .len(),
+    };
+    match max_packet.map(|max| max.saturating_sub(header).min(usize::from(u16::MAX))) {
         Some(limit) if chunk > limit => Err(format!(
             "chunk size {chunk}: the configured framing carries packets of at most {} bytes, that is at most {limit} bytes of file data per packet{}",
             max_packet.unwrap_or_default(),
@@ -436,7 +459,10 @@ pub(crate) async fn publish(ctx: &Context, record: NewRecord) {
     }
 }
 
-struct FileDecoder;
+struct FileDecoder {
+    /// The packets are CFDP PDUs (`protocol = cfdp`).
+    cfdp: bool,
+}
 
 impl Decoder for FileDecoder {
     fn matches(&self) -> PacketMatch {
@@ -445,6 +471,16 @@ impl Decoder for FileDecoder {
 
     fn decode(&self, bytes: &[u8], _: &PacketMeta, dict: &Dictionary) -> Result<Vec<NewRecord>, DecodeError> {
         let file_bytes = bytes.get(packet::descriptor_bytes(dict)..).unwrap_or_default();
+        if self.cfdp {
+            // Everything the handler acts on is decoded here, where a panic of the decoding is caught by
+            // the router.
+            let (header, pdu) = cfdp::pdu::decode(file_bytes).map_err(DecodeError)?;
+            let body = groundkit_core::serde_json::to_value(cfdp::Received { header, pdu }).unwrap_or_default();
+            return Ok(vec![NewRecord {
+                raw: Bytes::copy_from_slice(file_bytes),
+                ..NewRecord::new(KIND_PACKET, body)
+            }]);
+        }
         let (seq, file_packet) = packet::decode(file_bytes).map_err(DecodeError)?;
         // The handler decodes `raw` again; the body is for a client that watches the packets.
         let body = json!({"type": file_packet.name(), "seq": seq});
@@ -472,10 +508,21 @@ impl Plugin for FilesPlugin {
                     "Directory of uplink and downlink files (default: files in the log directory of the run)",
                     None,
                 ),
-                option("chunk-size", "Bytes of file data per uplink packet", Some("256")),
+                option(
+                    "protocol",
+                    "How files are transferred: fprime (Fw::FilePacket) or cfdp (CFDP class 1)",
+                    Some("fprime"),
+                ),
+                option(
+                    "chunk-size",
+                    "Bytes of file data per uplink packet (default: 256; 981 with protocol cfdp)",
+                    None,
+                ),
                 option("cooldown", "Seconds between two uplink packets", Some("0.01")),
                 option("timeout", "Seconds without progress after which a transfer fails", Some("20")),
                 option("max-upload-bytes", "Largest file accepted for uplink", Some("67108864")),
+                option("cfdp-ground-entity", "CFDP entity id of the ground", Some("100")),
+                option("cfdp-flight-entity", "CFDP entity id of the flight software", Some("42")),
             ],
             ..Default::default()
         }
@@ -505,7 +552,10 @@ impl Plugin for FilesPlugin {
             text_fields: &["/reason", "/name"],
             ..KindSpec::new(KIND_PROBLEM, "A file packet that does not fit the transfer in progress")
         })?;
-        reg.add_decoder(Arc::new(|_| Ok(Box::new(FileDecoder))))?;
+        // Any other value of the option is refused where all the options are read.
+        reg.add_decoder(Arc::new(|config| {
+            Ok(Box::new(FileDecoder { cfdp: config.get("protocol").as_deref() == Some("cfdp") }))
+        }))?;
 
         let started = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis());
         let shared = Arc::new(Shared {
@@ -517,18 +567,29 @@ impl Plugin for FilesPlugin {
         let for_check = shared.clone();
         reg.add_option_check(Arc::new(move |config, startup| {
             let options = for_check.read(config)?;
-            chunk_fits(options.chunk, startup.max_packet, startup.packet_limit.clone(), startup.dictionary)
-                .map_err(Error::Config)
+            chunk_fits(
+                options.chunk,
+                options.cfdp.is_some(),
+                startup.max_packet,
+                startup.packet_limit.clone(),
+                startup.dictionary,
+            )
+            .map_err(Error::Config)
         }));
         let for_handler = shared.clone();
         reg.add_handler(Arc::new(move |config| {
             let options = for_handler.read(config)?;
-            Ok(Box::new(uplink::UplinkHandler { shared: for_handler.clone(), options, unconfirmed: Vec::new() }))
+            Ok(Box::new(uplink::UplinkHandler::new(for_handler.clone(), options)))
         }))?;
         let for_handler = shared.clone();
         reg.add_handler(Arc::new(move |config| {
             let options = for_handler.read(config)?;
-            Ok(Box::new(downlink::DownlinkHandler::new(for_handler.clone(), options)))
+            Ok(match options.cfdp {
+                Some(cfdp::Entities { ground, .. }) => {
+                    Box::new(cfdp::downlink::DownlinkHandler::new(for_handler.clone(), options, ground))
+                }
+                None => Box::new(downlink::DownlinkHandler::new(for_handler.clone(), options)),
+            })
         }))?;
         reg.add_routes(routes::routes(shared))?;
         reg.add_tab(UiBundle { tab_id: "uplink", title: Some("Uplink"), order: 40, module: "uplink.js", files: UI })?;
@@ -570,6 +631,36 @@ mod tests {
         assert!(nowhere.uplink_dir().is_err());
         gds.core.stop().await.unwrap();
         std::fs::remove_dir_all(logs).unwrap();
+    }
+
+    #[test]
+    fn the_protocol_is_the_one_configured_and_cfdp_takes_the_defaults_of_cfdp_manager() {
+        let read = |options: &[(&str, &str)]| {
+            let mut config = groundkit_core::PluginConfig::default();
+            for (name, value) in options {
+                config.set(name, value);
+            }
+            super::Options::read(&config, &None).map(|options| (options.cfdp, options.chunk))
+        };
+        assert_eq!(read(&[]).unwrap(), (None, 256));
+        // The entity ids alone do not select CFDP.
+        assert_eq!(read(&[("protocol", "fprime"), ("cfdp-ground-entity", "7")]).unwrap(), (None, 256));
+        let stock = super::cfdp::Entities { ground: 100, flight: 42 };
+        assert_eq!(read(&[("protocol", "cfdp")]).unwrap(), (Some(stock), 981));
+        let given =
+            [("protocol", "cfdp"), ("cfdp-ground-entity", "7"), ("cfdp-flight-entity", "8"), ("chunk-size", "500")];
+        assert_eq!(read(&given).unwrap(), (Some(super::cfdp::Entities { ground: 7, flight: 8 }), 500));
+        for (name, value) in [("protocol", "CFDP"), ("protocol", "class2"), ("cfdp-ground-entity", "4294967296")] {
+            let refused = read(&[(name, value)]).unwrap_err().to_string();
+            assert!(refused.contains(name), "{name}={value}: {refused}");
+        }
+        // A File Data PDU is 2 bytes of packet type and 20 of header around its data: with the 1010
+        // bytes the CCSDS framing carries, 988 bytes of data fit, and the 981 of the default do.
+        let dictionary = groundkit_core::testing::empty_dictionary();
+        let fits = |chunk, cfdp| super::chunk_fits(chunk, cfdp, Some(1010), None, &dictionary);
+        assert_eq!((fits(981, true), fits(988, true)), (Ok(()), Ok(())));
+        assert!(fits(989, true).unwrap_err().contains("at most 988 bytes of file data"));
+        assert_eq!(fits(989, false), Ok(()));
     }
 
     #[test]

@@ -71,6 +71,30 @@ as failed, and the flight software has to be started again. Measured on `Ref`, o
 - The page has no build step and no automatic accessibility audit. Controls are labelled and reachable by
   keyboard; a chart is not described to a screen reader.
 
+## CFDP
+
+File transfer over CFDP ([user-guide.md](user-guide.md#file-transfer-over-cfdp)) is class 1 only, with what
+`Svc.Ccsds.CfdpManager` sends by default. Not supported:
+
+- Class 2 (acknowledged). A class 2 downlink is refused. `CfdpManager` sends a file it is given without a
+  class (a data product of `DpCatalog`) as class 2 until its parameter is set:
+  `FileHandlingCfdp.cfdpManager.FILEINDEFAULTCLASS_PRM_SET CLASS_1`.
+- A CRC on PDUs, large-file PDUs (64-bit sizes), a checksum type other than the modular one.
+- More than one CFDP channel.
+- Segment metadata and TLV options.
+- Starting a downlink from the ground other than by the flight command `SendFile`: there is no
+  `file-downlink` tool.
+- An empty file cannot be downlinked from `Ref`: `CfdpManager` refuses it (`TxZeroLengthFile`).
+- A lost PDU is not asked for again: the transfer fails or stays unconfirmed, and is started again by hand.
+- The pacing of the uplink queue is that of the defaults of `CfdpManager`, `MaxSimultaneousRx = 5` and an
+  `ack_timer` of 2 s: with other values the queue waits without need, or files are refused with
+  `RxTransactionLimitReached`.
+
+Class 2 would add the ACK, NAK and Finished PDUs with their timers and retry limits, the retransmission of the
+segments a NAK names from the file that is kept, a Finished PDU when closure is requested, and the state of a
+transaction kept until it is acknowledged. The PDU layer (`plugins/files/src/cfdp/pdu.rs`) and the table of
+transactions are already apart from the rest, so it is an addition, not a rewrite.
+
 ## Not built
 
 - `fprime-comm-bridge`, the `udp-fast` adapter, running without a link adapter (`--communication-selection none`).

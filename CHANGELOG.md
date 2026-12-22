@@ -30,6 +30,10 @@ First version.
 - A failing decoder, handler, adapter or storage is reported and contained; the rest keeps running.
 - The time base and the time context of a flight time are kept up to 32 bits (`FwTimeBaseStoreType`,
   `FwTimeContextStoreType`); a value beyond 32 bits is a decode error.
+- File transfer over CFDP class 1 with `Svc.Ccsds.CfdpManager`: `--files-protocol cfdp`, with
+  `--files-cfdp-ground-entity` and `--files-cfdp-flight-entity`. Uplink through the same queue and
+  `file-uplink`; a downlink is started by the flight command `SendFile`
+  ([user-guide.md](docs/user-guide.md#file-transfer-over-cfdp)).
 
 ### Page
 
@@ -55,6 +59,9 @@ First version.
   does not grow with it. The order is that of the flight times within 1000 items: an item that arrived after
   more than 1000 printable items of later flight times is printed after them (it was printed in its place).
 - `-d` is the short form of `--dictionary` on every subcommand that takes a dictionary.
+- `file-uplink` names the receipt event of the protocol in use when an uplink is not confirmed:
+  `no 'FileReceived' event received`, or `no 'RxFileTransferCompleted' event received` over CFDP, where it
+  follows the state of its own transfer.
 - `fprime-gk repl` and `fprime-gk tui`.
 - `fprime-gk seqgen`, `prm-write`, `prm-decode`, `merge-dictionary`, `dp decode`, `dp validate`.
 - `prm-write` and `prm-decode` give the parameter identifier of a `.dat` file the size of `FwPrmIdType` in
