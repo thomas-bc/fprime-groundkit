@@ -122,8 +122,8 @@ First version.
 - `-d` is the short form of `--dictionary` on every subcommand that takes a dictionary.
 - `--framing` on the command line wins over `framing_layers` of the configuration file, which silently kept
   its layers.
-- `fprime-gk check` refuses an address of `--bind` that `run` refuses; a name of `[tab_order]` that is no tab
-  is refused; `dp decode` without `--dictionary` reads the dictionary of the configuration file.
+- `fprime-gk check` refuses an address of `--bind` that `run` refuses, read by the code of `run` (`a b:80`,
+  `999.1.1.1:5` and a name that does not resolve passed); a name of `[tab_order]` that is no tab is refused; `dp decode` without `--dictionary` reads the dictionary of the configuration file.
 - `file-uplink` and `files upload` need a destination, and their usage says so: without one they exit 2 as
   any wrong usage. A refusal, a failed or unconfirmed uplink and a time-out are printed on the error output,
   exit 1; the standard output keeps the progress and the receipt.

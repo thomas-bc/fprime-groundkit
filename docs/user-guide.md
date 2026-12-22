@@ -83,7 +83,8 @@ application the one file of `bin/`.
 
 `fprime-gk check` takes the same options, except `--open` and `--replay`. It prints what would start (dictionary,
 application and the directory it runs in, adapter, framing, storage, server address, plugins and their
-options, record kinds, plugin routes, tabs, subcommands) and starts nothing.
+options, record kinds, plugin routes, tabs, subcommands) and starts nothing. It refuses an address of `--bind`
+that `run` cannot read, in the words of `run`; it does not listen, so a port that is held passes.
 
 `-d` is the short form of `--dictionary` on every subcommand that takes a dictionary.
 

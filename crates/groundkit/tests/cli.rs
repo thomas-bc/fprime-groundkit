@@ -72,6 +72,25 @@ fn check_prints_what_would_start_and_command_line_wins_over_the_file() {
     }
 }
 
+/// `check` reads the address of `--bind` by the code of `run`: what is no address of a listener is refused
+/// by both in the same words. A port that is held or not permitted is not tried by `check`.
+#[test]
+fn check_refuses_the_bind_address_run_refuses() {
+    let dir = scratch("check-bind");
+    for bind in ["a b:80", "999.1.1.1:5", "256.0.0.1:80", "nonsense", "127.0.0.1:99999"] {
+        let refusal = |subcommand: &str| {
+            let (output, _, stderr) = fprime_gk(&[subcommand, "--dictionary", DICTIONARY, "--bind", bind], &dir);
+            assert_eq!(output.status.code(), Some(1), "{subcommand} --bind {bind:?}: {stderr}");
+            stderr.lines().find(|line| line.contains("error: configuration:")).map(str::to_string)
+        };
+        let (check, run) = (refusal("check"), refusal("run"));
+        assert!(check.is_some() && check == run, "--bind {bind:?}: check {check:?}, run {run:?}");
+    }
+    assert!(!dir.join("logs").exists());
+    let (output, _, stderr) = fprime_gk(&["check", "--dictionary", DICTIONARY, "--bind", "::1:5050"], &dir);
+    assert!(output.status.success() && stderr.is_empty(), "{stderr}");
+}
+
 /// `check` takes what `run` takes to find the flight software, and says what `run` would start and where.
 #[test]
 fn check_finds_the_dictionary_and_the_application_of_a_deployment() {
