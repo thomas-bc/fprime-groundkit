@@ -229,6 +229,13 @@ First version.
 - Sequences: `Run` is disabled when the flight software says that it could not open, write or check the file
   uplinked (a directory that does not exist, say), until a file is received at that path: it stayed enabled
   for a file that is not on board.
+- Charts, and the `chart` widget of the Dashboard: a sample earlier than the newest one by more than the axis
+  shows (a flight clock that stepped back: flight software started again with an earlier time) starts the
+  series again from it. The samples of before stayed in the chart, in the future of the new ones: they were
+  drawn in their place, as if current, and the new ones were not drawn; the widget drew nothing. `Export Data`
+  holds what is shown. An earlier sample within what the axis shows joins the others as before, and the axis
+  ends at the newest sample, not at the last one that arrived. `Earth Received Time` plots by the time of
+  arrival and is as it was.
 - Dashboard from a JSON definition file; a project adds widget types.
 - Dashboard: a definition is refused when the `args` of a command widget hold a whole number beyond 2^53 or
   `-0` as a number, with a message that asks for it as text: the button sent another value (`9007199254740993`

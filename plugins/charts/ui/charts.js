@@ -15,6 +15,16 @@ const KEEP = 200000; // samples a chart holds at most
 const STEP = 0.1; // part of the range one wheel notch adds or removes
 const MODES = [["realtime", "Realtime"], ["anchored", "Realtime (anchored)"], ["ert", "Earth Received Time"]];
 
+// A sample joins the samples of a chart. One that is earlier than their newest by more than `span`, the
+// milliseconds the axis shows, is of a clock that stepped back (flight software that started again with an
+// earlier time): the samples of before are in its future, were drawn in its place and hid it. The series
+// starts again from it. An earlier sample within `span` (two that arrive out of order) joins the others.
+function add(data, point, span) {
+  if (data.length && point.x < data.newest - span) data.length = 0;
+  data.newest = data.length ? Math.max(data.newest, point.x) : point.x;
+  data.push(point);
+}
+
 // The entries of one channel, sorted: its name for a number, `name.0` for the elements of an array
 // of numbers, `name.member` for the members of a structure. Text, enumerations, booleans and arrays
 // of anything but numbers have no entry.
@@ -138,8 +148,8 @@ class ChartsTab extends LitElement {
       // further from the ground time than the axis shows, cannot be placed against the clock of the GDS.
       const apart = chart.mode === "realtime" && (record.flight_time.base !== 2 || Math.abs(x - received) > SHOWN);
       if (apart !== Boolean(chart.apart)) this.charts = this.charts.map((c) => (c.id === chart.id ? { ...c, apart } : c));
+      add(this.data.get(chart.id), { x, y, text: String(held(record, chart.selected)) }, SHOWN);
       const data = this.data.get(chart.id);
-      data.push({ x, y, text: String(held(record, chart.selected)) });
       // A paused or an anchored chart drops nothing by age: it keeps the newest samples up to this count.
       if (data.length > KEEP) data.splice(0, data.length - KEEP);
       this.show(chart);
@@ -188,7 +198,7 @@ class ChartsTab extends LitElement {
   now(chart, clock = this.gds.clock.now()) {
     if (chart.paused) return chart.frozen;
     const data = this.data.get(chart.id);
-    return chart.apart && data && data.length ? data[data.length - 1].x : clock;
+    return chart.apart && data && data.length ? data.newest : clock;
   }
 
   // The ranges of a chart become these; a time range is kept as a distance to the present on a scrolling axis,
@@ -526,7 +536,7 @@ class ChartWidget extends HTMLElement {
     this.chart = lineChart(canvas, channel, data);
     // `accept` and `draw` are properties so that tests/browser/test_dashboard.py can give samples and draw at once.
     this.draw = () => {
-      const newest = data.length ? data[data.length - 1].x : this.gds.clock.now();
+      const newest = data.length ? data.newest : this.gds.clock.now();
       const kept = data.findIndex((point) => point.x >= newest - span);
       data.splice(0, Math.max(kept, data.length - KEEP));
       Object.assign(this.chart.options.scales.x, { min: newest - span, max: newest });
@@ -537,7 +547,7 @@ class ChartWidget extends HTMLElement {
     this.accept = (records) => {
       for (const record of records) {
         const y = record.body.name === owner.name && record.flight_time ? number(record, channel) : null;
-        if (y !== null) data.push({ x: flightMillis(record), y });
+        if (y !== null) add(data, { x: flightMillis(record), y }, span);
       }
     };
     this.stop = this.gds.records.follow({ kinds: [KIND] }, this.accept);
