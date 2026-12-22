@@ -20,6 +20,9 @@ What `fprime-gk` 0.1.0 does not do. Differences from the Python GDS that are del
   ([user guide](user-guide.md#starting-the-gds)). A dictionary beyond them is refused, also when it is the one
   stored in a database given to `--replay`.
 - A second Ctrl-C does not shorten the stop.
+- A GDS that is killed (`kill -9`, the out-of-memory killer) cannot stop the application it started: the
+  application keeps running, and the next `run --deployment` starts a second one. Stop it by hand
+  (`pkill -f bin/<name>`) before starting again.
 - The log of the GDS itself goes to the terminal, not to a file.
 
 ## Uplink bursts

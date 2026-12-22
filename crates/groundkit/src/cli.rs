@@ -461,18 +461,34 @@ fn serve(registry: Registry, config: Config, app: Option<PathBuf>, open: bool) -
     })
 }
 
-/// Completes on Ctrl-C or, on Unix, SIGTERM.
+/// Completes on Ctrl-C or, on Unix, SIGTERM, SIGHUP (the terminal closed) or SIGQUIT.
+/// A signal the GDS was started ignoring (`nohup`) stays ignored.
 async fn interrupted() {
     #[cfg(unix)]
     {
         use tokio::signal::unix::{signal, SignalKind};
-        if let Ok(mut terminate) = signal(SignalKind::terminate()) {
-            tokio::select! {
-                () = groundkit_core::interrupt() => {}
-                _ = terminate.recv() => {}
+        let ignored = std::fs::read_to_string("/proc/self/status").ok().and_then(|status| {
+            let mask = status.lines().find_map(|line| line.strip_prefix("SigIgn:"))?;
+            u64::from_str_radix(mask.trim(), 16).ok()
+        });
+        let (told, mut any) = tokio::sync::mpsc::channel::<()>(1);
+        for kind in [SignalKind::terminate(), SignalKind::hangup(), SignalKind::quit()] {
+            let ignored = ignored.is_some_and(|mask| mask & (1 << (kind.as_raw_value() - 1)) != 0);
+            if let Some(mut signal) = signal(kind).ok().filter(|_| !ignored) {
+                let told = told.clone();
+                tokio::spawn(async move {
+                    signal.recv().await;
+                    let _ = told.send(()).await;
+                });
             }
-            return;
+        }
+        // Without a sender `any` would complete at once.
+        let _told = told;
+        tokio::select! {
+            () = groundkit_core::interrupt() => {}
+            _ = any.recv() => {}
         }
     }
+    #[cfg(not(unix))]
     groundkit_core::interrupt().await;
 }

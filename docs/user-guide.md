@@ -79,7 +79,7 @@ It runs in the directory `fprime-gk run` is started from, which `check` and the 
 it writes are there, and a relative destination of a file uplink is relative to it. Start `fprime-gk run` from
 a directory kept for that.
 What it prints is in `app.log` of the run directory. If it ends, the GDS says so in its log and keeps running.
-Ctrl-C or SIGTERM stops the link, stores what was accepted, then asks the application to end and kills it after 2 s.
+Ctrl-C, SIGTERM, SIGHUP (the terminal is closed) or SIGQUIT stops the link, stores what was accepted, then asks the application to end and kills it after 2 s.
 
 Without them, start the flight software by hand: with the defaults the GDS listens on `127.0.0.1:50000`.
 
