@@ -109,7 +109,8 @@ Compared method by method with `fprime_gds.common.testing_fw.api.IntegrationTest
 | `fprime_gds.common.dp.decoder.DataProductDecoder` | Not part of the test API, and its JSON is the shape `fprime-dp` writes ([migrating-from-fprime-gds.md](migrating-from-fprime-gds.md)). Use `await_data_product`, or `fprime-gk dp decode`; the Python decoder still works where the Python GDS is installed (see below) |
 
 Values differ from the Python GDS in one way: an array or a struct is a `list` or a `dict`, not a wrapper
-object. 64-bit integers, which the API writes as text, are `int` in events and telemetry.
+object. 64-bit integers and non-finite floats, which the API writes as text, are `int` and `float` in events and
+telemetry.
 
 ## Verified against flight software
 

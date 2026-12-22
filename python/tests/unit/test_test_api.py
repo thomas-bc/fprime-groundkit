@@ -1,4 +1,5 @@
 """`TestApi` and the pytest plugin against the fake GDS of `fake_gds.py`."""
+import math
 import os
 import subprocess
 import sys
@@ -50,6 +51,17 @@ def test_64_bit_integers_are_numbers(gds, api):
     event = api.assert_event("a.b.Stored", [predicates.greater_than(2**63), "12"], timeout=5)
     assert event.get_args() == [2**64 - 1, "12"]
     assert api.assert_telemetry("a.b.Usage", timeout=5).get_val() == {"name": "34", "sizes": [1, 2], "pair": [3, 4]}
+
+
+def test_non_finite_floats_are_numbers(gds, api):
+    """The API writes them as text; a comparison with that text holds for no number, so a negated one would pass."""
+    gds.channel("a.b.Ratio", "Infinity")
+    gds.event("a.b.Ratios", {"ratios": ["-Infinity", "NaN", 1.5], "name": "Infinity"})
+    assert api.assert_telemetry("a.b.Ratio", predicates.greater_than(100.0), timeout=5).get_val() == math.inf
+    with pytest.raises(AssertionError):
+        api.assert_telemetry("a.b.Ratio", predicates.not_equal_to(math.inf))
+    ratios, name = api.assert_event("a.b.Ratios", timeout=5).get_args()
+    assert (ratios[0], math.isnan(ratios[1]), ratios[2], name) == (-math.inf, True, 1.5, "Infinity")
 
 
 def test_send_and_assert_command_checks_dispatch_events_and_completion(gds, api):

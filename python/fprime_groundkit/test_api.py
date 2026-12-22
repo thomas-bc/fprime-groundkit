@@ -120,7 +120,7 @@ class Dictionaries:
                             for d in self._dictionary.get("events", [])})
 
     def exact(self, record: Dict[str, Any]) -> Dict[str, Any]:
-        """The record with its 64-bit integers as `int`: the API gives them as text, for pages that hold numbers as doubles."""
+        """The record with its 64-bit integers as `int` and its non-finite floats as `float`: the API gives both as text."""
         types, body = self._types.get((record["kind"], record["id"])), record.get("body") or {}
         if record["kind"] == "fprime.channel" and types:
             body["value"] = self._exact(types, body.get("value"))
@@ -131,6 +131,8 @@ class Dictionaries:
     def _exact(self, kind: Dict[str, Any], value: Any) -> Any:
         if kind["kind"] == "integer":
             return int(value) if isinstance(value, str) else value
+        if kind["kind"] == "float":
+            return float(value) if isinstance(value, str) else value
         definition = self._definitions.get(kind["name"], {}) if kind["kind"] == "qualifiedIdentifier" else {}
         if definition.get("kind") == "alias":
             return self._exact(definition["type"], value)

@@ -15,11 +15,14 @@ DEFINITIONS = {
         {"name": "a.b.Done", "id": 0x101},
         {"name": "a.fileUplink.FileReceived", "id": 0x102},
         {"name": "a.b.Stored", "id": 0x103},
+        {"name": "a.b.Ratios", "id": 0x104},
     ],
-    "channels": [{"name": "a.b.Count", "id": 7}, {"name": "a.b.Mode", "id": 8}, {"name": "a.b.Usage", "id": 9}],
+    "channels": [{"name": "a.b.Count", "id": 7}, {"name": "a.b.Mode", "id": 8}, {"name": "a.b.Usage", "id": 9},
+                 {"name": "a.b.Ratio", "id": 10}],
 }
 U64 = {"name": "U64", "kind": "integer", "size": 64, "signed": False}
-# The part of the dictionary the client reads: the types of the values that hold 64-bit integers.
+F32 = {"name": "F32", "kind": "float", "size": 32}
+# The part of the dictionary the client reads: the types of the values the API writes as text.
 DICTIONARY = {
     "metadata": {"deploymentName": "Fake"},
     "typeDefinitions": [
@@ -29,9 +32,12 @@ DICTIONARY = {
             "name": {"type": {"name": "string", "kind": "string"}},
             "sizes": {"type": {"name": "a.Sizes", "kind": "qualifiedIdentifier"}},
             "pair": {"type": U64, "size": 2}}},
+        {"kind": "array", "qualifiedName": "a.Floats", "elementType": F32},
     ],
-    "telemetryChannels": [{"name": "a.b.Usage", "id": 9, "type": {"name": "a.Usage", "kind": "qualifiedIdentifier"}}],
-    "events": [{"name": "a.b.Stored", "id": 0x103, "formalParams": [{"name": "size", "type": U64}, {"name": "name", "type": {"name": "string", "kind": "string"}}]}],
+    "telemetryChannels": [{"name": "a.b.Usage", "id": 9, "type": {"name": "a.Usage", "kind": "qualifiedIdentifier"}},
+                          {"name": "a.b.Ratio", "id": 10, "type": F32}],
+    "events": [{"name": "a.b.Stored", "id": 0x103, "formalParams": [{"name": "size", "type": U64}, {"name": "name", "type": {"name": "string", "kind": "string"}}]},
+               {"name": "a.b.Ratios", "id": 0x104, "formalParams": [{"name": "ratios", "type": {"name": "a.Floats", "kind": "qualifiedIdentifier"}}, {"name": "name", "type": {"name": "string", "kind": "string"}}]}],
 }
 IDS = {d["name"]: d.get("id", d.get("opcode")) for group in DEFINITIONS.values() for d in group}
 
