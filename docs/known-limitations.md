@@ -19,7 +19,10 @@ What `fprime-gk` 0.1.0 does not do. Differences from the Python GDS that are del
   is found from the current directory under `build-artifacts` only.
 - The XML dictionary of F Prime before v3.5 is not read. F Prime v3.5 and v3.6 were tried with one project
   only (the LED blinker workshop at `v3.6.0`: commands, events, channels, files both ways).
-- `disabled_plugins`, `framing_layers` and `[tab_order]` can be set in the configuration file only.
+- `disabled_plugins`, `framing_layers`, `[tab_order]` and `max_body_bytes` can be set in the configuration
+  file only.
+- A path that is not UTF-8 is refused by every option (`invalid UTF-8 was detected in one or more arguments`,
+  exit 2), though such a file name is legal on Linux.
 - The `tcp-server` adapter keeps listening while the link is disabled.
 - The size of a dictionary is bounded by two constants, not options: one type expands to at most 100,000
   types and the whole dictionary to at most 1,000,000
@@ -203,6 +206,7 @@ meets in part:
 
 | Requirement | What is missing |
 |---|---|
+| CLI-1 | `--deployment`, `--app`, `--no-app`, `--replay` and `--open` cannot be set in the configuration file |
 | CUS-6, MNT-8 | `examples/` has no project adapter, encoder or storage. The stock plugins are the models |
 | CUS-8 | A project cannot give the stock tabs a renderer for a channel or a type, or an input for a command argument |
 | CUS-11 | No tool checks that a change of the plugin interface comes with a new version |

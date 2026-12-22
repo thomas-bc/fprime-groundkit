@@ -367,7 +367,10 @@ impl Subcommand for CommandSend {
                             }
                             Err(_) => Ok(not_done(
                                 "reported",
-                                format!("{name} was sent, the flight software said nothing of it in {limit:?}"),
+                                format!(
+                                    "{name} was sent, the flight software said nothing of it in {} s",
+                                    limit.as_secs_f64()
+                                ),
                             )),
                         };
                     }

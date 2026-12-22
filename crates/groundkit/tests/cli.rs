@@ -233,6 +233,42 @@ fn the_short_form_of_dictionary_is_d_on_every_subcommand_that_takes_one() {
     assert!(output.status.success() && dir.join("one.bin").exists(), "{stderr}");
 }
 
+/// A `--url` without a host is refused as no address: it became a request to a host named `api`.
+#[test]
+fn a_url_without_a_host_is_refused_by_name() {
+    let dir = scratch("url-host");
+    for url in ["", "/", "http://", "http:///api/v1", ":5000"] {
+        for subcommand in [&["events", "--timeout", "0"][..], &["commands"], &["send-raw", "--hex-string", "00"]] {
+            let (output, stdout, stderr) = fprime_gk(&[subcommand, &["--url", url]].concat(), &dir);
+            assert_eq!(output.status.code(), Some(1), "{subcommand:?} --url {url:?}: {stdout}{stderr}");
+            let said = format!("error: configuration: --url: {url:?} names no host (host:port, or a URL)\n");
+            assert_eq!(stderr, said, "{subcommand:?} --url {url:?}");
+        }
+    }
+}
+
+/// A value of `[plugins.x]` that is refused is shown as the file holds it, not as the JSON kept of it.
+#[test]
+fn a_refused_value_of_a_plugin_option_is_shown_as_the_file_holds_it() {
+    let dir = scratch("plugin-values");
+    for (table, said) in [
+        ("[plugins.files]\ncooldown = nan\n", "[plugins.files] cooldown: nan and inf are not values of an option"),
+        ("[plugins.files]\ntimeout = -inf\n", "[plugins.files] timeout: nan and inf are not values of an option"),
+        ("[plugins.files]\ntimeout = 1979-05-27\n", "[plugins.files] timeout: \"1979-05-27\" is not accepted"),
+        ("[plugins.comm-tcp]\naddress = 1979-05-27T07:32:00Z\n", "\"1979-05-27T07:32:00Z\" is not an address"),
+    ] {
+        std::fs::write(dir.join("fprime-gk.toml"), table).unwrap();
+        for subcommand in ["check", "run"] {
+            let (output, _, stderr) = fprime_gk(&[subcommand, "--dictionary", DICTIONARY], &dir);
+            assert_eq!(output.status.code(), Some(1), "{table}: {stderr}");
+            assert!(
+                stderr.contains(said) && !stderr.contains("null") && !stderr.contains("toml_private"),
+                "{table}: {stderr}"
+            );
+        }
+    }
+}
+
 /// `seqgen`, `prm-write` and `prm-decode` do not write their output over the file they read: the default
 /// output of a file that has its extension already, the input named again, a link to it.
 #[cfg(unix)]

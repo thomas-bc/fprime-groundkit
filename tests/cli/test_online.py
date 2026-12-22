@@ -82,7 +82,7 @@ def test_command_send_waits_for_what_ref_says_of_the_command(gds):
     # Nothing in the time given: exit 1, and the command was sent all the same.
     start = gds.client.cursor()
     done = gds.cli("command-send", NO_OP, "--wait", "0", check=False)
-    assert done.returncode == 1 and done.stdout == "" and "was sent, the flight software said nothing of it" in done.stderr
+    assert done.returncode == 1 and done.stdout == "" and done.stderr.endswith("was sent, the flight software said nothing of it in 0 s\n")
     gds.wait_for_event("OpCodeCompleted", start)
     # Nothing is sent to wait for.
     for other in ("--dry-run", "--list"):
