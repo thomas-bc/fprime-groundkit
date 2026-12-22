@@ -162,3 +162,15 @@ also one of an earlier flight time, as the Python GDS does. The counts and the s
 `fprime-gds` loads Python plugins at start. `fprime-gk` plugins are Rust crates compiled into a project binary:
 [plugins.md](plugins.md). A project that only needs another framing or another adapter writes that one plugin
 and keeps the rest.
+
+`fprime-gk` does not read the `fprime-gds.yml` of a deployment: its options go in `fprime-gk.toml`
+([user-guide.md](user-guide.md#the-configuration-file)). What a project has there, or as a Python plugin, becomes:
+
+| Python GDS | `fprime-gk` |
+|---|---|
+| `framing-selection: <plugin>`, a frame that is the F Prime one under another start word | No plugin: `framing = "fprime"` and `start-word` under `[plugins.framing-fprime]` ([user-guide.md](user-guide.md#the-link)) |
+| `framing-selection: <plugin>`, any other frame | A framing layer in a project binary ([plugins.md](plugins.md#a-framing-layer)) |
+| `communication-selection: <plugin>` | An adapter in a project binary ([plugins.md](plugins.md#an-adapter)) |
+| `no-zmq` | Nothing: there is one process, and no ZeroMQ |
+| A data handler plugin, for example a channel derived on the ground | A handler in a project binary ([plugins.md](plugins.md#a-handler)) |
+| A dictionary of ground channels merged with `fprime-merge-dictionary` | The same file, merged with `fprime-gk merge-dictionary` |
