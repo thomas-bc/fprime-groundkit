@@ -595,7 +595,13 @@ async function start() {
     const shown = runs.find((r) => r.run === number);
     if (!shown) {
       runSelector(runs, live, asked);
-      throw new Error(`the database holds no run ${asked}: choose one in the run selector`);
+      // Not a failure of the page: the address names a run the database does not hold.
+      const panel = document.createElement("div");
+      panel.className = "error-panel";
+      render(html`<h2>Run ${asked} is not stored</h2>
+        <div>the database holds no run ${asked}: choose one in the run selector of the header.</div>`, panel);
+      document.querySelector("#tab").append(panel);
+      return;
     }
     gds.run = { number, started: shown.started, live: number === live, replay: live === null };
     liveRun = current.run;
@@ -609,9 +615,12 @@ async function start() {
   }
   showCounts();
   const notice = document.querySelector("#notice");
+  // Said once, by the page loaded because of the restart: kept, it was said again over the run chosen next,
+  // after a reload, and in a window opened from this one (which starts with a copy of sessionStorage).
   notice.querySelector("span").textContent = sessionStorage.getItem(NOTICE) || "";
   notice.hidden = !sessionStorage.getItem(NOTICE);
-  notice.querySelector("button").onclick = () => { sessionStorage.removeItem(NOTICE); notice.hidden = true; };
+  sessionStorage.removeItem(NOTICE);
+  notice.querySelector("button").onclick = () => { notice.hidden = true; };
   // A button that opens the page in a new window, and an indicator that is on while
   // events or channels arrive and goes off 5 s after the last of them.
   document.querySelector("#new-window").onclick = () => window.open(window.location);
