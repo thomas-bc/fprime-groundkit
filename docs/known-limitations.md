@@ -9,6 +9,9 @@ What `fprime-gk` 0.1.0 does not do. Differences from the Python GDS that are del
   flight software; whoever reaches the address of the link is taken for the flight software. Both default to
   this machine only. The address of the client is not recorded with a command; a client names itself.
 - The HTTP server does not serve TLS.
+- The server serves 256 connections at once and ends a request body that arrives slower than 8 KiB a second.
+  Clients that each stay above that rate are not limited in number: 256 slow uploads hold every connection
+  for as long as they last (2 h 17 min for 64 MiB each), and other requests wait to be accepted meanwhile.
 
 ## Running
 
@@ -19,6 +22,10 @@ What `fprime-gk` 0.1.0 does not do. Differences from the Python GDS that are del
   types and the whole dictionary to at most 1,000,000
   ([user guide](user-guide.md#starting-the-gds)). A dictionary beyond them is refused, also when it is the one
   stored in a database given to `--replay`.
+- Framing layers and decoders run on the task of the link, one packet after the other, not on threads of
+  their own. A decoder slower than the packets arrive makes the GDS fall behind the flight software with no
+  warning in the status, and what was not decoded when the GDS stops is not stored: with 1 s a packet
+  against `Ref`, 35 events were stored in 20 s of about 540, and about 140 records were lost at the stop.
 - A second Ctrl-C does not shorten the stop.
 - A GDS that is killed (`kill -9`, the out-of-memory killer) cannot stop the application it started: the
   application keeps running, and the next `run --deployment` starts a second one. Stop it by hand
