@@ -115,6 +115,12 @@ fn refusal(error: ClientError) -> Result<String> {
 /// `CfdpManager` (option `protocol = cfdp` of the GDS).
 const FLIGHT_RECEIPTS: [&str; 2] = ["FileReceived", "RxFileTransferCompleted"];
 
+/// The line for an uplink that no receipt event confirmed: it names the event of either protocol.
+fn unconfirmed(when: &str) -> String {
+    let [fprime, cfdp] = FLIGHT_RECEIPTS;
+    format!("Error: no '{fprime}' or '{cfdp}' event received {when}; uplink unconfirmed")
+}
+
 /// Flight events that end the wait of `fprime-gk file-uplink` with a failure.
 const FLIGHT_FAILURES: [&str; 8] = [
     "RxFileTransferFailed",
@@ -238,7 +244,7 @@ async fn wait_sent(api: &Client, id: &str, name: &str, deadline: tokio::time::In
             }
             // Every packet is sent and the flight software said nothing about the file.
             Some(TransferState::Sent) => {
-                groundkit_core::out!("Error: no 'FileReceived' event received for '{name}'; uplink unconfirmed");
+                groundkit_core::out!("{}", unconfirmed(&format!("for '{name}'")));
                 return Ok(Some(false));
             }
             Some(state @ (TransferState::Failed | TransferState::Canceled | TransferState::Removed)) => {
@@ -286,7 +292,7 @@ async fn wait_confirmed(api: &Client, mut after: String, deadline: tokio::time::
             None => tokio::time::sleep(Duration::from_millis(100)).await,
         }
     }
-    groundkit_core::out!("Error: no 'FileReceived' event received before the timeout; uplink unconfirmed");
+    groundkit_core::out!("{}", unconfirmed("before the timeout"));
     Ok(ExitCode::FAILURE)
 }
 
@@ -402,5 +408,13 @@ mod tests {
             let refused = asked(&[file, "/a", &format!("--file-uplink-cooldown={cooldown}")]).unwrap_err();
             assert!(refused.starts_with("Error starting file uplink: --file-uplink-cooldown"), "{refused}");
         }
+    }
+
+    #[test]
+    fn an_unconfirmed_uplink_names_the_receipt_event_of_either_protocol() {
+        assert_eq!(
+            unconfirmed("for 'a.bin'"),
+            "Error: no 'FileReceived' or 'RxFileTransferCompleted' event received for 'a.bin'; uplink unconfirmed"
+        );
     }
 }

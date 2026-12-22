@@ -28,6 +28,10 @@ First version.
 - A failing decoder, handler, adapter or storage is reported and contained; the rest keeps running.
 - The time base and the time context of a flight time are kept up to 32 bits (`FwTimeBaseStoreType`,
   `FwTimeContextStoreType`); a value beyond 32 bits is a decode error.
+- File transfer over CFDP class 1 with `Svc.Ccsds.CfdpManager`: `--files-protocol cfdp`, with
+  `--files-cfdp-ground-entity` and `--files-cfdp-flight-entity`. Uplink through the same queue and
+  `file-uplink`; a downlink is started by the flight command `SendFile`
+  ([user-guide.md](docs/user-guide.md#file-transfer-over-cfdp)).
 
 ### Page
 
@@ -50,6 +54,8 @@ First version.
 - `fprime-gk command-send --wait [seconds]` waits for the completion or error event of the command and exits
   0 or 1 by it. The event names the opcode only, so sends of one command are answered in order. A name that is not known lists first the one command it is the end of.
 - `-d` is the short form of `--dictionary` on every subcommand that takes a dictionary.
+- `file-uplink` names the receipt event of either protocol when an uplink is not confirmed:
+  `no 'FileReceived' or 'RxFileTransferCompleted' event received`.
 - `fprime-gk repl` and `fprime-gk tui`.
 - `fprime-gk seqgen`, `prm-write`, `prm-decode`, `merge-dictionary`, `dp decode`, `dp validate`.
 
