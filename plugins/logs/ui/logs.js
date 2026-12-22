@@ -25,14 +25,23 @@ class LogsTab extends LitElement {
 
   async connectedCallback() {
     super.connectedCallback();
+    this.timer = setInterval(() => (this.logs.length ? this.read() : this.list()), PERIOD);
+    await this.list();
+  }
+
+  // The list of logs, asked again each period until it is had.
+  async list() {
+    if (this.listing) return;
+    this.listing = true;
     try {
       this.logs = await this.gds.api.get("/logs");
+      this.problem = "";
+      this.choose(this.logs.length ? this.logs[0].name : "");
     } catch (error) {
       this.problem = error.message;
-      return;
+    } finally {
+      this.listing = false;
     }
-    this.choose(this.logs.length ? this.logs[0].name : "");
-    this.timer = setInterval(() => this.read(), PERIOD);
   }
 
   disconnectedCallback() {
@@ -49,11 +58,12 @@ class LogsTab extends LitElement {
     this.read();
   }
 
-  // Lines after the last one read: each line once, in order.
+  // Lines after the last one read: each line once, in order. One read at a time for the log chosen;
+  // the answer of a log left is dropped, and does not hold the read of the next.
   async read() {
-    if (this.reading || !this.selected) return;
-    this.reading = true;
     const generation = this.generation;
+    if (this.reading === generation || !this.selected) return;
+    this.reading = generation;
     try {
       for (;;) {
         const page = await this.gds.api.get(`/logs/${encodeURIComponent(this.selected)}?after_seq=${this.after}&limit=5000`);
@@ -64,12 +74,13 @@ class LogsTab extends LitElement {
         if (page.next === null) break;
         this.after = page.next;
       }
+      if (generation !== this.generation) return;
       this.problem = "";
-      if (generation === this.generation) this.dataset.loaded = this.selected;
+      this.dataset.loaded = this.selected;
     } catch (error) {
-      this.problem = error.message;
+      if (generation === this.generation) this.problem = error.message;
     } finally {
-      this.reading = false;
+      if (this.reading === generation) this.reading = 0;
       this.version += 1;
     }
   }
