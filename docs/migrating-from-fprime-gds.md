@@ -36,9 +36,7 @@ separate communication process.
 | `--file-uplink-cooldown`, `--file-uplink-chunk-size` | `--files-cooldown`, `--files-chunk-size`. The pause between two packets is 0.05 s unless given; the Python GDS (4.4.0) has 0 |
 | `-c`, `--config` | `--config`, a TOML file ([user-guide.md](user-guide.md#the-configuration-file)) |
 
-The options a project keeps in `fprime-gds.yml` are not applied: a project that sets `ip-client:` there links
-only with `--comm tcp-client`. `fprime-gk run` and `fprime-gk check` name the file when it sets the link and
-print the options of this table that do the same ([user-guide.md](user-guide.md#starting-the-gds)).
+`fprime-gds.yml` is not read: give its settings as the options of this table, or in `fprime-gk.toml`.
 
 The link listens on `127.0.0.1:50000` and the page on `127.0.0.1:5000`: both take this machine only unless
 another address is named. The link of `fprime-gds` listens on every interface (`0.0.0.0`).
