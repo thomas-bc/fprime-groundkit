@@ -1,4 +1,6 @@
 """The subcommands of `fprime-gk` that talk to a running GDS, against Ref: what they print, where, and how they end."""
+import json
+
 import pytest
 
 from lib.gds import COMMAND, EVENT, flight
@@ -33,6 +35,33 @@ def test_command_send_sends_or_refuses(gds):
     wait_for("the commands at Ref", lambda: len(dispatched()) == 2)
     wait_for("the completions", lambda: len([r for r in gds.records(EVENT, after_seq=start) if "OpCodeCompleted" in r["body"]["name"]]) == 2)
     assert len(dispatched()) == 2
+
+
+def test_command_send_waits_for_what_ref_says_of_the_command(gds):
+    start = gds.client.cursor()
+    done = gds.cli("command-send", NO_OP, "--wait")
+    sent = gds.records(COMMAND, after_seq=start)[-1]
+    assert done.stderr == "" and done.stdout.count("\n") == 1
+    assert "CdhCore.cmdDisp.OpCodeCompleted" in done.stdout and f"Opcode {sent['id']:#x} completed" in done.stdout
+
+    # The record of the outcome: the completion of this opcode that follows this send, not an earlier one.
+    start = gds.client.cursor()
+    done = gds.cli("command-send", NO_OP, "--wait", "20", "--json")
+    outcome, sent = json.loads(done.stdout), gds.records(COMMAND, after_seq=start)[-1]
+    assert outcome["body"]["name"] == "CdhCore.cmdDisp.OpCodeCompleted" and outcome["body"]["args"]["opcode"] == sent["id"]
+    assert int(outcome["seq"]) > int(sent["seq"]) > start and sent["entity"]
+
+    # A command Ref fails: the error event, and exit 1.
+    done = gds.cli("command-send", "FileHandling.fileManager.RemoveFile", "--arguments", "no-such-file", "false", "--wait", check=False)
+    assert done.returncode == 1 and done.stdout.count("\n") == 1 and "CdhCore.cmdDisp.OpCodeError" in done.stdout, done
+    # Nothing in the time given: exit 1, and the command was sent all the same.
+    start = gds.client.cursor()
+    done = gds.cli("command-send", NO_OP, "--wait", "0", check=False)
+    assert done.returncode == 1 and done.stdout == "" and "was sent, the flight software said nothing of it" in done.stderr
+    gds.wait_for_event("OpCodeCompleted", start)
+    # Nothing is sent to wait for.
+    for other in ("--dry-run", "--list"):
+        assert gds.cli("command-send", NO_OP, "--wait", other, check=False).returncode == 2
 
 
 def test_listings_and_time_outs(gds):

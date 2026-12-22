@@ -33,7 +33,7 @@ application the one file of `bin/`.
 | Option | Effect |
 |---|---|
 | `--deployment <directory>` | Dictionary and application of a deployment that was built |
-| `--dictionary <file>` | This dictionary; with `--deployment`, instead of the one of the deployment |
+| `--dictionary <file>`, `-d` | This dictionary; with `--deployment`, instead of the one of the deployment |
 | `--app <path>` | Start this application, with or without `--deployment` |
 | `--no-app` | With `--deployment`: use its dictionary only; the application is started by hand |
 | `--open` | Open the page in the browser |
@@ -48,16 +48,25 @@ application the one file of `bin/`.
 | `--replay <database>` | Serve the runs of a database, without a link |
 | `--config <file>` | Configuration file (default `fprime-gk.toml` when present) |
 
-`fprime-gk check` takes the same options, except those that start something (`--deployment`, `--app`, `--no-app`,
-`--open`, `--replay`). It prints what would start (dictionary, adapter, framing, storage, server address,
-plugins and their options, record kinds, plugin routes, tabs, subcommands) and starts nothing.
+`fprime-gk check` takes the same options, except `--open` and `--replay`. It prints what would start (dictionary,
+application and the directory it runs in, adapter, framing, storage, server address, plugins and their
+options, record kinds, plugin routes, tabs, subcommands) and starts nothing.
+
+`-d` is the short form of `--dictionary` on every subcommand that takes a dictionary.
+
+When an address cannot be listened on because another program holds its port, often a GDS that is still
+running, the message says so and names the option that gives another address: `--bind` for the page and the
+API, `--comm-tcp-address` or `--comm-udp-recv-port` for the link.
 
 ### The flight application
 
 With `--deployment` or `--app` the application is started once the link listens, with
 `-a <host> -p <port>` of `--comm-tcp-address` when the adapter is `tcp-server`, and with no argument otherwise.
+It runs in the directory `fprime-gk run` is started from, which `check` and the log at startup name: the files
+it writes are there, and a relative destination of a file uplink is relative to it. Start `fprime-gk run` from
+a directory kept for that.
 What it prints is in `app.log` of the run directory. If it ends, the GDS says so in its log and keeps running.
-Ctrl-C stops the link, stores what was accepted, then asks the application to end and kills it after 2 s.
+Ctrl-C or SIGTERM stops the link, stores what was accepted, then asks the application to end and kills it after 2 s.
 
 Without them, start the flight software by hand: with the defaults the GDS listens on `127.0.0.1:50000`.
 
@@ -171,12 +180,22 @@ These reach the GDS at `--url` (default: the address of `--bind`).
 |---|---|
 | `fprime-gk events`, `fprime-gk channels` | Print events or channel samples as they arrive. `--history` starts with what is stored, `--timeout` waits for one item, `--ids`, `--components` and `--search` filter, `--json` prints records, `--list` prints the definitions. |
 | `fprime-gk commands` | List the commands of the dictionary. |
-| `fprime-gk command-send <name> --arguments ...` | Send a command. Refusals (unknown name, wrong argument, link down) are one line and a non-zero exit code. `--dry-run` prints the packet and sends nothing. |
+| `fprime-gk command-send <name> --arguments ...` | Send a command. Refusals (unknown name, wrong argument, link down) are one line and a non-zero exit code. `--dry-run` prints the packet and sends nothing. `--wait [seconds]` waits for the outcome, see below. |
 | `fprime-gk send-raw` | Send the bytes of `--hex-string` or `--bin-path` as one packet. |
 | `fprime-gk file-uplink <file> [destination]` | Uplink a file and wait until the flight software confirms it. |
 | `fprime-gk files` | `upload`, `queue`, `pause`, `resume`, `cancel`, `list`, `download`: the uplink queue and the downlinked files. |
 | `fprime-gk repl` | An interactive prompt: [repl.md](repl.md). |
 | `fprime-gk tui` | The same prompt on a screen of three panes: [tui.md](tui.md). |
+
+A command is named in full, as `fprime-gk commands` lists it (`Ref.cmdSeq.CS_RUN`); a name is never completed.
+One that is not known is refused with the names that resemble it, first the one command it is the end of.
+
+Without `--wait`, `command-send` ends when the command is written to the link. With `--wait [seconds]` (10
+by default) it waits for the event by which the command dispatcher of the flight software says how that
+command ended, prints it on one line (its record with `--json`) and exits 0 for `OpCodeCompleted`, 1 for
+`OpCodeError` or when neither came in time. The event taken is the first one with the opcode of the command
+after the command record of the send (the `entity` that `POST /commands` answers). These events carry the
+opcode only: when two sends of one command are in flight at once, the first outcome answers both.
 
 ```
 fprime-gk command-send CdhCore.cmdDisp.CMD_NO_OP
@@ -294,7 +313,7 @@ With `--logs <directory>` (default `logs`) every run has its own directory, `<lo
 | `gds.db` | The records, unless `--database` names another file |
 | `raw.log` | The bytes received from and sent to the link |
 | `app.log` | The output of the application started with `--app` or `--deployment` |
-| `files/downlink/` | Downlinked files |
+| `files/downlink/` | Downlinked files. The name is the path the flight software gives, without a leading `./` or `/` and with `_` for each `/` (`./DpCat/a.fdp` is `DpCat_a.fdp`); a name that would start with a dot takes a `_` before it |
 | `files/uplink/` | Copies of the files uploaded through the page or the API |
 
 `--files-directory <directory>` keeps the files of every run in one place instead. A downlink is

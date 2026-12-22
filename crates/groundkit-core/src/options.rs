@@ -25,6 +25,18 @@ pub fn exposure_warning(option: &str, address: std::net::SocketAddr, risk: &str)
         .then(|| format!("{option} {address} is not a loopback address and there is no sign-in: {risk}"))
 }
 
+/// Why `address` could not be listened on. A port in use is the usual reason: the message says so and names
+/// `option`, which moves it.
+pub fn listen_error(option: &str, address: &str, error: &std::io::Error) -> String {
+    match error.kind() {
+        std::io::ErrorKind::AddrInUse => format!(
+            "{address}: {error}: another program holds this port, often a GDS that is still running; \
+             stop it or give another address with {option}"
+        ),
+        _ => format!("{address}: {error}"),
+    }
+}
+
 /// The longest time an option may ask to wait: about thirty years, which every clock can add to now.
 pub const MAX_SECONDS: f64 = 1e9;
 

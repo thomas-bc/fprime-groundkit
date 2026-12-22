@@ -265,6 +265,19 @@ impl Subcommand for CommandSend {
                     .help("Check and encode the command, print its packet in hexadecimal, send nothing"),
             )
             .arg(
+                Arg::new("wait")
+                    .long("wait")
+                    .value_name("SECONDS")
+                    .num_args(0..=1)
+                    .default_missing_value("10")
+                    .value_parser(groundkit_core::clap::value_parser!(f64))
+                    .conflicts_with_all(["dry-run", "list"])
+                    .help(
+                        "Wait for the flight software to report the command completed or failed, at most this long \
+                         [default: 10], and print that event: exit 0 when completed, 1 on an error or when nothing came",
+                    ),
+            )
+            .arg(
                 Arg::new("list")
                     .long("list")
                     .action(ArgAction::SetTrue)
@@ -288,6 +301,7 @@ impl Subcommand for CommandSend {
         let json = args.get_flag("json");
         let arguments: Vec<&String> = args.get_many::<String>("arguments").map(Iterator::collect).unwrap_or_default();
         let dry_run = args.get_flag("dry-run");
+        let wait = args.get_one::<f64>("wait").map(|s| groundkit_core::options::seconds("--wait", *s)).transpose()?;
         let unknown = |name: &str, commands: &[Item]| {
             groundkit_core::err!("{name} is not a known command");
             let similar: Vec<String> = items::similar(name, commands).iter().map(|s| format!("'{s}'")).collect();
@@ -308,7 +322,21 @@ impl Subcommand for CommandSend {
                 Ok(answer) if dry_run => {
                     groundkit_core::out!("{}", api::hex(answer["packet"].as_str().unwrap_or_default())?)
                 }
-                Ok(_) => {}
+                Ok(sent) => {
+                    if let Some(limit) = wait {
+                        return match tokio::time::timeout(limit, outcome(&api, &sent)).await {
+                            Ok(event) => {
+                                let event = event?;
+                                print(&Item::from_record(&event), json);
+                                Ok(if completed(&event) { ExitCode::SUCCESS } else { ExitCode::FAILURE })
+                            }
+                            Err(_) => Ok(not_done(
+                                "reported",
+                                format!("{name} was sent, the flight software said nothing of it in {limit:?}"),
+                            )),
+                        };
+                    }
+                }
                 Err(error) => {
                     let dictionary = api.dictionary().await?;
                     let commands = items::commands(&dictionary);
@@ -323,6 +351,40 @@ impl Subcommand for CommandSend {
             Ok(ExitCode::SUCCESS)
         })?
     }
+}
+
+fn completed(event: &Value) -> bool {
+    event["body"]["name"].as_str().is_some_and(|name| name.ends_with(".OpCodeCompleted"))
+}
+
+/// The event by which the flight software says how the command of the answer `sent` of `POST /commands`
+/// ended: the first `OpCodeCompleted` or `OpCodeError` that carries the opcode of the command record of that
+/// `entity` and comes after it. The events carry nothing else of the send: of two sends of one opcode in
+/// flight at once, the first outcome is taken for both.
+async fn outcome(api: &Client, sent: &Value) -> Result<Value> {
+    let lost = || Error::Server("the GDS did not answer with the record of the command it sent".into());
+    let mut after = groundkit_client::seq(&sent["seq"]).ok_or_else(lost)?.saturating_sub(1);
+    let (mut opcode, mut found) = (None, Value::Null);
+    let kinds = format!("{},{}", kinds::COMMAND, kinds::EVENT);
+    api::follow(api, &kinds, &mut after, true, &mut |record: &Value| {
+        if record["kind"] == kinds::COMMAND {
+            if record["entity"] == sent["entity"] && !record["entity"].is_null() {
+                opcode = record["id"].as_u64();
+            }
+            return false;
+        }
+        let name = record["body"]["name"].as_str().unwrap_or_default();
+        // The argument was named `Opcode` before F Prime 4.
+        let args = &record["body"]["args"];
+        let of = args.get("opcode").or_else(|| args.get("Opcode")).and_then(Value::as_u64);
+        let ours = opcode.is_some() && of == opcode && (completed(record) || name.ends_with(".OpCodeError"));
+        if ours {
+            found = record.clone();
+        }
+        ours
+    })
+    .await?;
+    Ok(found)
 }
 
 /// The bytes a text of hexadecimal digits names: `0x` before a group and the spaces between groups are

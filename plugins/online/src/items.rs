@@ -127,8 +127,12 @@ pub fn commands(dictionary: &Dictionary) -> Vec<Item> {
     sorted(commands.collect())
 }
 
-/// The three command names closest to `name`: those whose ratio to it is at least 0.6, best first.
+/// The three command names closest to `name`: those whose ratio to it is at least 0.6, best first. Before
+/// them, the one command `name` is the end of, when there is one only (`cmdSeq.CS_RUN` for `Ref.cmdSeq.CS_RUN`).
 pub fn similar(name: &str, commands: &[Item]) -> Vec<String> {
+    let ending = format!(".{name}");
+    let mut ends = commands.iter().filter(|c| c.name.ends_with(&ending));
+    let whole = ends.next().filter(|_| ends.next().is_none()).map(|c| c.name.clone());
     let wanted: Vec<char> = name.chars().collect();
     let mut scored: Vec<(f64, &str)> = commands
         .iter()
@@ -136,7 +140,8 @@ pub fn similar(name: &str, commands: &[Item]) -> Vec<String> {
         .filter(|(ratio, _)| *ratio >= 0.6)
         .collect();
     scored.sort_by(|x, y| y.0.total_cmp(&x.0).then(y.1.cmp(x.1)));
-    scored.into_iter().take(3).map(|(_, name)| name.to_string()).collect()
+    let close = scored.into_iter().map(|(_, name)| name.to_string()).filter(|name| Some(name) != whole.as_ref());
+    whole.iter().cloned().chain(close).take(3).collect()
 }
 
 /// How alike two texts are, from 0 to 1: twice the characters of their common blocks over their lengths.
@@ -287,5 +292,8 @@ mod tests {
         let commands = commands(&dictionary());
         assert_eq!(similar("a.b.STOPP", &commands), ["a.b.STOP", "a.b.GO"]);
         assert!(similar("unrelated.name.entirely", &commands).is_empty());
+        // The one command the name is the end of comes first, however far its ratio.
+        assert_eq!(similar("GO", &commands), ["a.b.GO"]);
+        assert_eq!(similar("b.STOP", &commands), ["a.b.STOP"]);
     }
 }

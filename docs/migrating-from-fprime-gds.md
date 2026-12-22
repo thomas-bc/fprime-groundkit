@@ -15,8 +15,8 @@ separate communication process.
 
 | `fprime-gds` | `fprime-gk run` |
 |---|---|
-| `-d`, `--deployment` | `--deployment` |
-| `--dictionary` | `--dictionary` |
+| `-d`, `--deployment` | `--deployment`; `-d` is `--dictionary` |
+| `--dictionary` | `--dictionary`, `-d` |
 | `--app`, `-n`, `--no-app` | `--app`, `--no-app` |
 | `--gui-addr`, `--gui-port` | `--bind <address:port>` |
 | `-g none` | `--no-page` |
@@ -109,6 +109,7 @@ Dashboard, Advanced. What differs:
 | `<logs>/<date>/` with `event.log`, `channel.log`, `command.log`, `recv.bin`, `send.bin` | `<logs>/<start time>/` with `gds.db` (every record), `raw.log` (bytes of the link), `app.log` (output of the application) |
 | Text logs as files | Made from the records: the Logs tab, `GET /api/v1/logs/<name>?format=text` |
 | `<file storage>/fprime-downlink/`, `fprime-uplink/` | `<run directory>/files/downlink/`, `files/uplink/`, or under `--files-directory` |
+| A downlinked file is named by its flight path with `_` for each `/`: `./DpCat/a.fdp` is `._DpCat_a.fdp`, a hidden file | The same without a leading `./` or `/`: `DpCat_a.fdp`. A name that would still start with a dot takes a `_` before it |
 
 ## Integration tests
 

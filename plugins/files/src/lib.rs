@@ -231,9 +231,16 @@ pub fn uplink_destination(destination: Option<&str>, directory: Option<&str>, na
 /// The name on the ground of a file the flight software names `destination` (FIL-3):
 /// every `/` and `\` becomes `_`, so that two files of two
 /// directories of the spacecraft keep two names and the result is one path component.
+/// A leading `./` or `/` is left out first and a name that would still start with a dot takes a `_` before
+/// it: a file whose name starts with a dot is hidden.
 pub fn downlink_name(destination: &str) -> Result<String, String> {
-    let name = destination.replace(['/', '\\'], "_");
-    base_name(&name).map(str::to_string)
+    let mut path = destination;
+    while let Some(rest) = path.strip_prefix("./").or_else(|| path.strip_prefix('/')) {
+        path = rest;
+    }
+    let name = path.replace(['/', '\\'], "_");
+    let hidden = if base_name(&name)?.starts_with('.') { "_" } else { "" };
+    Ok(format!("{hidden}{name}"))
 }
 
 /// The path of `name` inside `directory`; `name` is reduced to its base name first, and
@@ -661,6 +668,27 @@ mod tests {
         for name in ["", ".", "..", "a/..", "a\\..", "dir/", "/", "a\0b", "a/\0", "a\nb", "\u{7f}", "\u{85}"] {
             assert!(super::base_name(name).is_err(), "{name:?}");
             assert!(super::path_inside(directory, name).is_err(), "{name:?}");
+        }
+    }
+
+    #[test]
+    fn a_downlinked_name_is_one_component_that_is_not_hidden() {
+        for (destination, name) in [
+            ("down.bin", "down.bin"),
+            ("./DpCat/x.fdp", "DpCat_x.fdp"),
+            ("/seq/a.bin", "seq_a.bin"),
+            ("././/a", "a"),
+            ("dir\\a.bin", "dir_a.bin"),
+            (".hidden", "_.hidden"),
+            ("./.hidden", "_.hidden"),
+            ("../../outside.bin", "_.._.._outside.bin"),
+            ("a/../b", "a_.._b"),
+        ] {
+            assert_eq!(super::downlink_name(destination).as_deref(), Ok(name));
+            assert_eq!(super::base_name(name), Ok(name), "one component");
+        }
+        for destination in ["", ".", "..", "./", "/", "./..", "a\nb"] {
+            assert!(super::downlink_name(destination).is_err(), "{destination:?}");
         }
     }
 

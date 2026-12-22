@@ -113,19 +113,13 @@ pub fn run(builder: &GdsBuilder, args: Vec<OsString>) -> Result<ExitCode> {
     config.check_plugins(&registry)?;
     match name {
         "run" => {
-            let mut app = sub.get_one::<String>("app").map(PathBuf::from);
-            if let Some(directory) = sub.get_one::<String>("deployment") {
-                let deployment = Deployment::find(Path::new(directory))?;
-                if config.dictionary == Path::new("") {
-                    config.dictionary = deployment.dictionary;
-                }
-                if !sub.get_flag("no-app") {
-                    app.get_or_insert(deployment.app);
-                }
-            }
+            let app = deployment(sub, &mut config)?;
             serve(registry, config, app, sub.get_flag("open"))
         }
-        "check" => check(&registry, &config),
+        "check" => {
+            let app = deployment(sub, &mut config)?;
+            check(&registry, &config, app.as_deref())
+        }
         _ => {
             let subcommand = registry.subcommands.iter().find(|s| s.command().get_name() == name);
             let dictionary = || Ok(Arc::new(load_dictionary(&config)?));
@@ -144,6 +138,27 @@ pub fn run(builder: &GdsBuilder, args: Vec<OsString>) -> Result<ExitCode> {
             subcommand.expect("clap accepted the subcommand").run(sub, &env)
         }
     }
+}
+
+/// What `--deployment`, `--app` and `--no-app` of `run` and `check` name: the dictionary goes to the
+/// configuration unless one is given, the application to start is returned.
+fn deployment(sub: &ArgMatches, config: &mut Config) -> Result<Option<PathBuf>> {
+    let mut app = sub.get_one::<String>("app").map(PathBuf::from);
+    if let Some(directory) = sub.get_one::<String>("deployment") {
+        let deployment = Deployment::find(Path::new(directory))?;
+        if config.dictionary == Path::new("") {
+            config.dictionary = deployment.dictionary;
+        }
+        if !sub.get_flag("no-app") {
+            app.get_or_insert(deployment.app);
+        }
+    }
+    Ok(app)
+}
+
+/// The directory the flight application runs in: the one `fprime-gk` is started from.
+fn app_directory() -> String {
+    std::env::current_dir().map(|d| d.display().to_string()).unwrap_or_else(|e| format!("unknown ({e})"))
 }
 
 /// The names of the options of the core and of the plugins, `config` apart: what configures `fprime-gk run`.
@@ -185,32 +200,32 @@ fn command(registry: &Registry) -> Command {
                 .action(ArgAction::SetTrue),
         )
         .arg(global("no-page", "Serve the API alone, without the page".into()).action(ArgAction::SetTrue))
-        .args(OPTIONS.iter().map(|(name, help)| global(name, help.to_string())))
+        // `-d` where --dictionary is honoured: a subcommand that does not honour it may have its own `-d`.
+        .args(OPTIONS.iter().map(|(name, help)| match *name {
+            "dictionary" => global(name, help.to_string()).short('d'),
+            _ => global(name, help.to_string()),
+        }))
         .subcommand(
             Command::new("run")
                 .about("Start the GDS")
-                .arg(Arg::new("replay").long("replay").value_name("DATABASE").help(
-                    "Serve the runs of a database file without a link and without writing to it; \
-                     the dictionary is the one stored with its last run",
-                ))
-                .arg(Arg::new("deployment").long("deployment").value_name("DIRECTORY").conflicts_with("replay").help(
-                    "Build artefact directory of a deployment (or the directory holding build-artifacts): \
-                     its dictionary is used and its application is started, unless --dictionary or --app name others",
-                ))
-                .arg(Arg::new("app").long("app").value_name("PATH").conflicts_with("replay").help(
-                    "Flight application to start once the link listens, and to stop with the GDS; \
-                     its output goes to app.log in the log directory of the run",
-                ))
                 .arg(
-                    Arg::new("no-app")
-                        .long("no-app")
-                        .action(ArgAction::SetTrue)
-                        .conflicts_with("app")
-                        .help("With --deployment: use its dictionary only"),
+                    Arg::new("replay")
+                        .long("replay")
+                        .value_name("DATABASE")
+                        .conflicts_with_all(["deployment", "app"])
+                        .help(
+                            "Serve the runs of a database file without a link and without writing to it; \
+                             the dictionary is the one stored with its last run",
+                        ),
                 )
+                .args(deployment_args())
                 .arg(Arg::new("open").long("open").action(ArgAction::SetTrue).help("Open the page in the browser")),
         )
-        .subcommand(Command::new("check").about("Load configuration, dictionary and plugins; print what would start"));
+        .subcommand(
+            Command::new("check")
+                .about("Load configuration, dictionary and plugins; print what would start")
+                .args(deployment_args()),
+        );
     for manifest in &registry.manifests {
         for spec in &manifest.options {
             let help = match spec.default {
@@ -239,6 +254,25 @@ fn command(registry: &Registry) -> Command {
         command = command.subcommand(without(subcommand.command(), &refused));
     }
     command
+}
+
+/// The options of `run` that name the flight software, which `check` takes too.
+fn deployment_args() -> [Arg; 3] {
+    [
+        Arg::new("deployment").long("deployment").value_name("DIRECTORY").help(
+            "Build artefact directory of a deployment (or the directory holding build-artifacts): \
+             its dictionary is used and its application is started, unless --dictionary or --app name others",
+        ),
+        Arg::new("app").long("app").value_name("PATH").help(
+            "Flight application to start once the link listens, and to stop with the GDS; it runs in the \
+             directory fprime-gk is started from and its output goes to app.log in the log directory of the run",
+        ),
+        Arg::new("no-app")
+            .long("no-app")
+            .action(ArgAction::SetTrue)
+            .conflicts_with("app")
+            .help("With --deployment: use its dictionary only"),
+    ]
 }
 
 /// The subcommand with the options of `fprime-gk run` it does not honour left out of its help, at every level.
@@ -319,7 +353,7 @@ fn load_dictionary(config: &Config) -> Result<Dictionary> {
 }
 
 /// `fprime-gk check`: everything `run` does before it opens storage, the server or the link.
-fn check(registry: &Registry, config: &Config) -> Result<ExitCode> {
+fn check(registry: &Registry, config: &Config, app: Option<&Path>) -> Result<ExitCode> {
     let dictionary = load_dictionary(config)?;
     // What `run` does, by the function `run` calls, so a configuration `run` refuses does not pass here.
     let groundkit_core::Preflight { layer_names: layers, decoders, .. } =
@@ -328,6 +362,13 @@ fn check(registry: &Registry, config: &Config) -> Result<ExitCode> {
     groundkit_core::out!("dictionary: {} (version {})", config.dictionary.display(), dictionary.version());
     let (commands, events, channels) = (dictionary.commands.len(), dictionary.events.len(), dictionary.channels.len());
     groundkit_core::out!("  {commands} commands, {events} events, {channels} channels");
+    match app {
+        Some(app) => {
+            groundkit_core::out!("application: {}", app.display());
+            groundkit_core::out!("  runs in {}", app_directory());
+        }
+        None => groundkit_core::out!("application: none (--deployment or --app starts one)"),
+    }
     groundkit_core::out!("adapter: {}", config.comm);
     groundkit_core::out!("framing: {}", layers.join(" > "));
     groundkit_core::out!("storage: {}", config.storage);
@@ -391,6 +432,7 @@ fn serve(registry: Registry, config: Config, app: Option<PathBuf>, open: bool) -
                     groundkit_core::err!("warning: --comm {comm} does not say how the application reaches it: the application is started without arguments");
                     Vec::new()
                 });
+                groundkit_core::err!("application: {} runs in {}", path.display(), app_directory());
                 match App::start(&path, &arguments, core.run_dir.as_deref()) {
                     Ok(app) => Some(app),
                     Err(e) => {

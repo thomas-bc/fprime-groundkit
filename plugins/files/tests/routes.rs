@@ -394,7 +394,7 @@ async fn downlink_packets_that_are_wrong_are_reported_and_leave_no_file_outside_
         (
             "a name outside the storage",
             vec![start(0, 77, b"s", b"../../../outside.bin"), data(1, 0, c), end(2, &[c])],
-            Some((".._.._.._outside.bin", "finished")),
+            Some(("_.._.._.._outside.bin", "finished")),
             None,
         ),
         // A name that ends as a file being received once did is a file like any other.
@@ -434,7 +434,7 @@ async fn downlink_packets_that_are_wrong_are_reported_and_leave_no_file_outside_
     // or canceled one, which nothing would list.
     let downlink = server.store.join("downlink");
     let mut expected = vec![
-        ".._.._.._outside.bin",
+        "_.._.._.._outside.bin",
         ".partial",
         "dup.bin",
         "good.bin",
@@ -448,7 +448,7 @@ async fn downlink_packets_that_are_wrong_are_reported_and_leave_no_file_outside_
     assert_eq!(names(&downlink.join(".partial")), Vec::<String>::new());
     let (_, listing) = server.get("/downlink").await;
     let listed: Vec<&str> = listing["files"].as_array().unwrap().iter().map(|f| f["name"].as_str().unwrap()).collect();
-    assert_eq!(listed, [&expected[..1], &expected[2..]].concat());
+    assert_eq!(listed, expected[1..]);
     assert_eq!(server.get("/downlink/.partial").await.0, 404);
     let part = server.http.get(format!("{}/downlink/q.part", server.api)).send().await.unwrap();
     assert_eq!((part.status().as_u16(), part.bytes().await.unwrap().as_ref()), (200, c));

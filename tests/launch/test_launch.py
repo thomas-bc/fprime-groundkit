@@ -2,6 +2,7 @@
 application, everything the run writes is in its run directory, and Ctrl-C stops both."""
 import os
 import signal
+import subprocess
 
 from lib.gds import Gds
 from lib.process import wait_for
@@ -38,6 +39,12 @@ def test_one_command_starts_and_stops_the_gds_and_the_application(groundkit_bin,
         assert len(applications()) == 1
         assert gds.client.dictionary()["metadata"]["deploymentName"] == "Ref.Ref"
         assert os.path.getsize(f"{run}/app.log") > 0
+        # Where the application runs is said at startup, and by `check` before anything starts.
+        runs_in = f"{ref_bin}\n  runs in {os.path.realpath(out)}\n"
+        with open(f"{out}/fprime-gk.log") as log:
+            assert f"application: {ref_bin} runs in {os.path.realpath(out)}\n" in log.read()
+        checked = subprocess.run([groundkit_bin, "check", "--deployment", deployment], capture_output=True, text=True, cwd=out)
+        assert checked.returncode == 0 and f"application: {runs_in}" in checked.stdout, checked
 
         # Everything the run writes is in its run directory, a downlinked file included.
         gds.send("FileHandling.fileDownlink.SendFile", "down-source.bin", "down.bin")
