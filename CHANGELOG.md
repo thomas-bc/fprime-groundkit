@@ -35,10 +35,6 @@ First version.
   link that sends no such frame), a spacecraft identifier above 1023, a virtual channel above 7
   (`--framing-ccsds-vcid` took 8 to 63, which a TC frame carries and a TM frame does not, so no telemetry
   was read).
-- A dictionary that gives twice a name or a number that must be unique is refused at start, with the item and
-  the duplicate: two events, channels or parameters of one name, two parameters of one identifier, two
-  arguments of one name, an enumeration constant or its value twice, two structure members of one index. It
-  was loaded: a command with two arguments of one name was recorded with one, and sent one value twice.
 - Records stored in SQLite, one database per run or one across runs (`--database`), with migration, retention
   by run and a free-space warning; `--storage memory`.
 - A history request still running when the GDS stops is ended with an error: the stop waited for it, ended
@@ -414,10 +410,7 @@ First version.
 - A query parameter a route does not take answers 400 on every route under `/api/v1`, before the route acts:
   `GET /status?bogus=1`, `POST /link?enabled=false` and `POST /files/uplink/pause?x=1` were answered as if it
   were not there. The message names the parameters the route takes.
-- A query parameter given twice answers 400 on every route under `/api/v1`, with the name of the parameter:
-  `GET /records?limit=1&limit=2` was answered with one of the two. `kind`, `id` and `filter` of `/records`,
-  `/records/latest` and `/stream` are lists and may be repeated. `GET /api/v1/` answers the 404 `not_found`
-  of a path that is no route; its body was empty.
+- `GET /api/v1/` answers the 404 `not_found` of a path that is no route; its body was empty.
 - `Registry::add_query` declares the query parameters of a plugin route; a route nothing is declared for takes
   none. A project plugin whose route reads a query declares it, or its requests answer 400.
 - `POST /link`, `POST /raw`, `POST /sequences/compile` and `POST /sequences/check` answer 400 to a JSON body
@@ -429,8 +422,6 @@ First version.
   member was ignored, so `"dry_run": true` in the body sent the command (a dry run is `?dry_run=true`).
 - A JSON `true` or `false` for an integer or float argument is refused (`POST /commands` 422, `seqgen`,
   `prm-write`), as `command-send` refuses the word; it was sent as 1 or 0.
-- `POST /commands` answers 400 to a body with a member written twice, at any depth (`name`, `args`, an
-  argument name, a member of a structure), and sends nothing; the last value was sent and the first dropped.
 - `Dictionary::packet_sets` names the telemetry packet sets of the dictionary.
 - `GET /api` lists the API versions served; `/version` has `revision`; `from` and `to` take ISO 8601.
 - A plugin route prefix is one segment of `a-z`, `0-9`, `-` that is no core route; record kinds under `gds.`

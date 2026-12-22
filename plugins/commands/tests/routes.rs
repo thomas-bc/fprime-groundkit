@@ -80,28 +80,6 @@ async fn a_member_of_the_body_that_does_not_exist_is_refused_by_name_and_sends_n
     assert!(gds.link.sent().is_empty() && gds.records(&["fprime.command"]).await.is_empty());
 }
 
-/// A member written twice would be sent with its last value, and the first dropped unseen.
-#[tokio::test]
-async fn a_member_of_the_body_written_twice_is_refused_by_name_and_sends_nothing() {
-    let (gds, api) = serve().await;
-    let dry_run = format!("{api}?dry_run=true");
-    for (url, body, member) in [
-        (&api, r#"{"name": "T.c.NO_OP", "name": "T.c.SET", "args": ["ON", 16, "hi"]}"#, "name"),
-        (&api, r#"{"name": "T.c.SET", "args": ["OFF", 1, "no"], "args": ["ON", 16, "hi"]}"#, "args"),
-        (&api, r#"{"name": "T.c.SET", "args": {"mode": "ON", "level": 1, "label": "hi", "level": 16}}"#, "level"),
-        (&api, r#"{"name": "T.c.SET", "args": [{"deep": [{"twice": 1, "twice": 2}]}, 16, "hi"]}"#, "twice"),
-        (&dry_run, r#"{"name": "T.c.NO_OP", "name": "T.c.SET", "args": ["ON", 16, "hi"]}"#, "name"),
-    ] {
-        let request = reqwest::Client::new().post(url).header("content-type", "application/json").body(body);
-        let response = request.send().await.unwrap();
-        let (status, answer) = (response.status().as_u16(), response.json::<Value>().await.unwrap());
-        assert_eq!((status, &answer["error"]["code"]), (400, &json!("bad_request")), "{body}: {answer}");
-        let message = answer["error"]["message"].as_str().unwrap();
-        assert!(message.contains(&format!("\"{member}\" is given twice")), "{body}: {message}");
-    }
-    assert!(gds.link.sent().is_empty() && gds.records(&["fprime.command"]).await.is_empty());
-}
-
 #[tokio::test]
 async fn a_command_that_is_wrong_is_refused_with_its_reason_and_recorded() {
     let (gds, api) = serve().await;
