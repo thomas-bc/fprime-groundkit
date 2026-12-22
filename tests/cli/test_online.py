@@ -120,6 +120,14 @@ def test_listings_and_time_outs(gds):
     assert done.returncode == 1 and done.stdout == ""
 
 
+def test_a_time_out_of_zero_does_not_wait_and_a_negative_one_is_refused(gds):
+    for tool in ("events", "channels"):
+        done = gds.cli(tool, "--timeout", "0", "--components", "no.such.component", check=False, timeout=10)
+        assert done.returncode == 1 and done.stdout == "" and done.stderr == ""
+        done = gds.cli(tool, "--timeout=-1", check=False, timeout=10)
+        assert done.returncode == 1 and done.stdout == "" and "--timeout: -1 is not between 0 and" in done.stderr
+
+
 def test_file_uplink_reports_what_ref_did(gds):
     with open(f"{gds.out}/up.bin", "wb") as file:
         file.write(CONTENT)

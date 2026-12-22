@@ -191,7 +191,7 @@ These reach the GDS at `--url` (default: the address of `--bind`).
 
 | Subcommand | Does |
 |---|---|
-| `fprime-gk events`, `fprime-gk channels` | Print events or channel samples as they arrive. `--history` starts with what is stored, `--timeout` waits for one item, `--ids`, `--components` and `--search` filter, `--json` prints records, `--list` prints the definitions. |
+| `fprime-gk events`, `fprime-gk channels` | Print events or channel samples as they arrive. `--history` starts with what is stored, `--timeout` waits for one item and exits 1 when none came (`--timeout 0` does not wait; a negative value is refused), `--ids`, `--components` and `--search` filter, `--json` prints records, `--list` prints the definitions. |
 | `fprime-gk commands` | List the commands of the dictionary. |
 | `fprime-gk command-send <name> --arguments ...` | Send a command. Refusals (unknown name, wrong argument, link down) are one line and a non-zero exit code. `--dry-run` prints the packet and sends nothing. `--wait [seconds]` waits for the outcome, see below. |
 | `fprime-gk send-raw` | Send the bytes of `--hex-string` or `--bin-path` as one packet. |

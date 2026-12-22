@@ -70,6 +70,8 @@ Output that differs:
 
 - Messages, usage texts and exit codes are those of `fprime-gk`. A refusal is one line, not a traceback.
 - Times are UTC.
+- `events --timeout 0` and `channels --timeout 0` look once and exit 1 when nothing matched, and a negative
+  value is refused; `fprime-cli` follows until interrupted for zero and below. Leave the option out to follow.
 - `events --json` and `channels --json` print the record of the API ([api.md](api.md#records)); the severity
   of an event is its name (`ACTIVITY_HI`).
 - Arrays and structures are written as JSON (`["ONE","BLUE"]`, `{"x":1}`) wherever a value is shown.

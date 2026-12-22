@@ -134,7 +134,7 @@ impl Subcommand for Records {
                     .value_name("SECONDS")
                     .value_parser(groundkit_core::clap::value_parser!(f64))
                     .allow_negative_numbers(true)
-                    .help("Wait at most this long for the next matching item, print it and exit [default: follow until interrupted]"),
+                    .help("Wait at most this long for the next matching item, print it and exit; 0 does not wait [default: follow until interrupted]"),
             )
     }
 
@@ -151,8 +151,7 @@ impl Subcommand for Records {
         let api = api(args, env)?;
         let filter = Filter::from(args);
         let json = args.get_flag("json");
-        // Zero and below mean no limit.
-        let timeout = args.get_one::<f64>("timeout").copied().filter(|t| *t > 0.0);
+        let timeout = args.get_one::<f64>("timeout").copied();
         let timeout = timeout.map(|seconds| groundkit_core::options::seconds("--timeout", seconds)).transpose()?;
         block_on(async {
             if listing {
