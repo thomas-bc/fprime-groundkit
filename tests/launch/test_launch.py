@@ -4,6 +4,8 @@ import os
 import signal
 import subprocess
 
+import pytest
+
 from lib.gds import Gds
 from lib.process import wait_for
 
@@ -65,3 +67,36 @@ def test_one_command_starts_and_stops_the_gds_and_the_application(groundkit_bin,
         wait_for("the end of the application", lambda: not applications(), 5)
     finally:
         gds.stop()
+
+
+@pytest.mark.parametrize("name", ["SIGTERM", "SIGHUP", "SIGQUIT"])
+def test_a_signal_that_ends_the_gds_stops_the_application(groundkit_bin, ref_bin, out, name):
+    """Closing the terminal (SIGHUP) or Ctrl-\\ (SIGQUIT) stops the GDS as SIGTERM does: no application is left."""
+    deployment = os.path.dirname(os.path.dirname(ref_bin))
+    default = lambda: [signal.signal(s, signal.SIG_DFL) for s in (signal.SIGHUP, signal.SIGQUIT)]
+    gds = Gds(groundkit_bin, out, "--deployment", deployment, "--logs", "logs", preexec_fn=default)
+
+    def applications():
+        found = []
+        for pid in filter(str.isdigit, os.listdir("/proc")):
+            try:
+                with open(f"/proc/{pid}/cmdline", "rb") as file:
+                    arguments = file.read().split(b"\0")
+            except OSError:
+                continue
+            if arguments[0].decode() == ref_bin and str(gds.link_port).encode() in arguments:
+                found.append(int(pid))
+        return found
+
+    try:
+        gds.wait_for_telemetry()
+        assert len(applications()) == 1
+        gds.process.send_signal(getattr(signal, name))
+        assert gds.process.wait(timeout=10) == 0
+        wait_for("the end of the application", lambda: not applications(), 5)
+        # The run is closed: the database needs no write-ahead log.
+        assert "gds.db-wal" not in os.listdir(gds.run_dir())
+    finally:
+        gds.stop()
+        for pid in applications():
+            os.kill(pid, signal.SIGKILL)

@@ -16,6 +16,9 @@ What `fprime-gk` 0.1.0 does not do. Differences from the Python GDS that are del
 - `disabled_plugins`, `framing_layers` and `[tab_order]` can be set in the configuration file only.
 - The `tcp-server` adapter keeps listening while the link is disabled.
 - A second Ctrl-C does not shorten the stop.
+- A GDS that is killed (`kill -9`, the out-of-memory killer) cannot stop the application it started: the
+  application keeps running, and the next `run --deployment` starts a second one. Stop it by hand
+  (`pkill -f bin/<name>`) before starting again.
 - The log of the GDS itself goes to the terminal, not to a file.
 
 ## Uplink bursts
