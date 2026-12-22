@@ -427,8 +427,6 @@ async fn downlink_packets_that_are_wrong_are_reported_and_leave_no_file_outside_
         for packet in &packets {
             server.gds.receive(packet).await;
         }
-        let reports = server.gds.records(&["fprime.file.problem", "gds.decode_error"]).await;
-        let texts: Vec<String> = reports.iter().map(|r| r.body.to_string()).collect();
         let mut reason = Value::Null;
         if let Some((name, state)) = expected {
             // `receive` returns once the packet is counted, which is before the plugin has handled it.
@@ -439,7 +437,11 @@ async fn downlink_packets_that_are_wrong_are_reported_and_leave_no_file_outside_
                 .clone();
         }
         if let Some(report) = report {
-            assert!(texts.iter().any(|text| text.contains(report)), "{what}: no report with {report:?} in {texts:?}");
+            // The report too is written by the plugin, after `receive` has returned.
+            wait_for!(format!("{what}: a report with {report:?}"), {
+                let reports = server.gds.records(&["fprime.file.problem", "gds.decode_error"]).await;
+                reports.iter().any(|r| r.body.to_string().contains(report)).then_some(())
+            });
         }
         // A transfer that did not end well says why, by its reason or by a report.
         let ended_well = expected.is_none_or(|(_, state)| state == "finished" || state == "canceled");
