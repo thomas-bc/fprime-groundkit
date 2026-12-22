@@ -468,18 +468,6 @@ string. `prm-decode` warns on the error output, with the name of the parameter, 
 no exact JSON, as a string that is not UTF-8 (shown with U+FFFD): `prm-write` would not write that value
 back unchanged.
 
-A `.dat` file starts as the `Svc::PrmDb` of the F Prime version of the dictionary (its `frameworkVersion`)
-reads and writes it:
-
-| F Prime | Start of the file |
-|---|---|
-| Before v4.2 | The first record: no checksum |
-| v4.2 | The checksum of the records in the byte order of the processor of the flight software. `prm-write` writes it little-endian; `prm-decode` takes either order |
-| v4.3 and newer, or a version that is not a number | The checksum of the records, big-endian |
-
-A development build between two releases names itself by the release before it and a count of commits
-(`v4.2.0-719-g921de8e2bc`): the checksum is there from `v4.1.1-47` and big-endian from `v4.2.0-7`.
-
 A data product file, checked and decoded:
 
 ```sh

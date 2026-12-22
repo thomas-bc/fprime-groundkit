@@ -1,6 +1,6 @@
 //! Reading a `.dat` file.
 
-use crate::{checksum, Checksum, Param, ParamDictionary, DELIMITER};
+use crate::{checksum, Param, ParamDictionary, DELIMITER};
 use groundkit_core::dictionary::Reader;
 use groundkit_core::serde_json::Value;
 use std::collections::HashMap;
@@ -15,32 +15,28 @@ pub(crate) fn from_dat<'a>(
     dat: &[u8],
     changed: &mut Vec<&'a Param>,
 ) -> Result<Vec<(&'a Param, Value)>, String> {
-    // The size of the checksum: offsets in messages count from the start of the file.
-    let header = dict.checksum.size();
-    if dat.len() < header {
+    if dat.len() < 4 {
         return Err(format!("File too small to contain CRC header: expected at least 4 bytes, got {}", dat.len()));
     }
-    let data = &dat[header..];
-    if header != 0 {
-        let (file_crc, computed) = (be(&dat[..4]) as u32, checksum(data));
-        // F Prime v4.2 writes it in the byte order of its processor.
-        if file_crc != computed && !(dict.checksum == Checksum::Native && file_crc.swap_bytes() == computed) {
-            return Err(format!("CRC mismatch: file header has 0x{file_crc:08x}, computed 0x{computed:08x}"));
-        }
+    let (file_crc, data) = (be(&dat[..4]) as u32, &dat[4..]);
+    let computed = checksum(data);
+    if file_crc != computed {
+        return Err(format!("CRC mismatch: file header has 0x{file_crc:08x}, computed 0x{computed:08x}"));
     }
     // Among parameters with the same identifier, the last.
     let by_id: HashMap<u64, &Param> = dict.params.iter().inspect(|_| crate::read()).map(|p| (p.id, p)).collect();
     let mut params = Vec::new();
+    // Offsets in messages count from the start of the file.
     let mut offset = 0;
     while offset < data.len() {
         if data[offset] != DELIMITER {
-            let (at, found) = (offset + header, data[offset]);
+            let (at, found) = (offset + 4, data[offset]);
             return Err(format!("Invalid delimiter at offset {at}: expected 0xA5, got {found:#x}"));
         }
         offset += 1;
         let field = |offset: usize, size: usize, what: &str| {
             data.get(offset..offset + size).map(be).ok_or_else(|| {
-                let (at, left) = (offset + header, data.len() - offset);
+                let (at, left) = (offset + 4, data.len() - offset);
                 format!("Incomplete {what} at offset {at}: expected {size} bytes, got {left}")
             })
         };
@@ -62,7 +58,7 @@ pub(crate) fn from_dat<'a>(
         };
         let left = data.len() - offset;
         if value_size > left {
-            let at = offset + header;
+            let at = offset + 4;
             return Err(format!(
                 "Incomplete parameter value for {name} at offset {at}: expected {value_size} bytes, got {left}"
             ));

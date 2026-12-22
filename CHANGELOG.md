@@ -287,9 +287,6 @@ First version.
 - `seqgen`, `prm-write` and `prm-decode` refuse an output that is the file they read (the default output of
   an input that has its extension already, the input named again, a link to it), as `dp decode` does; the
   input was replaced by the output.
-- `prm-write dat` and `prm-decode` start a `.dat` file as the F Prime version of the dictionary does: no
-  checksum before v4.2, a little-endian one at v4.2 (either order is read), a big-endian one from v4.3. The
-  flight software of an older version refused the file written, and its own file was refused.
 - `fprime-gk command-send`, `commands`, `events`, `channels`, `send-raw`, `file-uplink`, `files`.
 - `fprime-gk commands`, `events --list`, `channels --list` and a `command-send` of an unknown name read each
   definition of the dictionary once: with 30,000 commands they took 24 s.
