@@ -50,6 +50,17 @@ async fn a_dry_run_gives_the_packet_and_sends_nothing() {
     assert!(gds.link.sent().is_empty() && gds.records(&["fprime.command"]).await.is_empty());
 }
 
+/// A misspelt `dry_run` must not turn a check into a send.
+#[tokio::test]
+async fn a_parameter_that_does_not_exist_is_refused_and_sends_nothing() {
+    let (gds, api) = serve().await;
+    for query in ["dry-run=true", "dryrun=true", "DRY_RUN=true"] {
+        let (status, answer) = post(&format!("{api}?{query}"), None, json!({"name": "T.c.NO_OP"})).await;
+        assert_eq!((status, &answer["error"]["code"]), (400, &json!("bad_request")), "{query}: {answer}");
+    }
+    assert!(gds.link.sent().is_empty() && gds.records(&["fprime.command"]).await.is_empty());
+}
+
 #[tokio::test]
 async fn a_command_that_is_wrong_is_refused_with_its_reason_and_recorded() {
     let (gds, api) = serve().await;

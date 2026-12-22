@@ -56,6 +56,7 @@ impl Plugin for CommandsPlugin {
 }
 
 #[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 struct SendOptions {
     /// Validate and encode only (LNK-21).
     #[serde(default)]
