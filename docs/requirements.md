@@ -213,7 +213,7 @@ To keep these cheap to add later, the shell is the single place every request pa
 
 | ID | Requirement | Trace | Verif. | Status |
 |---|---|---|---|---|
-| MNT-1 | The core crate shall depend on no plugin crate. A plugin crate shall depend on the core and on no other plugin crate; plugins interact only through records, the uplink service and the API. | G4 | UT (dependency graph check in CI) | Met: `scripts/check-manifests.py` |
+| MNT-1 | The core crate shall depend on no plugin crate. A plugin crate shall depend on the core and on no other plugin crate, except for its tests (`[dev-dependencies]`); plugins interact only through records, the uplink service and the API. | G4 | UT (dependency graph check in CI) | Met: `scripts/check-manifests.py`, `tests/checks/test_manifests.py` |
 | MNT-2 | Each plugin shall be unit-tested against test doubles provided by the core (fake context, in-memory storage, scripted adapter). | G4 | INS | Met: `plugins/*/tests/`, on `crates/groundkit-core/src/testing.rs` |
 | MNT-3 | An end-to-end test against the `Ref` deployment, built in CI, shall run on every change. | G4 | INS (CI configuration) | Met: `.github/workflows/check.yml` (job `ref`) |
 | MNT-11 | A comparison test shall run the same `Ref` scenario against this GDS and against the current `fprime-gds`, and shall fail on any difference in the decoded data or in the bytes sent on the link ([CONTRIBUTING.md](../CONTRIBUTING.md#checks)). Wording, option reading and the order of refusals are not compared. | G2 | IT (CI) | Met: `tests/compare/compare.py`, nightly |

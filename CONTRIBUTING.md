@@ -21,7 +21,7 @@ binary as they are. After changing one, build again and reload the page.
 | `crates/groundkit-shell` | The HTTP server, the core routes, the page shell and its shared table |
 | `crates/groundkit-client` | The client of the HTTP API and of the stream that the command-line tools use |
 | `crates/groundkit` | The binary: the builder, the command line, the launcher |
-| `plugins/*` | One crate per feature; a plugin depends on the crates above, never on another plugin |
+| `plugins/*` | One crate per feature; a plugin depends on the crates above, never on another plugin. Its tests alone may use another plugin (`[dev-dependencies]`), as those of `plugins/params` use `groundkit-sequences` to compile the sequence they write |
 | `examples/custom-gds`, `examples/browser-gds` | Project binaries with their own plugins, built and run by the checks |
 | `python/` | `fprime_groundkit`, the Python client and integration-test API |
 | `tests/*` | pytest checks against a running `fprime-gk` |
