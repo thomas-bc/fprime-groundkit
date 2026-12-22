@@ -55,10 +55,15 @@ First version.
 - `-d` is the short form of `--dictionary` on every subcommand that takes a dictionary.
 - `fprime-gk repl` and `fprime-gk tui`.
 - `fprime-gk seqgen`, `prm-write`, `prm-decode`, `merge-dictionary`, `dp decode`, `dp validate`.
+- `prm-write` and `prm-decode` give the parameter identifier of a `.dat` file the size of `FwPrmIdType` in
+  the dictionary, as `Svc::PrmDb` reads it. The Python `fprime-prm-write` and `fprime-prm-decode` differ:
+  they always use 4 bytes, so the files are the same only where `FwPrmIdType` has 32 bits (the default).
 
 ### Interfaces
 
 - HTTP and WebSocket API version 1 under `/api/v1`.
+- `groundkit_params::Param::id` is a `u64` (it was a `u32`): a parameter identifier has the size of
+  `FwPrmIdType`, up to 64 bits.
 - A request whose `Host` is not `localhost`, a loopback address, the address of `--bind` or a name of
   `--allow-host`, or whose `Origin` is another site, answers 403.
 - `GET /api` lists the API versions served; `/version` has `revision`; `from` and `to` take ISO 8601.

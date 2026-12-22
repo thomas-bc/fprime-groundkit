@@ -233,3 +233,63 @@ fn a_dictionary_that_is_no_object_is_refused() {
         assert!(error.as_ref().is_some_and(|e| e.contains("d.json: top level is not an object")), "{text}: {error:?}");
     }
 }
+
+/// A dictionary whose `FwPrmIdType` has `bits` bits, with one U16 parameter `a.P` of identifier `id`.
+fn with_id_type(bits: u8, id: u64) -> Result<ParamDictionary, String> {
+    let ty = serde_json::json!({"name": format!("U{bits}"), "kind": "integer", "size": bits, "signed": false});
+    let dict = serde_json::json!({
+        "typeDefinitions": [{"kind": "alias", "qualifiedName": "FwPrmIdType", "type": ty, "underlyingType": ty}],
+        "parameters": [{"name": "a.P", "id": id, "type": {"name": "U16", "kind": "integer", "size": 16, "signed": false}}]
+    });
+    ParamDictionary::from_json("test", dict)
+}
+
+#[test]
+fn the_identifier_has_the_size_of_the_parameter_id_type_of_the_dictionary() {
+    // What `Svc::PrmDb` reads: delimiter, record size (identifier and value), identifier, value.
+    for (bits, id, record) in [
+        (8, 0x12, "a5000000031212ab"),
+        (16, 0x100, "a500000004010012ab"),
+        (32, 0x100, "a5000000060000010012ab"),
+        (64, 0x0102_0304_0506_0708, "a50000000a010203040506070812ab"),
+    ] {
+        let dict = with_id_type(bits, id).unwrap();
+        let values = dict.select(&serde_json::json!({"a": {"P": 0x12ab}}), false).unwrap();
+        let dat = dict.to_dat(&values).unwrap();
+        assert_eq!(to_hex(&dat[4..]), record, "{bits} bits");
+        let decoded = dict.from_dat(&dat).unwrap();
+        assert_eq!(to_json(&decoded), serde_json::json!({"a": {"P": 0x12ab}}), "{bits} bits");
+        assert_eq!(decoded[0].0.id, id, "{bits} bits");
+        // A file cut before the identifier, with its checksum.
+        let mut cut = hex(&record[..10]);
+        let crc = !groundkit_core::crc32(&cut);
+        cut.splice(0..0, crc.to_be_bytes());
+        let size = bits / 8;
+        assert_eq!(
+            dict.from_dat(&cut).unwrap_err(),
+            format!("Incomplete parameter ID at offset 9: expected {size} bytes, got 0"),
+            "{bits} bits"
+        );
+    }
+    // A dictionary without the type has the identifier of 32 bits.
+    let none =
+        ParamDictionary::from_json("test", serde_json::json!({"typeDefinitions": [], "parameters": []})).unwrap();
+    assert_eq!(none.to_dat(&[]).unwrap(), hex("ffffffff"));
+}
+
+#[test]
+fn an_identifier_that_does_not_fit_the_parameter_id_type_is_refused() {
+    assert_eq!(
+        with_id_type(8, 0x100).err().unwrap(),
+        "test: parameters[0]: \"id\" 256 does not fit FwPrmIdType (8 bits)"
+    );
+    assert_eq!(
+        with_id_type(16, 0x1_0000).err().unwrap(),
+        "test: parameters[0]: \"id\" 65536 does not fit FwPrmIdType (16 bits)"
+    );
+    assert_eq!(
+        with_id_type(32, 1 << 32).err().unwrap(),
+        "test: parameters[0]: \"id\" 4294967296 does not fit FwPrmIdType (32 bits)"
+    );
+    assert!(with_id_type(64, u64::MAX).is_ok());
+}

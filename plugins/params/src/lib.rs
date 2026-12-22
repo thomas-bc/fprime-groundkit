@@ -14,15 +14,13 @@ use std::process::ExitCode;
 use std::sync::Arc;
 
 const DELIMITER: u8 = 0xA5;
-/// Size of the parameter identifier in a record.
-const ID_SIZE: usize = 4;
 
 /// A parameter of the dictionary.
 #[derive(Debug, Clone)]
 pub struct Param {
     pub component: String,
     pub name: String,
-    pub id: u32,
+    pub id: u64,
     pub ty: Type,
     pub default: Option<serde_json::Value>,
 }
@@ -37,6 +35,8 @@ impl Param {
 pub struct ParamDictionary {
     pub params: Vec<Param>,
     types: Dictionary,
+    /// Size in bytes of the parameter identifier in a record: that of `FwPrmIdType`, as `Svc::PrmDb` reads it.
+    id_size: usize,
 }
 
 impl ParamDictionary {
@@ -61,6 +61,10 @@ impl ParamDictionary {
         }
         let types = Dictionary::parse(file, &json.to_string())
             .map_err(|e| e.to_string().replace("commands[", "parameters["))?;
+        let id_bits = match types.config_type("FwPrmIdType", Type::U32) {
+            Type::Int { bits, .. } => bits,
+            other => return Err(format!("{file}: FwPrmIdType is {}, not an integer", other.name())),
+        };
         let mut params = Vec::with_capacity(list.len());
         for (i, (item, command)) in list.iter().zip(&types.commands).enumerate() {
             let at = |problem: &str| format!("{file}: parameters[{i}]: {problem}");
@@ -69,18 +73,21 @@ impl ParamDictionary {
                 .rsplit_once('.')
                 .filter(|(c, n)| !c.is_empty() && !n.is_empty())
                 .ok_or_else(|| at("the name is not component.parameter"))?;
-            let id = item["id"].as_u64().and_then(|id| u32::try_from(id).ok());
+            let id = item["id"].as_u64().ok_or_else(|| at("missing unsigned integer field \"id\""))?;
+            if id_bits < 64 && id >> id_bits != 0 {
+                return Err(at(&format!("\"id\" {id} does not fit FwPrmIdType ({id_bits} bits)")));
+            }
             params.push(Param {
                 component: component.to_string(),
                 name: name.to_string(),
-                id: id.ok_or_else(|| at("missing 32-bit field \"id\""))?,
+                id,
                 ty: command.params[0].ty.clone(),
                 default: item.get("default").filter(|d| !d.is_null()).cloned(),
             });
         }
         // The order of a `.dat` file: by qualified name.
         params.sort_by_key(Param::full_name);
-        Ok(ParamDictionary { params, types })
+        Ok(ParamDictionary { params, types, id_size: usize::from(id_bits / 8) })
     }
 
     /// The parameters to write and their values: those of the JSON file, by qualified
@@ -118,10 +125,11 @@ impl ParamDictionary {
             self.types
                 .encode(&param.ty, value, &mut bytes)
                 .map_err(|e| format!("{} [{}]: {}", param.full_name(), param.ty.name(), e.0))?;
-            let size = u32::try_from(ID_SIZE + bytes.len()).map_err(|_| format!("{}: too long", param.full_name()))?;
+            let size =
+                u32::try_from(self.id_size + bytes.len()).map_err(|_| format!("{}: too long", param.full_name()))?;
             data.push(DELIMITER);
             data.extend_from_slice(&size.to_be_bytes());
-            data.extend_from_slice(&param.id.to_be_bytes());
+            data.extend_from_slice(&param.id.to_be_bytes()[8 - self.id_size..]);
             data.extend_from_slice(&bytes);
         }
         let mut out = checksum(&data).to_be_bytes().to_vec();

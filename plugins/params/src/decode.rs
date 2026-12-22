@@ -1,18 +1,18 @@
 //! Reading a `.dat` file.
 
-use crate::{checksum, Param, ParamDictionary, DELIMITER, ID_SIZE};
+use crate::{checksum, Param, ParamDictionary, DELIMITER};
 use groundkit_core::dictionary::Reader;
 use groundkit_core::serde_json::Value;
 
-fn be32(bytes: &[u8]) -> u32 {
-    bytes.iter().fold(0, |acc, b| (acc << 8) | u32::from(*b))
+fn be(bytes: &[u8]) -> u64 {
+    bytes.iter().fold(0, |acc, b| (acc << 8) | u64::from(*b))
 }
 
 pub(crate) fn from_dat<'a>(dict: &'a ParamDictionary, dat: &[u8]) -> Result<Vec<(&'a Param, Value)>, String> {
     if dat.len() < 4 {
         return Err(format!("File too small to contain CRC header: expected at least 4 bytes, got {}", dat.len()));
     }
-    let (file_crc, data) = (be32(&dat[..4]), &dat[4..]);
+    let (file_crc, data) = (be(&dat[..4]) as u32, &dat[4..]);
     let computed = checksum(data);
     if file_crc != computed {
         return Err(format!("CRC mismatch: file header has 0x{file_crc:08x}, computed 0x{computed:08x}"));
@@ -26,24 +26,27 @@ pub(crate) fn from_dat<'a>(dict: &'a ParamDictionary, dat: &[u8]) -> Result<Vec<
             return Err(format!("Invalid delimiter at offset {at}: expected 0xA5, got {found:#x}"));
         }
         offset += 1;
-        let field = |offset: usize, what: &str| {
-            data.get(offset..offset + 4).map(be32).ok_or_else(|| {
-                format!("Incomplete {what} at offset {}: expected 4 bytes, got {}", offset + 4, data.len() - offset)
+        let field = |offset: usize, size: usize, what: &str| {
+            data.get(offset..offset + size).map(be).ok_or_else(|| {
+                let (at, left) = (offset + 4, data.len() - offset);
+                format!("Incomplete {what} at offset {at}: expected {size} bytes, got {left}")
             })
         };
-        let record_size = field(offset, "record size")? as usize;
+        let record_size = field(offset, 4, "record size")? as usize;
         offset += 4;
-        let id = field(offset, "parameter ID")?;
-        offset += 4;
+        // The identifier has the size of `FwPrmIdType`.
+        let id_size = dict.id_size;
+        let id = field(offset, id_size, "parameter ID")?;
+        offset += id_size;
         // Among parameters with the same identifier, the last.
         let Some(param) = dict.params.iter().rev().find(|p| p.id == id) else {
-            return Err(format!("Unknown parameter ID {id} (0x{id:x}) at offset {}", offset - 4));
+            return Err(format!("Unknown parameter ID {id} (0x{id:x}) at offset {}", offset - id_size));
         };
         let name = param.full_name();
-        let Some(value_size) = record_size.checked_sub(ID_SIZE) else {
+        let Some(value_size) = record_size.checked_sub(id_size) else {
             return Err(format!(
                 "Record of {name} at offset {}: size {record_size} is less than the identifier",
-                offset - 4
+                offset - id_size
             ));
         };
         let left = data.len() - offset;
