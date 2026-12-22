@@ -138,6 +138,20 @@ The framing profile must be the one of the flight software. The stock `Ref` uses
 frame sizes and identifiers are options: `--framing-ccsds-scid`, `--framing-ccsds-vcid`,
 `--framing-ccsds-frame-size`, `--framing-fprime-flight-frame-size`.
 
+Flight software that frames as F Prime does (start word, length, packet, CRC-32) under another start word needs
+no project binary: `--framing fprime --framing-fprime-start-word 0xDECAFBAD`, or in the configuration file
+
+```toml
+framing = "fprime"
+
+[plugins.framing-fprime]
+start-word = "0xDECAFBAD"
+```
+
+The word is four bytes, decimal or `0x` hexadecimal, and `0xDEADBEEF` unless given. It is the word sent and the
+only one taken: a frame under another word is discarded as bytes without a start word. A frame that differs in
+anything else (the length field, the checksum) is a framing layer of a project binary ([plugins.md](plugins.md)).
+
 A link that drops is tried again every second. The header of the page and
 `GET /api/v1/status` show its state and last error.
 

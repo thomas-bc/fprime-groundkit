@@ -1,6 +1,7 @@
 //! The F Prime framing layer `fprime` and the profile of the same name:
-//! start word `0xDEADBEEF`, packet length, packet, CRC-32 of everything before it.
-//! All fields are 32-bit big-endian.
+//! start word, packet length, packet, CRC-32 of everything before it.
+//! All fields are 32-bit big-endian. The start word is `0xDEADBEEF` unless the option `start-word` gives the one
+//! of a project that frames this way under another word.
 
 use bytes::{Buf, BufMut, Bytes, BytesMut};
 use groundkit_core::Dictionary;
@@ -10,7 +11,8 @@ use groundkit_core::{
 };
 use std::sync::Arc;
 
-const START: [u8; 4] = [0xDE, 0xAD, 0xBE, 0xEF];
+/// The start word of F Prime.
+const START: u32 = 0xDEAD_BEEF;
 const HEADER: usize = 8;
 const TRAILER: usize = 4;
 /// A length at or above this is not a frame.
@@ -23,12 +25,20 @@ impl Plugin for FprimeFramingPlugin {
         Manifest {
             name: "framing-fprime",
             version: env!("CARGO_PKG_VERSION"),
-            options: vec![OptionSpec {
+            options: vec![
+                OptionSpec {
+                    name: START_WORD,
+                    help: "Start word of a frame, four bytes, decimal or 0x hexadecimal: the one of flight software that frames as F Prime does under another word [default: 0xDEADBEEF]",
+                    default: None,
+                    secret: false,
+                },
+                OptionSpec {
                 name: FLIGHT_FRAME_SIZE,
                 help: "Largest frame in bytes, header and checksum included, the flight software accepts: a larger one is not sent. Flight software built with a smaller accumulator than given here still drops the frames [default: ComFprimeConfig.BuffMgr.frameAccumulatorSize of the dictionary, else 2048]",
                 default: None,
                 secret: false,
-            }],
+            },
+            ],
             ..Default::default()
         }
     }
@@ -41,15 +51,35 @@ impl Plugin for FprimeFramingPlugin {
     }
 }
 
+const START_WORD: &str = "start-word";
 const FLIGHT_FRAME_SIZE: &str = "flight-frame-size";
 /// `frameAccumulatorSize` of the stock `ComFprime` subtopology: a frame that does not fit there is dropped.
 const STOCK_FLIGHT_FRAME: usize = 2048;
 /// That constant, when a project puts it in its dictionary.
 const FLIGHT_CONSTANT: &str = "ComFprimeConfig.BuffMgr.frameAccumulatorSize";
 
-/// `flight_frame`: the largest frame sent. Receiving has the limit of the framing alone.
+/// `start`: the start word, sent and expected. `flight_frame`: the largest frame sent. Receiving has the
+/// limit of the framing alone.
 pub struct FprimeFraming {
+    start: [u8; 4],
     flight_frame: usize,
+}
+
+/// The option `start-word`: a number of 32 bits, decimal or `0x` hexadecimal.
+fn start_word(cfg: &PluginConfig) -> Result<[u8; 4]> {
+    let Some(text) = cfg.get(START_WORD) else { return Ok(START.to_be_bytes()) };
+    let parsed = match text.strip_prefix("0x").or(text.strip_prefix("0X")) {
+        // `from_str_radix` takes a sign, which a start word has not.
+        Some(hex) if !hex.starts_with('+') => u32::from_str_radix(hex, 16).ok(),
+        Some(_) => None,
+        None => text.parse::<u32>().ok().filter(|_| !text.starts_with('+')),
+    };
+    let word = parsed.ok_or_else(|| {
+        let message =
+            format!("{START_WORD}: \"{text}\" is not a number from 0 to 0xFFFFFFFF, decimal or 0x hexadecimal");
+        Error::Config(message)
+    })?;
+    Ok(word.to_be_bytes())
 }
 
 impl FprimeFraming {
@@ -70,16 +100,16 @@ impl FprimeFraming {
                 size.map_or(STOCK_FLIGHT_FRAME, |size| size.max(least))
             }
         };
-        Ok(FprimeFraming { flight_frame })
+        Ok(FprimeFraming { start: start_word(cfg)?, flight_frame })
     }
 }
 
 impl FramingLayer for FprimeFraming {
     fn deframer(&self, _: &PeerInfo) -> Box<dyn Deframe> {
-        Box::new(FprimeFraming { flight_frame: self.flight_frame })
+        Box::new(FprimeFraming { start: self.start, flight_frame: self.flight_frame })
     }
     fn framer(&self) -> Box<dyn Frame> {
-        Box::new(FprimeFraming { flight_frame: self.flight_frame })
+        Box::new(FprimeFraming { start: self.start, flight_frame: self.flight_frame })
     }
     fn limit(&self) -> Option<String> {
         let frame = self.flight_frame;
@@ -105,7 +135,7 @@ impl Frame for FprimeFraming {
             )));
         }
         let start = out.len();
-        out.put_slice(&START);
+        out.put_slice(&self.start);
         out.put_u32(packet.len() as u32);
         out.put_slice(packet);
         let checksum = groundkit_core::crc32(&out[start..]);
@@ -116,8 +146,8 @@ impl Frame for FprimeFraming {
 
 /// Where the next frame may begin: the first position whose bytes are, as far as the
 /// input goes, a prefix of the start word.
-fn find_start(input: &[u8]) -> usize {
-    (0..input.len()).find(|&i| input[i..].iter().zip(START).all(|(a, b)| *a == b)).unwrap_or(input.len())
+fn find_start(input: &[u8], start: [u8; 4]) -> usize {
+    (0..input.len()).find(|&i| input[i..].iter().zip(start).all(|(a, b)| *a == b)).unwrap_or(input.len())
 }
 
 impl Deframe for FprimeFraming {
@@ -130,7 +160,7 @@ impl Deframe for FprimeFraming {
             }
         };
         loop {
-            let skip = find_start(input);
+            let skip = find_start(input, self.start);
             junk.extend_from_slice(&input.split_to(skip));
             if input.len() < HEADER {
                 break;

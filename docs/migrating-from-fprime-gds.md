@@ -26,6 +26,7 @@ separate communication process.
 | `--communication-selection uart`, `--uart-device`, `--uart-baud` | `--comm uart`, `--comm-uart-device`, `--comm-uart-baud` |
 | `--communication-selection udp`, `--udp-address`, `--udp-send-port`, `--udp-recv-port` | `--comm udp`, `--comm-udp-address <address:port>`, `--comm-udp-recv-port` |
 | `--framing-selection` | `--framing ccsds` (default), `ccsds-space-packet`, `fprime` |
+| A framing plugin that is the F Prime frame under another start word | `--framing fprime --framing-fprime-start-word <word>` |
 | `--scid`, `--vcid`, `--frame-size` | `--framing-ccsds-scid`, `--framing-ccsds-vcid`, `--framing-ccsds-frame-size` |
 | `-l`, `--logs` | `--logs` |
 | `--file-storage-directory` | `--files-directory` |

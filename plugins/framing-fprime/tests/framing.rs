@@ -148,6 +148,55 @@ fn a_frame_larger_than_the_flight_software_accepts_is_not_sent() {
     assert!(sent(Some("4107"), 4095) && !sent(Some("4107"), 4096));
 }
 
+/// The layer with `--framing-fprime-start-word`.
+fn layer_with_start_word(word: &str) -> groundkit_core::Result<FprimeFraming> {
+    let mut cfg = PluginConfig::default();
+    cfg.set("start-word", word);
+    FprimeFraming::new(&cfg, &empty_dictionary())
+}
+
+#[test]
+fn the_start_word_option_is_the_word_sent_and_the_only_one_taken() {
+    // CRC-32 of DE CA FB AD 00 00 00 03 01 02 03, as zlib.crc32 computes it.
+    let expected = [0xDE, 0xCA, 0xFB, 0xAD, 0, 0, 0, 3, 1, 2, 3, 0xC4, 0x90, 0xB5, 0xC2];
+    // 3737844653 is 0xDECAFBAD.
+    for word in ["0xDECAFBAD", "0Xdecafbad", "3737844653"] {
+        let layer = layer_with_start_word(word).unwrap();
+        let mut sent = BytesMut::new();
+        layer.framer().frame(&[1, 2, 3], &Default::default(), &mut sent).unwrap();
+        assert_eq!(sent.to_vec(), expected, "{word}");
+
+        // A frame under the word of F Prime is not one of this link; the frame after it is.
+        let mut input = BytesMut::from(&frame(&[9, 9])[..]);
+        input.extend_from_slice(&expected);
+        let (mut deframer, mut out) = (layer.deframer(&PeerInfo::default()), Vec::new());
+        deframer.deframe(&mut input, &mut out).unwrap();
+        let packets: Vec<_> = out
+            .iter()
+            .filter_map(|item| matches!(item, Deframed::Packet { bytes, .. } if bytes[..] == [1, 2, 3]).then_some(()))
+            .collect();
+        let discarded: usize =
+            out.iter().map(|item| if let Deframed::Discarded { bytes, .. } = item { bytes.len() } else { 0 }).sum();
+        assert_eq!((out.len(), packets.len(), discarded), (2, 1, frame(&[9, 9]).len()), "{word}");
+    }
+    // Without the option, and with the word of F Prime given, the frame is the stock one.
+    let mut sent = BytesMut::new();
+    layer_with_start_word("0xDEADBEEF").unwrap().framer().frame(&[1, 2, 3], &Default::default(), &mut sent).unwrap();
+    assert_eq!(sent.to_vec(), frame(&[1, 2, 3]));
+    // A word of zero is a word.
+    let mut sent = BytesMut::new();
+    layer_with_start_word("0").unwrap().framer().frame(&[], &Default::default(), &mut sent).unwrap();
+    assert_eq!(sent[..4], [0, 0, 0, 0]);
+}
+
+#[test]
+fn a_start_word_that_is_not_four_bytes_is_refused_when_the_layer_is_built() {
+    for word in ["", "decaf", "DECAFBAD", "0x", "0x1DECAFBAD", "4294967296", "-1", "+1", "0x+1", "0x-1", "1.5", " 1"] {
+        let refused = layer_with_start_word(word).err().expect(word).to_string();
+        assert!(refused.contains("start-word") && refused.contains(&format!("\"{word}\"")), "{refused}");
+    }
+}
+
 #[test]
 fn a_flight_frame_size_that_cannot_be_used_is_refused_when_the_layer_is_built() {
     for size in ["abc", "12", "4108"] {
