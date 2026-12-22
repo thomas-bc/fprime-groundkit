@@ -98,3 +98,17 @@ def test_every_request_of_the_page_goes_to_the_gds_itself(page, gds):
     policy = late.request.get(gds.url).headers["content-security-policy"]
     assert not other and "default-src 'self'" in policy, (other, policy)
     late.close()
+
+
+def test_a_status_subscriber_that_throws_does_not_keep_the_status_from_the_others(page, gds, problems):
+    """The code of one tab fails in its callback: the tabs that subscribed after it are still told."""
+    page.evaluate("""async () => {
+        const { gds } = await import('/ui/shell.js');
+        window.told = 0;
+        let first = true;
+        gds.status.subscribe(() => { if (first) first = false; else throw new Error('a subscriber that fails'); });
+        gds.status.subscribe(() => { window.told += 1; }); }""")
+    # Once when it subscribed, then at each status read: the page reads it every second.
+    page.wait_for_function("() => window.told >= 3")
+    assert problems and all("a subscriber that fails" in problem for problem in problems), problems
+    problems.clear()

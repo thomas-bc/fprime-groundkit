@@ -303,7 +303,11 @@ const status = {
       this.error = error;
     }
     renderStatus();
-    if (this.current && !this.error) for (const listener of this.listeners) listener(this.current);
+    if (!this.current || this.error) return;
+    for (const listener of this.listeners) {
+      // The callback of one tab that throws does not keep the status from the others.
+      try { listener(this.current); } catch (error) { console.error("status subscriber", error); }
+    }
   },
 };
 
