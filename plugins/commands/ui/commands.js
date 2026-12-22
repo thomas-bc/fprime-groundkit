@@ -294,6 +294,7 @@ class CommandsTab extends LitElement {
     this.values = form.values;
     this.was = false;
     this.lineRefused = false;
+    this.lineError = "";
     this.unknown = "";
     this.message = null;
     this.cleared = true;
@@ -315,6 +316,7 @@ class CommandsTab extends LitElement {
     for (const p of command.params) this.values[p.name] = initial(p.type, true);
     this.was = false;
     this.lineRefused = false;
+    this.lineError = "";
     this.message = null;
     this.cleared = true;
     this.requestUpdate();
@@ -465,7 +467,7 @@ class CommandsTab extends LitElement {
     const scalar = type.kind !== "array" && type.kind !== "struct";
     // Marked once a send was tried: an input that holds nothing.
     const problem = scalar && this.was && missing(type, state);
-    const set = (e) => { this.lineRefused = false; this.setAt(path, e.target.value); };
+    const set = (e) => { this.lineRefused = false; this.lineError = ""; this.setAt(path, e.target.value); };
     // What the dictionary says of the argument: its type, then its description.
     const tip = [hint(type), description].filter(Boolean).join(": ");
     // The name, with the index or the member, then the description.

@@ -82,6 +82,8 @@ First version.
 - Sequences editor with completion and errors as the text is written.
 - Dashboard from a JSON definition file; a project adds widget types.
 - Controls are labelled and reachable by keyboard; column titles sort with Enter.
+- Commanding: the error under the Command String goes when an argument is edited, the arguments are cleared
+  or a command is chosen; it stayed, in red, after the command was sent from the form.
 
 ### Tools
 

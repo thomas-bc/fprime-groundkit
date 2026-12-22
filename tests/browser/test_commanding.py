@@ -302,6 +302,30 @@ def test_a_command_string_with_one_argument_too_many_is_refused_with_its_message
     nothing_else_reached_ref(gds, start, sent)
 
 
+def test_the_error_of_a_command_string_goes_when_the_form_is_used_again(page, gds):
+    """The message under the Command String and its red border are about the line typed: an argument edited,
+    `Clear Arguments` or another command chosen ends them, and the command sent from the form leaves none."""
+    wrong = (f'{TEST_CMD}, "unfinished', f"{TEST_CMD}, 5, 1.5, 7, 8")
+    uses = (lambda: page.fill("[data-arg=arg1]", "6"), lambda: page.click("#command-clear"), lambda: choose(page, NO_OP))
+    for line in wrong:
+        for use in uses:
+            choose(page, TEST_CMD)
+            page.fill("#command-string", line)
+            page.press("#command-string", "Tab")
+            expect(page.locator("#command-string-error")).to_be_visible()
+            use()
+            expect(page.locator("#command-string-error")).to_have_count(0)
+            assert "invalid" not in (page.get_attribute("#command-string", "class") or ""), (line, "still marked")
+    choose(page, TEST_CMD)
+    page.fill("#command-string", wrong[0])
+    page.press("#command-string", "Tab")
+    for key, value in (("arg1", "5"), ("arg2", "1.5"), ("arg3", "7")):
+        page.fill(f"[data-arg={key}]", value)
+    page.click("#command-send")
+    expect(page.locator("#command-message")).to_contain_text("CMD_TEST_CMD_1 sent")
+    expect(page.locator("#command-string-error")).to_have_count(0)
+
+
 def test_a_history_row_loaded_is_selected_in_the_list_and_a_boolean_is_a_list(page, gds):
     send_test_command(page)
     choose(page, NO_OP)
