@@ -652,14 +652,17 @@ fn interrupted() -> impl std::future::Future<Output = ()> {
     #[cfg(unix)]
     {
         use tokio::signal::unix::{signal, SignalKind};
-        let ignored = std::fs::read_to_string("/proc/self/status").ok().and_then(|status| {
+        // Read once, before the first handler: a handler installed takes the signal out of that set.
+        static IGNORED: std::sync::OnceLock<Option<u64>> = std::sync::OnceLock::new();
+        let ignored = *IGNORED.get_or_init(|| {
+            let status = std::fs::read_to_string("/proc/self/status").ok()?;
             let mask = status.lines().find_map(|line| line.strip_prefix("SigIgn:"))?;
             u64::from_str_radix(mask.trim(), 16).ok()
         });
         let (told, mut any) = tokio::sync::mpsc::channel::<()>(1);
         for kind in [SignalKind::interrupt(), SignalKind::terminate(), SignalKind::hangup(), SignalKind::quit()] {
             let ignored = ignored.is_some_and(|mask| mask & (1 << (kind.as_raw_value() - 1)) != 0);
-            if let Some(mut signal) = signal(kind).ok().filter(|_| !ignored) {
+            if let Some(mut signal) = (!ignored).then(|| signal(kind).ok()).flatten() {
                 let told = told.clone();
                 tokio::spawn(async move {
                     signal.recv().await;
