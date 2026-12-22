@@ -468,7 +468,8 @@ a sequence number.
   runs, and `--storage-sqlite-keep-runs <n>` deletes, at start, the runs before the last `n`.
 - `--storage memory` keeps the records in memory only (`--storage-memory-max-records`).
 - `fprime-gk run --replay <database>` serves the runs of a database with no link and without writing to it, with
-  the dictionary stored with its last run. The page and the API work as on a stored run.
+  the dictionary stored with its last run. The page and the API work as on a stored run: no run is labelled
+  `(live)`, and Send Command and the tabs of the live GDS (Uplink among them) are not available.
 
 About the database:
 

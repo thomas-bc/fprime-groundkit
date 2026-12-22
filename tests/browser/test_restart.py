@@ -1,11 +1,13 @@
 """A page left open while the GDS is restarted on the same database, and a stored run read after it."""
 import os
+import re
 import signal
 
 import pytest
 from playwright.sync_api import expect
 
 from conftest import with_ref
+from lib.gds import Gds
 from lib.process import wait_for
 from pages import NO_OP, choose, events_named, flown, open_page, show
 
@@ -141,3 +143,29 @@ def test_a_gds_that_does_not_answer_is_shown_so_and_a_command_pressed_meanwhile_
     sent = len(flown(gds)) - before
     assert sent in (0, 1)
     expect(page.locator("#command-history tbody tr")).to_have_count(len(flown(gds)))
+
+
+def test_a_gds_that_only_serves_a_database_has_no_live_run_and_sends_nothing(browser, gds, groundkit_bin, module_out):
+    """Under `--replay` the last run was labelled `(live)`, and Send Command and Uplink looked available."""
+    gds.stop()
+    replay = Gds(groundkit_bin, f"{module_out}/replay", "--replay", f"{module_out}/operator.db")
+    try:
+        problems = []
+        page = open_page(browser, replay.url, problems)
+        labels = [label.strip() for label in page.locator("#run-select option").all_text_contents()]
+        assert labels and not any("(live)" in label for label in labels), labels
+        expect(page.locator("#stored-run")).to_be_visible()
+        show(page, "commands")
+        choose(page, NO_OP)
+        expect(page.locator("#command-send")).to_be_disabled()
+        expect(page.locator("#tabs button", has_text="Uplink")).to_have_class(re.compile("unavailable"))
+        # Its runs are read as stored runs: the events of the first are listed.
+        page.select_option("#run-select", "1")
+        page.wait_for_selector("body[data-ready=true]")
+        show(page, "events")
+        expect(page.locator("#events-table tbody tr").first).to_be_visible()
+        page.context.close()
+        assert not problems, problems
+    finally:
+        replay.stop()
+        gds.start()
