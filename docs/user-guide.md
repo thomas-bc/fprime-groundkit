@@ -425,6 +425,9 @@ another entity is reported as a problem (`fprime.file.problem`) and starts nothi
 
 The ground builds each file from the PDUs of one source entity and transaction, in whatever order they come and
 with duplicates, and finishes it when the EOF PDU has come and size and checksum agree.
+A PDU of a transfer that has ended is reported as a problem and starts nothing. A Metadata PDU is such a PDU
+for 2 s after the end, and starts a new transfer after that: `CfdpManager` numbers its transactions from 1
+again each time the flight software starts. The 64 transfers that ended last are remembered.
 
 ### States
 
