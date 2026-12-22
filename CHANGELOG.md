@@ -129,8 +129,11 @@ First version.
 - File uplink: the pause between two packets is 0.05 s as given (`--files-cooldown`), short of the queue of
   ten of `Ref`, and 60 s at most; an upload names its own with `cooldown` of `POST /files/uplink`, `--file-uplink-cooldown` of
   `fprime-gk file-uplink`, `cooldown=` of `Client.upload`, or `Seconds between packets` of the Uplink tab.
-- Files: a downlink is written under `.partial/` until it is finished and removed when it fails or is
-  canceled, so a finished file of any name is listed; an upload is written to disk as it arrives and answers
+- Files: a downlink of F Prime file packets that lost a packet is `failed`, also when the checksum agrees (a
+  packet of zeros), and its file is kept and listed as `<name>.incomplete`. One in progress when the GDS stops
+  ends as `failed`.
+- Files: a downlink is written under `.partial/` until it is finished and removed when it fails for another
+  reason, is canceled or the GDS stops, so a finished file of any name is listed; an upload is written to disk as it arrives and answers
   429 `queue_full` beyond 100 files or 1 GiB waiting or arriving; without `--logs` and `--files-directory` transfers are refused.
 - Uplink with file packets: a file for a destination whose previous file the flight software has not answered
   for yet waits for that answer (2 s at most), so each of two uplinks to one destination gets its own outcome.

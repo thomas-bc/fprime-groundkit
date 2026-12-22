@@ -1,12 +1,13 @@
-//! File downlink (FIL-2, FIL-3): file packets into a file, with progress records.
+//! File downlink (FIL-2, FIL-3, FIL-11): file packets into a file, with progress records.
 
 use crate::packet::{self, Checksum, FilePacket};
 use crate::{
-    downlink_name, path_inside, publish, Options, Shared, State, Transfer, TransferState, KIND_DOWNLINK, KIND_PACKET,
-    KIND_PROBLEM, PARTIAL,
+    downlink_name, path_inside, publish, Options, Shared, State, Transfer, TransferState, INCOMPLETE, KIND_DOWNLINK,
+    KIND_PACKET, KIND_PROBLEM, PARTIAL,
 };
 use groundkit_core::serde_json::json;
 use groundkit_core::{async_trait, Context, Filter, Handler, NewRecord, RecordStream, Result};
+use std::collections::BTreeMap;
 use std::io::SeekFrom;
 use std::sync::Arc;
 use tokio::fs::File;
@@ -24,6 +25,8 @@ struct Active {
     checksum: Checksum,
     /// Sequence index of the next packet.
     expected: u32,
+    /// The sequence indices passed over that have not come since: the first of each range, and its end (excluded).
+    missing: BTreeMap<u32, u32>,
     /// Where the next data packet is expected; `None` before the first one (`SendPartial` starts anywhere).
     seek: Option<u64>,
     last_packet: Instant,
@@ -53,7 +56,10 @@ impl Handler for DownlinkHandler {
                 }
             };
             tokio::select! {
-                _ = shutdown.cancelled() => return Ok(()),
+                _ = shutdown.cancelled() => {
+                    self.end(&ctx, TransferState::Failed, Some("the GDS stopped".into())).await;
+                    return Ok(());
+                }
                 _ = timed_out => {
                     let reason = format!("no data for {} s", self.options.timeout.as_secs_f64());
                     self.end(&ctx, TransferState::Failed, Some(reason)).await;
@@ -144,6 +150,7 @@ impl DownlinkHandler {
             part,
             checksum: Checksum::default(),
             expected: seq.wrapping_add(1),
+            missing: BTreeMap::new(),
             seek: None,
             last_packet: Instant::now(),
         });
@@ -154,6 +161,13 @@ impl DownlinkHandler {
         let Some(active) = &mut self.active else { return };
         let expected = active.expected;
         active.expected = expected.max(seq.wrapping_add(1));
+        if seq > expected {
+            active.missing.insert(expected, seq);
+        } else if let Some((&first, &end)) = active.missing.range(..=seq).next_back().filter(|(_, end)| seq < **end) {
+            // It was not lost, only late.
+            active.missing.remove(&first);
+            active.missing.extend([(first, seq), (seq + 1, end)].into_iter().filter(|(first, end)| first < end));
+        }
         if seq != expected {
             let what = if seq < expected { "duplicated or out of order" } else { "packets were lost" };
             self.problem(
@@ -194,8 +208,8 @@ impl DownlinkHandler {
         }
     }
 
-    /// The end packet: a file of the announced size is finished when its checksum is the one the
-    /// packet gives.
+    /// The end packet: the file is finished when no packet before it is missing and its checksum is the
+    /// one the packet gives. The checksum alone does not tell: a lost packet of zeros leaves it as it is.
     async fn finish(&mut self, ctx: &Context, seq: u32, checksum: u32) {
         let Some(active) = &mut self.active else {
             return self.problem(ctx, Some(seq), "end packet without a transfer in progress".into()).await;
@@ -210,6 +224,11 @@ impl DownlinkHandler {
         // the whole file): finished when the checksum agrees, with the bytes received as the progress.
         let reason = match found {
             Err(e) => Some(format!("the file could not be written: {e}")),
+            Ok(_) if !active.missing.is_empty() => {
+                let count: u64 = active.missing.iter().map(|(first, end)| u64::from(end - first)).sum();
+                let first = active.missing.keys().next().copied().unwrap_or_default();
+                Some(format!("packets were lost: {count}, the first with sequence index {first}"))
+            }
             Ok(found) if found.0 != checksum => {
                 Some(format!("checksum is {:#010x}, the end packet says {checksum:#010x}", found.0))
             }
@@ -221,6 +240,7 @@ impl DownlinkHandler {
 
     async fn end(&mut self, ctx: &Context, state: TransferState, reason: Option<String>) {
         let Some(mut active) = self.active.take() else { return };
+        active.transfer.lost = !active.missing.is_empty();
         // A transfer whose file could not be created has failed already.
         if let Some(file) = active.file.take() {
             close(&self.shared, ctx, &mut active.transfer, file, &active.part, state, reason).await;
@@ -268,12 +288,8 @@ pub(crate) async fn close(
     let _ = file.flush().await;
     drop(file);
     (transfer.state, transfer.reason) = (state, reason);
-    // Only a finished file takes a name in the downlink directory: nothing lists or serves any
-    // other, so it is removed.
-    if state != TransferState::Finished {
-        let _ = tokio::fs::remove_file(part).await;
-    } else {
-        let directory = part.ancestors().nth(2).unwrap_or(std::path::Path::new("."));
+    let directory = part.ancestors().nth(2).unwrap_or(std::path::Path::new("."));
+    if state == TransferState::Finished {
         match keep(part, directory, &transfer.name).await {
             Ok(name) => transfer.name = name,
             Err(e) => {
@@ -281,6 +297,20 @@ pub(crate) async fn close(
                 transfer.reason = Some(format!("the received file could not be named: {e}"));
             }
         }
+    } else if state == TransferState::Failed && transfer.lost {
+        // The transfer keeps the name of its file: clients wait for that one. Cut, so that the ending fits
+        // in the 255 bytes of a file name.
+        let name = &transfer.name;
+        let cut = (0..=name.len().min(240)).rev().find(|at| name.is_char_boundary(*at)).unwrap_or(0);
+        let name = &name[..cut];
+        let kept = match keep(part, directory, &format!("{name}{INCOMPLETE}")).await {
+            Ok(name) => format!("the incomplete file is kept as {name}"),
+            Err(e) => format!("the incomplete file could not be named: {e}"),
+        };
+        transfer.reason =
+            Some(transfer.reason.iter().chain([&kept]).map(String::as_str).collect::<Vec<_>>().join("; "));
+    } else {
+        let _ = tokio::fs::remove_file(part).await;
     }
     transfer.ended = Transfer::now();
     set(shared, transfer);
@@ -309,10 +339,10 @@ pub(crate) async fn write_at(
     Ok(())
 }
 
-/// The names tried for a finished file: `name`, then `name.1` to `name.999`.
+/// The names tried for a file that is kept: `name`, then `name.1` to `name.999`.
 const NAMES: u32 = 1000;
 
-/// Give the finished file `part` its name in `directory` and return that name: `name`, or
+/// Give the file `part` its name in `directory` and return that name: `name`, or
 /// `name.1`, `name.2`, ... when earlier files of that name are there, which stay as they are. When none
 /// of the names is free the file stays as `part`.
 async fn keep(part: &std::path::Path, directory: &std::path::Path, name: &str) -> std::io::Result<String> {

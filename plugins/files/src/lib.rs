@@ -1,4 +1,4 @@
-//! F Prime file uplink and downlink (FIL-1..5).
+//! F Prime file uplink and downlink (FIL-1..5, FIL-11).
 //!
 //! Downlink: the decoder turns each file packet into a transient `fprime.file.packet`
 //! record; the downlink handler writes the data to a file under `<directory>/downlink`
@@ -40,8 +40,10 @@ pub const KIND_PROBLEM: &str = "fprime.file.problem";
 const NAME: &str = "files";
 
 /// The directory, inside the downlink directory, of a downlinked file until it is whole and its
-/// checksum agrees. A file of a transfer that failed or was canceled is removed.
+/// checksum agrees. A file of a transfer that failed or was canceled is removed, except one that is `INCOMPLETE`.
 pub(crate) const PARTIAL: &str = ".partial";
+/// What the name of a file in the downlink directory ends with when its transfer failed and packets of it were lost.
+pub(crate) const INCOMPLETE: &str = ".incomplete";
 
 /// `directory`: where the files are kept when the option `directory` is not given;
 /// `None` is `files` in the log directory of the run.
@@ -299,6 +301,8 @@ pub(crate) struct Transfer {
     pub state: TransferState,
     pub reason: Option<String>,
     pub problems: u64,
+    /// Downlink of F Prime file packets only: the transfer ended without packets its sequence indices tell of.
+    pub lost: bool,
     /// Uplink only: the operator asked to cancel it.
     pub cancel: bool,
     /// Ground time when the first packet was sent or received, and when the transfer ended.
@@ -326,6 +330,7 @@ impl Transfer {
             state,
             reason: None,
             problems: 0,
+            lost: false,
             cancel: false,
             started: None,
             ended: None,

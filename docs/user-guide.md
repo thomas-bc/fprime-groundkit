@@ -230,7 +230,7 @@ A `Clear` button empties the table of this browser; the records stay in the GDS.
 | Events | The events received, coloured by severity, filtered by severity and component. |
 | Channels | The latest sample of each channel, filtered by component. `Age` is how long ago it was received, by the clock of the GDS (read from its answers about every second, to the second); a sample older than a minute is marked `stale`. `Show the last sample received`, ticked by default, shows every sample as it arrives; not ticked, a sample with an earlier flight time than the one shown is left out. An array or a structure opens into its members. A sample beyond a limit of the dictionary has the colour of the limit. |
 | Uplink | Add files, choose the destination folder, `Begin Uplink`. `Seconds between packets` holds the pause of the GDS (`--files-cooldown`, 0.05) and takes another, from 0 to 60, for the files uplinked from the page. The queue can be paused and resumed, a file canceled or removed. A file is `finished` when the flight software confirms it; the next file of the queue starts after that answer, or 2 s after the last packet without one. A file that fails after its first packet is followed by a cancel packet, and the next file starts when the flight software reports `UplinkCanceled`, or after 2 s. |
-| Downlink | The files the flight software sent, with their progress; a finished file is downloaded from its row. |
+| Downlink | The files the flight software sent, with their progress; a finished file is downloaded from its row. A file that lost packets is failed and listed as `<name>.incomplete` ([Files](#logs-and-files-of-a-run)). |
 | Sequences | An editor for command sequences with completion of command names and arguments. Enter takes the entry chosen in the completion list, and starts a new line when that entry is already written in full. Errors are listed with line and column as the text is written. In the editor Tab indents: `Esc` then `Tab` (or `Shift`+`Tab`) leaves it for the next (or the previous) control. `Uplink` builds the binary and uplinks it; `Run` sends the command that runs the sequence uplinked last. `Load` and `Save` read and write a file of the workstation. |
 | Dictionaries | The commands, events, channels, parameters and other definitions of the dictionary of the run shown. |
 | Charts | Channels plotted over time. Alt and the wheel zoom, Alt and a drag zoom on a selection, Shift and a drag pan; `Help` in the tab lists the keys and the time modes. `Save` and `Load` keep a set of charts in a file; a chart exports its samples as CSV and its picture as PNG. |
@@ -572,9 +572,20 @@ With `--logs <directory>` (default `logs`) every run has its own directory, `<lo
 | `files/downlink/` | Downlinked files. The name is the path the flight software gives, without a leading `./` or `/` and with `_` for each `/` (`./DpCat/a.fdp` is `DpCat_a.fdp`); a name that would start with a dot takes a `_` before it |
 | `files/uplink/` | Each file uploaded through the page or the API while it waits and is sent; removed when its uplink ends |
 
-`--files-directory <directory>` keeps the files of every run in one place instead. A downlink is
-written under `files/downlink/.partial/` until it is finished; one that fails or is canceled is removed. At most 100 files or 1 GiB wait in the uplink
-queue; an upload beyond that is refused.
+`--files-directory <directory>` keeps the files of every run in one place instead. At most 100 files or 1 GiB
+wait in the uplink queue; an upload beyond that is refused.
+
+A downlink is written under `files/downlink/.partial/` until it ends, and takes its name in `files/downlink/`
+only when it is finished: no packet is missing and the checksum agrees. What is left of one that does not finish:
+
+| The downlink | Its file |
+|---|---|
+| Failed, and packets were lost (a gap in the sequence indices of the F Prime file packets that nothing filled), whatever the checksum says and whatever ended it: the end packet, the time-out, another start packet, the stop of the GDS | Kept as `files/downlink/<name>.incomplete`, then `<name>.incomplete.1` and so on; `<name>` is cut to 240 bytes. The bytes that did not come are zeros, or missing at the end. The `reason` of the transfer names the file |
+| Failed with no packet known to be lost (a wrong checksum, no data for `timeout`), or in progress when the GDS stops | Removed |
+| Canceled by the flight software | Removed |
+| Any that does not finish, over CFDP: its PDUs have no sequence index | Removed |
+
+A GDS that is killed removes nothing: the file stays under `.partial/`, where nothing lists it.
 
 The GDS writes its own log to the terminal. The text logs of events, channels and commands are not files: they
 are made from the stored records of the live run by the Logs tab and `GET /api/v1/logs/<name>`.

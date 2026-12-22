@@ -317,8 +317,9 @@ async fn cancel(
     Ok(Json(queue_json(&ctx, &shared, &shared.state())))
 }
 
-/// The downlinks of this run, and the files of the downlink directory: those received whole. A file
-/// that is being received is in a directory of its own (`PARTIAL`), neither listed nor served.
+/// The downlinks of this run, and the files of the downlink directory: those received whole, and those that
+/// lost packets under a name that says so (`INCOMPLETE`). A file that is being received is in a directory of
+/// its own (`PARTIAL`), neither listed nor served.
 async fn downlinks(Ctx(ctx): Ctx<Context>, Extension(shared): Files) -> Result<Json<Value>, ApiError> {
     let directory = shared.options(&ctx)?.downlink_dir().map_err(no_directory)?;
     let mut files = Vec::new();
