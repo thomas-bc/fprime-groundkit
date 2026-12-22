@@ -105,7 +105,45 @@ struct Open {
     /// The run records are written to, or the last run when read-only.
     run: u32,
     /// Held while the database is open for writing, so a second GDS is refused (STO-10).
-    _lock: Option<std::fs::File>,
+    /// The last field: it is dropped after the connections.
+    _lock: Option<FileLock>,
+}
+
+/// The device and inode of every database this process has open for writing.
+static IN_USE: Mutex<Vec<(u64, u64)>> = Mutex::new(Vec::new());
+
+/// An advisory lock on the database file itself, so every name of the file (a symbolic link, a
+/// hard link, another spelling of the path) meets the same lock (STO-10).
+struct FileLock {
+    _file: std::fs::File,
+    key: (u64, u64),
+}
+
+impl FileLock {
+    /// `None` when the file is open for writing, in this process or another.
+    fn take(path: &Path) -> std::io::Result<Option<FileLock>> {
+        use std::os::unix::fs::MetadataExt;
+        let key = |m: std::fs::Metadata| (m.dev(), m.ino());
+        // This process is asked before the file is opened: closing any descriptor of a file
+        // releases the locks SQLite holds on it for the whole process.
+        let mut in_use = locked(&IN_USE);
+        if path.metadata().is_ok_and(|m| in_use.contains(&key(m))) {
+            return Ok(None);
+        }
+        let file = std::fs::OpenOptions::new().read(true).write(true).create(true).truncate(false).open(path)?;
+        if file.try_lock().is_err() {
+            return Ok(None);
+        }
+        let key = key(file.metadata()?);
+        in_use.push(key);
+        Ok(Some(FileLock { _file: file, key }))
+    }
+}
+
+impl Drop for FileLock {
+    fn drop(&mut self) {
+        locked(&IN_USE).retain(|key| *key != self.key);
+    }
 }
 
 #[derive(Default)]
@@ -296,11 +334,9 @@ impl Open {
     fn writable(cfg: &StorageConfig) -> Result<(Open, RunInfo)> {
         let path = database_path(cfg)?;
         let at = |e: &dyn std::fmt::Display| Error::Config(format!("{}: {e}", path.display()));
-        let lock_path = PathBuf::from(format!("{}.lock", path.display()));
-        let lock = std::fs::File::create(&lock_path).map_err(|e| at(&e))?;
-        if lock.try_lock().is_err() {
+        let Some(lock) = FileLock::take(&path).map_err(|e| at(&e))? else {
             return Err(at(&"the database is in use by another GDS"));
-        }
+        };
         let mut conn = Connection::open(&path).map_err(|e| at(&e))?;
         defend(&conn).map_err(|e| at(&e))?;
         conn.pragma_update(None, "journal_mode", "WAL").map_err(|e| at(&e))?;
@@ -440,13 +476,16 @@ impl Open {
         let mut conn = self.writer()?;
         let tx = conn.transaction().map_err(sql)?;
         {
-            // A sequence number already stored is left as it is.
+            // A record already stored is left as it is. A sequence number stored with another
+            // record is an error: the batch is not stored and the caller reports it (STO-14).
             let insert =
                 format!("INSERT OR IGNORE INTO records ({COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
             let mut insert = tx.prepare_cached(&insert).map_err(sql)?;
+            let stored = format!("SELECT {COLUMNS} FROM records WHERE seq = ?");
+            let mut stored = tx.prepare_cached(&stored).map_err(sql)?;
             for record in batch {
                 let time = record.flight_time;
-                insert
+                let inserted = insert
                     .execute(params![
                         record.seq as i64,
                         record.run,
@@ -463,6 +502,16 @@ impl Open {
                         record.body.to_string(),
                     ])
                     .map_err(sql)?;
+                if inserted == 0 {
+                    let existing = stored.query_row([record.seq as i64], record_from).map_err(sql)?;
+                    if existing != (Record { stored: true, ..record.clone() }) {
+                        return Err(Error::storage(format!(
+                            "sequence number {} is already stored with another record; is the database written \
+                             by another GDS?",
+                            record.seq
+                        )));
+                    }
+                }
             }
         }
         tx.commit().map_err(sql)

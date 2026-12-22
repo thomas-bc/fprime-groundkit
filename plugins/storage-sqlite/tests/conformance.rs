@@ -62,6 +62,59 @@ async fn every_field_of_a_record_is_read_back_as_written() {
     assert_eq!(storage.query(&Query { limit: 10, ..Default::default() }).await.unwrap().records, [written]);
 }
 
+/// STO-10: the lock is on the file, so another name of a database in use is refused as well.
+#[tokio::test]
+async fn a_database_in_use_is_refused_under_every_name_of_the_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let storage = make();
+    let run = storage.open(&config(&dir)).await.unwrap();
+    storage.append(&[record(run.first_seq, run.run)]).await.unwrap();
+    let database = dir.path().join("gds.db");
+    let (symbolic, hard) = (dir.path().join("symbolic.db"), dir.path().join("hard.db"));
+    std::os::unix::fs::symlink(&database, &symbolic).unwrap();
+    std::fs::hard_link(&database, &hard).unwrap();
+    for name in [&symbolic, &hard] {
+        let other = StorageConfig { database: Some(name.clone()), ..config(&dir) };
+        let refused = make().open(&other).await.expect_err("a second writer on the same file").to_string();
+        let expected = format!("{}: the database is in use by another GDS", name.display());
+        assert!(refused.ends_with(&expected), "{refused}");
+    }
+    // Read-only (`--replay`, `--read-only`) is not a writer and is not refused.
+    let reader = make();
+    reader.open(&StorageConfig { read_only: true, ..config(&dir) }).await.unwrap();
+    assert_eq!(reader.query(&Query { limit: 10, ..Default::default() }).await.unwrap().records.len(), 1);
+    reader.close().await.unwrap();
+    // The first GDS is unharmed, and once it closed the file opens under any of its names.
+    storage.append(&[record(run.first_seq + 1, run.run)]).await.unwrap();
+    assert_eq!(storage.query(&Query { limit: 10, ..Default::default() }).await.unwrap().records.len(), 2);
+    storage.close().await.unwrap();
+    drop(storage);
+    let again = make();
+    let next = again.open(&StorageConfig { database: Some(symbolic), ..config(&dir) }).await.unwrap();
+    assert_eq!(next.run, run.run + 1);
+}
+
+/// STO-14: a sequence number stored with another record is an error, not a record dropped in silence.
+#[tokio::test]
+async fn a_sequence_number_stored_with_another_record_is_an_error() {
+    let dir = tempfile::tempdir().unwrap();
+    let storage = make();
+    let run = storage.open(&config(&dir)).await.unwrap();
+    let first = record(run.first_seq, run.run);
+    storage.append(std::slice::from_ref(&first)).await.unwrap();
+    storage.append(std::slice::from_ref(&first)).await.expect("the same record again is no conflict");
+
+    let other = Record { ground_time: Timestamp(first.ground_time.0 + 1), ..first.clone() };
+    let batch = [record(run.first_seq + 1, run.run), other, record(run.first_seq + 2, run.run)];
+    let conflict = storage.append(&batch).await.expect_err("another record under a stored number").to_string();
+    assert!(conflict.contains(&format!("sequence number {} is already stored", run.first_seq)), "{conflict}");
+    // Nothing of the refused batch is stored, and the record stored first is as it was.
+    let stored = storage.query(&Query { limit: 10, ..Default::default() }).await.unwrap().records;
+    assert_eq!(stored, [first]);
+    // Storage takes the next batch.
+    storage.append(&[record(run.first_seq + 3, run.run)]).await.unwrap();
+}
+
 #[tokio::test]
 async fn a_database_in_use_is_refused_and_read_only_changes_no_byte() {
     let dir = tempfile::tempdir().unwrap();
@@ -80,7 +133,7 @@ async fn a_database_in_use_is_refused_and_read_only_changes_no_byte() {
         names.sort();
         names
     };
-    assert_eq!(files(), ["gds.db", "gds.db.lock"], "a closed database is one file and its lock");
+    assert_eq!(files(), ["gds.db"], "a closed database is one file");
     let before = std::fs::read(&path).unwrap();
     let read_only = make();
     read_only.open(&StorageConfig { read_only: true, ..config(&dir) }).await.unwrap();
@@ -88,7 +141,7 @@ async fn a_database_in_use_is_refused_and_read_only_changes_no_byte() {
     assert!(read_only.reserve(5_000_000).await.is_ok(), "ignored, not written");
     read_only.close().await.unwrap();
     assert_eq!(std::fs::read(&path).unwrap(), before);
-    assert_eq!(files(), ["gds.db", "gds.db.lock"], "read-only creates no file");
+    assert_eq!(files(), ["gds.db"], "read-only creates no file");
 
     // Read-only needs a database that exists and holds a run.
     let missing = StorageConfig { read_only: true, database: Some(dir.path().join("none.db")), ..Default::default() };
