@@ -27,7 +27,7 @@ futures-util = { version = "0.3", default-features = false }
 # HTTP/1 only: nothing asks the server for HTTP/2.
 hyper = { version = "1", features = ["http1", "server"] }
 hyper-util = { version = "0.1", features = ["service", "tokio"] }
-miniz_oxide = "0.8"
+miniz_oxide = "0.9"
 open = "5"
 proptest = { version = "1", default-features = false, features = ["std"] }
 ratatui = { version = "0.30", default-features = false, features = ["crossterm"] }
