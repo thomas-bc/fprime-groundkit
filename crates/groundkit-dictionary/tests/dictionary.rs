@@ -170,6 +170,47 @@ fn errors_name_the_file_and_the_first_problem() {
     assert_eq!(e.problem, "events[1]: duplicate event id 1");
 }
 
+/// What FPP refuses too: the second of two would be sent, recorded or shown as the first.
+#[test]
+fn a_name_an_identifier_or_an_index_given_twice_in_one_list_is_refused() {
+    let problem = |change: &dyn Fn(&mut Value)| {
+        let mut json: Value = serde_json::from_str(DICT).unwrap();
+        change(&mut json);
+        Dictionary::parse("bad.json", &json.to_string()).map(|_| ()).unwrap_err().problem
+    };
+    let twice = |section: &'static str, key: &'static str| {
+        problem(&|json| {
+            let first = json[section][0][key].clone();
+            json[section][1][key] = first;
+        })
+    };
+    assert_eq!(twice("commands", "name"), "commands[1]: duplicate command T.c.SET");
+    assert_eq!(twice("commands", "opcode"), "commands[1]: duplicate command T.c.NO_OP");
+    assert_eq!(twice("events", "name"), "events[1]: duplicate event T.c.NoOp");
+    assert_eq!(twice("telemetryChannels", "name"), "telemetryChannels[1]: duplicate channel T.c.Volts");
+    assert_eq!(twice("telemetryChannels", "id"), "telemetryChannels[1]: duplicate channel id 3");
+
+    let argument = |json: &mut Value| json["commands"][0]["formalParams"][1]["name"] = json!("color");
+    assert_eq!(problem(&argument), "commands[0]: duplicate argument color");
+    let argument = |json: &mut Value| json["events"][1]["formalParams"][1]["name"] = json!("color");
+    assert_eq!(problem(&argument), "events[1]: duplicate argument color");
+
+    let constant = |json: &mut Value| json["typeDefinitions"][3]["enumeratedConstants"][1]["name"] = json!("RED");
+    // A type is read when the first item that uses it is: the message starts with that item.
+    assert!(problem(&constant).ends_with("T.Color: duplicate enum constant RED"), "{}", problem(&constant));
+    let constant = |json: &mut Value| json["typeDefinitions"][3]["enumeratedConstants"][1]["value"] = json!(0);
+    assert!(problem(&constant).ends_with("T.Color: duplicate enum constant value 0 (GREEN)"), "{}", problem(&constant));
+    let member = |json: &mut Value| json["typeDefinitions"][5]["members"]["c"]["index"] = json!(1);
+    assert_eq!(problem(&member), "type T.Mixed: member c: duplicate index 1 (member a)");
+
+    let u8 = json!({"name": "U8", "kind": "integer", "size": 8, "signed": false});
+    let parameters = |second: Value| {
+        problem(&|json| json["parameters"] = json!([{"name": "T.c.P", "id": 1, "type": u8}, second.clone()]))
+    };
+    assert_eq!(parameters(json!({"name": "T.c.P", "id": 2, "type": u8})), "parameters[1]: duplicate parameter T.c.P");
+    assert_eq!(parameters(json!({"name": "T.c.Q", "id": 1, "type": u8})), "parameters[1]: duplicate parameter id 1");
+}
+
 #[test]
 fn an_xml_dictionary_is_named_as_such() {
     let e = Dictionary::parse("TopologyAppDictionary.xml", "<?xml version='1.0'?>\n<dictionary/>").unwrap_err();

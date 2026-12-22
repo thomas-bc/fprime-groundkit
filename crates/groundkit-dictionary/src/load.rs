@@ -1,7 +1,7 @@
 use crate::types::{str_field, u64_field, Channel, Command, Event, Member, Param, Type};
 use crate::Dictionary;
 use serde_json::Value;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
 /// A dictionary that cannot be used. The message names the file and the first problem (LNK-2).
@@ -41,12 +41,17 @@ impl Dictionary {
         }
 
         let params = |item: &Value| -> Result<Vec<Param>, String> {
+            let mut names = HashSet::new();
             list(item, "formalParams")?
                 .iter()
                 .map(|p| {
+                    let name = str_field(p, "name")?;
+                    if !names.insert(name) {
+                        return Err(format!("duplicate argument {name}"));
+                    }
                     let ty = resolver.resolve(&p["type"], &mut Vec::new())?;
                     Ok(Param {
-                        name: str_field(p, "name")?.to_string(),
+                        name: name.to_string(),
                         declared: declared(&p["type"], &ty),
                         ty,
                         description: description(p),
@@ -92,6 +97,7 @@ impl Dictionary {
             }
             dict.commands.push(cmd);
         }
+        let mut event_names = HashSet::new();
         for (i, item) in list(&json, "events").map_err(err)?.iter().enumerate() {
             let at = |e: String| err(format!("events[{i}]: {e}"));
             let event = Event {
@@ -107,8 +113,12 @@ impl Dictionary {
             if dict.event_by_id.insert(event.id, i).is_some() {
                 return Err(at(format!("duplicate event id {}", event.id)));
             }
+            if !event_names.insert(event.name.clone()) {
+                return Err(at(format!("duplicate event {}", event.name)));
+            }
             dict.events.push(event);
         }
+        let mut channel_by_name = HashMap::new();
         for (i, item) in list(&json, "telemetryChannels").map_err(err)?.iter().enumerate() {
             let at = |e: String| err(format!("telemetryChannels[{i}]: {e}"));
             let ty = resolver.resolve(&item["type"], &mut Vec::new()).map_err(at)?;
@@ -125,15 +135,25 @@ impl Dictionary {
             if dict.channel_by_id.insert(channel.id, i).is_some() {
                 return Err(at(format!("duplicate channel id {}", channel.id)));
             }
+            read();
+            if channel_by_name.insert(channel.name.clone(), i).is_some() {
+                return Err(at(format!("duplicate channel {}", channel.name)));
+            }
             dict.channels.push(channel);
         }
         // Telemetry packets are optional; the first packet set is the one in use.
-        let no_packets = Vec::new();
-        let packets = json["telemetryPacketSets"][0]["members"].as_array().unwrap_or(&no_packets);
-        // Of two channels of one name, the first.
-        let mut channel_by_name = HashMap::new();
-        for (index, channel) in dict.channels.iter().enumerate().inspect(|_| read()) {
-            channel_by_name.entry(channel.name.as_str()).or_insert(index);
+        let none = Vec::new();
+        let packets = json["telemetryPacketSets"][0]["members"].as_array().unwrap_or(&none);
+        // Parameters are optional; the tools that write and read parameter files find one by name or identifier.
+        let (mut names, mut ids) = (HashSet::new(), HashSet::new());
+        for (i, item) in json["parameters"].as_array().unwrap_or(&none).iter().enumerate() {
+            let at = |e: String| err(format!("parameters[{i}]: {e}"));
+            if let Some(name) = item["name"].as_str().filter(|name| !names.insert(*name)) {
+                return Err(at(format!("duplicate parameter {name}")));
+            }
+            if item["id"].as_u64().is_some_and(|id| !ids.insert(id)) {
+                return Err(at(format!("duplicate parameter id {}", item["id"])));
+            }
         }
         for (i, item) in packets.iter().enumerate() {
             let at = |e: String| err(format!("telemetryPacketSets[0].members[{i}]: {e}"));
@@ -338,12 +358,20 @@ impl<'a> Resolver<'a> {
                 if !matches!(rep, Type::Int { .. }) {
                     return Err("enum representation is not an integer".into());
                 }
+                let (mut names, mut values) = (HashSet::new(), HashSet::new());
                 let constants = list(def, "enumeratedConstants")?
                     .iter()
                     .map(|c| {
                         let value = &c["value"];
                         let value = value.as_i64().map(i128::from).or_else(|| value.as_u64().map(i128::from));
-                        Ok((str_field(c, "name")?.to_string(), value.ok_or("enum constant without value")?))
+                        let (name, value) = (str_field(c, "name")?, value.ok_or("enum constant without value")?);
+                        if !names.insert(name) {
+                            return Err(format!("duplicate enum constant {name}"));
+                        }
+                        if !values.insert(value) {
+                            return Err(format!("duplicate enum constant value {value} ({name})"));
+                        }
+                        Ok((name.to_string(), value))
                     })
                     .collect::<Result<_, String>>()?;
                 Ok(Type::Enum { name: name.to_string(), rep: Box::new(rep), constants })
@@ -368,8 +396,12 @@ impl<'a> Resolver<'a> {
                     return Err(format!("more than {MAX_MEMBERS} members"));
                 }
                 let mut members = Vec::new();
+                let mut by_index = HashMap::new();
                 for (member, spec) in map {
                     let index = u64_field(spec, "index")?;
+                    if let Some(first) = by_index.insert(index, member) {
+                        return Err(format!("member {member}: duplicate index {index} (member {first})"));
+                    }
                     let ty = self.resolve(&spec["type"], stack).map_err(|e| format!("member {member}: {e}"))?;
                     let count = match spec.get("size") {
                         Some(_) => Some(count(spec, "size").map_err(|e| format!("member {member}: {e}"))?),
@@ -407,9 +439,7 @@ mod tests {
         const COUNT: usize = 2000;
         let u8 = json!({"name": "U8", "kind": "integer", "size": 8, "signed": false});
         let named = |i: usize| format!("a.b.N{i}");
-        // Two channels of one name: a packet holds the first.
-        let mut channels: Vec<Value> = (0..COUNT).map(|i| json!({"name": named(i), "id": i, "type": u8})).collect();
-        channels.push(json!({"name": named(7), "id": COUNT, "type": u8}));
+        let channels: Vec<Value> = (0..COUNT).map(|i| json!({"name": named(i), "id": i, "type": u8})).collect();
         let packets: Vec<Value> = (0..COUNT / 10)
             .map(|p| {
                 json!({"name": format!("P{p}"), "id": p, "group": 1,
@@ -420,7 +450,7 @@ mod tests {
             "telemetryPacketSets": [{"name": "All", "members": packets}]});
         READ.set(0);
         let dictionary = Dictionary::parse("test", &written.to_string()).unwrap();
-        assert_eq!(READ.get(), COUNT + 1);
+        assert_eq!(READ.get(), COUNT);
         for p in 0..COUNT / 10 {
             let members: Vec<usize> = (0..10).map(|m| COUNT - 1 - (p * 10 + m)).collect();
             assert_eq!(dictionary.packets[&(p as u32)], members);
