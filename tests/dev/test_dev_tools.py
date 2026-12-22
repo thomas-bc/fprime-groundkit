@@ -54,8 +54,8 @@ def test_dev_gds_starts_ref_pauses_the_link_and_stops_what_it_started(groundkit_
 def test_dev_gds_without_link_goes_on_at_the_signals_that_pause_and_resume(groundkit_bin, ref_bin, out):
     tool, state = dev_gds(groundkit_bin, out, "--", "--no-page")
     try:
-        pids = [int(pid) for pid in subprocess.run(["pgrep", "-s", str(tool.pid)], capture_output=True, text=True).stdout.split()]
-        assert len(pids) >= 3, pids  # the tool, fprime-gk, Ref
+        pids = [int(pid) for pid in subprocess.run(["pgrep", "-P", str(tool.pid)], capture_output=True, text=True).stdout.split()]
+        assert len(pids) >= 2, pids  # fprime-gk, Ref
         for number in (signal.SIGUSR1, signal.SIGUSR2):
             tool.send_signal(number)
         # Each signal is answered with a line, and all three are still there after it.
@@ -63,9 +63,13 @@ def test_dev_gds_without_link_goes_on_at_the_signals_that_pause_and_resume(groun
         try:
             wait_for("the two signals to be answered", lambda: said() == 2 or tool.poll() is not None, 30)
         finally:
-            left = [pid for pid in pids if pid != tool.pid and os.path.exists(f"/proc/{pid}")]
+            left = [pid for pid in pids if os.path.exists(f"/proc/{pid}")]
             for pid in left if tool.poll() is not None else []:
-                os.kill(pid, signal.SIGKILL)
+                for kill in (os.killpg, os.kill):
+                    try:
+                        kill(pid, signal.SIGKILL)
+                    except (ProcessLookupError, PermissionError):
+                        pass
         assert tool.poll() is None, f"dev-gds.py ended with {tool.returncode} and left {len(left)} of the processes it started running"
         subprocess.run([groundkit_bin, "command-send", "--url", state["url"], NO_OP], check=True)
         tool.send_signal(signal.SIGTERM)
