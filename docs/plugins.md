@@ -252,6 +252,8 @@ and ends with its default export, which names that element: the last line of
   the one button a tab is there for: it alone is filled with the accent. For a box of your own, use
   `var(--radius)` for its corners, `var(--control-height)` for the height of a control and
   `var(--control-border)` for the border of a control (darker than `--border`, to be seen against the page).
+- The `hidden` attribute hides an element in every tab, whatever `display` a rule of yours gives it: the page
+  has `[hidden] { display: none !important; }`.
 - Add `live: true` to the default export when the tab only makes sense on the live GDS; the shell then shows
   the reason in its place while a stored run is displayed. Otherwise read `gds.run` and use
   `gds.records.follow`, which reads the run shown. A kind that no plugin of the binary registers is left
