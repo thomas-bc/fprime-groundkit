@@ -197,7 +197,8 @@ impl Link {
 
     /// Disable or enable the link (LNK-22). Disabled: the adapter is closed and not retried.
     pub fn set_enabled(&self, enabled: bool) {
-        self.0.enabled.send_replace(enabled);
+        // Only a change is told: enabling a link that is enabled would close its connection.
+        self.0.enabled.send_if_modified(|current| std::mem::replace(current, enabled) != enabled);
     }
 
     /// Frame a packet and write it. Returns the bytes written to the link.

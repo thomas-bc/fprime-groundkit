@@ -284,6 +284,16 @@ async fn uplink_validates_sends_and_records_every_outcome() {
 }
 
 #[tokio::test]
+async fn enabling_an_enabled_link_keeps_the_connection() {
+    let gds = gds().await;
+    gds.core.link.set_enabled(true);
+    gds.receive(&[0, 1]).await;
+    gds.receive(&[0, 2]).await;
+    let states: Vec<_> = gds.records(&["gds.status"]).await.iter().map(|r| r.body["link"].clone()).collect();
+    assert_eq!(states, ["connected"], "the link was closed and opened again");
+}
+
+#[tokio::test]
 async fn link_reconnects_after_the_peer_closes() {
     let gds = gds().await;
     gds.link.close();
