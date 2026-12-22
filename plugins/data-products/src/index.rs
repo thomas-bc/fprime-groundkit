@@ -153,8 +153,13 @@ fn summarize(dict: &DpDictionary, path: &Path, size: u64, max_bytes: u64) -> Sum
         "data_size": header.data_size,
     });
     summary.container_id = u32::try_from(header.id).ok();
-    // A base or a context beyond 32 bits stays in the fields above; the record has no flight time then.
-    summary.flight_time = u32::try_from(base).ok().zip(u32::try_from(context).ok()).map(|(base, context)| FlightTime {
+    // A base or a context beyond 32 bits stays in the fields above; the record has no flight time then, and
+    // the product is listed with that error, as an event with such a time is a decode error.
+    let time_field = |name: &str, value: u64| {
+        u32::try_from(value).map_err(|_| format!("Flight time: {name} {value} does not fit 32 bits"))
+    };
+    let time = time_field("base", base).and_then(|base| Ok((base, time_field("context", context)?)));
+    summary.flight_time = time.as_ref().ok().map(|&(base, context)| FlightTime {
         base,
         context,
         seconds: seconds as u32,
@@ -165,6 +170,7 @@ fn summarize(dict: &DpDictionary, path: &Path, size: u64, max_bytes: u64) -> Sum
     summary.fields["records"] = json!(decoded.as_ref().ok().map(|d| d.records.len()));
     summary.error = match (header.checksum_error(), container, checksums, decoded) {
         (Some(e), ..) => Some(e.to_string()),
+        _ if time.is_err() => time.err(),
         (None, None, ..) => Some(format!("Unknown container: id {} is not in the dictionary", header.id)),
         (None, Some(_), Err(Invalid::Failed(e) | Invalid::Crash(e)), _) => Some(e),
         (None, Some(_), Ok(()), Err(e)) => Some(e.to_string()),

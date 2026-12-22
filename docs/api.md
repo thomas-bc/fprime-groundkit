@@ -46,7 +46,7 @@ Everything the GDS receives, sends or reports is a record:
 | `run` | The run that recorded it |
 | `ground_time` | When the GDS accepted it, UTC |
 | `kind` | What it is; `GET /api/v1/kinds` lists the kinds with their description and their fields |
-| `flight_time` | The time tag of the flight software, or `null` |
+| `flight_time` | The time tag of the flight software, or `null`: `base`, `context`, `seconds` and `microseconds`, each an unsigned integer of at most 32 bits. A base or a context beyond 32 bits (`FwTimeBaseStoreType`, `FwTimeContextStoreType` wider than that) is an error: an event, a channel or a telemetry packet is not decoded, a data product is listed with `valid` false and the `error` that names the value |
 | `id` | Identifier within the kind (event, channel, opcode), or `null` |
 | `entity` | What several records of one kind are about (one command send, one file transfer), or `null` |
 | `stored` | `false` on a record delivered before storage had answered for it: storage had failed, or its commit took more than 2 s. Such a record is in storage only if that commit ended well later; the `gds.storage_gap` record that follows names what is not |
