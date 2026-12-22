@@ -67,7 +67,10 @@ def test_the_ref_example_shows_live_values_events_commands_tabs_and_charts(page,
     assert tab.locator("#dashboard-error").count() == 0 and tab.locator(".widget-problem").count() == 0
     expect(value(tab, COUNTER)).to_have_text(re.compile(r"^\d+$"))
     count = int(value(tab, COUNTER).inner_text())
-    tab.locator("gds-widget-command button", has_text="No-op").first.click()
+    # As every command of the page, with the deadline of the wait of the page.
+    with page.expect_request(lambda request: request.method == "POST" and "/api/v1/commands" in request.url) as sent:
+        tab.locator("gds-widget-command button", has_text="No-op").first.click()
+    assert sent.value.url.endswith("/api/v1/commands?deadline=5")
     # The counter is telemetry, a second behind the commands: it may still rise for the marker command.
     wait_for("the command counter to rise", lambda: int(value(tab, COUNTER).inner_text()) > count)
     expect(tab.locator("gds-widget-command", has_text="No-op").first.locator("[role=status]")).to_contain_text("sent")

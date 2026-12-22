@@ -212,7 +212,7 @@ one filled with orange.
   A GDS that runs but gives no answer within 3 s (frozen, or its machine overloaded) is shown `not answering`
   and the link `unknown`. A command pressed meanwhile says after 5 s that the GDS did not answer: whether it
   was sent is not known until the GDS answers again and the history lists it or not. The page gives each
-  command 5 s: a GDS that had the request and could not write it to the link within that refuses it and
+  command of any tab 5 s: a GDS that had the request and could not write it to the link within that refuses it and
   does not send it later.
 - **Counters** of the warning and fatal events received.
 - **Status bar**, at the foot: the peer of the link, the storage state, the run, the number of records, the bytes

@@ -51,8 +51,9 @@ def test_a_command_takes_a_deadline_of_at_most_ten_seconds(gds):
     assert gds.cli("command-send", NO_OP, "--deadline", "2.5").stderr == ""
     assert gds.client.send_command(NO_OP, deadline=5)["entity"]
     wait_for("the two commands", lambda: len(gds.records(COMMAND, after_seq=start)) == 2)
-    done = gds.cli("command-send", NO_OP, "--deadline", "11", check=False)
-    assert done.returncode == 1 and done.stdout == "" and "deadline is a number of seconds above 0 and at most 10" in done.stderr
+    for seconds in ("11", "-1"):
+        done = gds.cli("command-send", NO_OP, "--deadline", seconds, check=False)
+        assert done.returncode == 1 and done.stdout == "" and "deadline is a number of seconds above 0 and at most 10" in done.stderr
     with pytest.raises(ApiError) as refused:
         gds.client.send_command(NO_OP, deadline=0)
     assert refused.value.code == "bad_request"

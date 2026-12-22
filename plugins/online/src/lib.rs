@@ -294,6 +294,7 @@ impl Subcommand for CommandSend {
                     .long("deadline")
                     .value_name("SECONDS")
                     .value_parser(groundkit_core::clap::value_parser!(f64))
+                    .allow_negative_numbers(true)
                     .conflicts_with_all(["dry-run", "list"])
                     .help(
                         "Drop the command when the GDS could not write it to the link within this long of \

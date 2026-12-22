@@ -9,7 +9,10 @@ const api = {
   async get(path) { return request(path); },
   // `body` is sent as JSON, or as it is when it is bytes (a `Blob`, a `File`, an `ArrayBuffer`, a typed
   // array); `query` is an object of the parameters of the address.
+  // A command of any tab is given the time this page waits for its answer: the GDS drops one it could not
+  // write to the link by then, and does not send it after the page said it did not know.
   async post(path, body, query) {
+    if (path === "/commands") query = { deadline: SEND_WAIT / 1000, ...query };
     const bytes = body instanceof Blob || body instanceof ArrayBuffer || ArrayBuffer.isView(body);
     const address = query ? `${path}?${new URLSearchParams(query)}` : path;
     return request(address, bytes

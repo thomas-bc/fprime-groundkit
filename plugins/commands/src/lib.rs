@@ -81,12 +81,6 @@ async fn send(
             "\"{member}\" is not a member of the body, which has \"name\" and \"args\"{hint}; nothing was sent"
         )));
     }
-    if options.dry_run {
-        let encoded = ctx.uplink.dry_run(REQUEST, &request)?;
-        let packet = base64::engine::general_purpose::STANDARD.encode(&encoded.packet);
-        return Ok(Json(json!({"dry_run": true, "packet": packet, "command": encoded.body})));
-    }
-    let client = headers.get("x-groundkit-client").and_then(|v| v.to_str().ok()).unwrap_or("api");
     let within = match options.deadline {
         None => SEND_WITHIN,
         Some(seconds) if seconds > 0.0 && seconds <= SEND_WITHIN.as_secs_f64() => Duration::from_secs_f64(seconds),
@@ -95,6 +89,12 @@ async fn send(
             return Err(ApiError::bad_request(format!("deadline is a number of seconds above 0 and at most {most}")));
         }
     };
+    if options.dry_run {
+        let encoded = ctx.uplink.dry_run(REQUEST, &request)?;
+        let packet = base64::engine::general_purpose::STANDARD.encode(&encoded.packet);
+        return Ok(Json(json!({"dry_run": true, "packet": packet, "command": encoded.body})));
+    }
+    let client = headers.get("x-groundkit-client").and_then(|v| v.to_str().ok()).unwrap_or("api");
     let sent = ctx.uplink.send_within(REQUEST, &request, client, within).await?;
     Ok(Json(json!({"seq": sent.seq.to_string(), "entity": sent.entity})))
 }

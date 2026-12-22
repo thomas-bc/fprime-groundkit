@@ -137,6 +137,8 @@ async fn a_deadline_is_at_most_the_default_and_more_than_nothing() {
         let (status, answer) = post(&format!("{api}?deadline={deadline}"), None, json!({"name": "T.c.NO_OP"})).await;
         assert_eq!((status, &answer["error"]["code"]), (400, &json!("bad_request")), "{deadline}: {answer}");
     }
+    let (status, _) = post(&format!("{api}?deadline=99&dry_run=true"), None, json!({"name": "T.c.NO_OP"})).await;
+    assert_eq!(status, 400);
     assert!(gds.link.sent().is_empty() && gds.records(&["fprime.command"]).await.is_empty());
     let (status, answer) = post(&format!("{api}?deadline=10"), None, json!({"name": "T.c.NO_OP"})).await;
     assert_eq!(status, 200, "{answer}");
