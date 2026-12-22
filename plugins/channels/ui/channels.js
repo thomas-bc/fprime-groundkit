@@ -31,7 +31,7 @@ function beyond(limits, value) {
 class ChannelsTab extends LitElement {
   static properties = {
     packet: { state: true }, component: { state: true }, all: { state: true }, version: { state: true },
-    editing: { state: true }, view: { state: true },
+    editing: { state: true }, view: { state: true }, error: { state: true },
   };
 
   constructor() {
@@ -44,6 +44,7 @@ class ChannelsTab extends LitElement {
     this.version = 0;
     this.editing = false;
     this.view = []; // channel names of "Edit View"; empty: every channel
+    this.error = ""; // why the latest values were not read
   }
 
   createRenderRoot() { return this; }
@@ -90,12 +91,18 @@ class ChannelsTab extends LitElement {
     };
     // The stream starts after the newest record the latest values hold: a later sample
     // is delivered by it, an earlier one is in the latest values or superseded by them.
-    const latest = (await this.gds.records.latest(KIND)).records;
-    accept(latest);
-    const newest = latest.reduce((max, r) => (BigInt(r.seq) > max ? BigInt(r.seq) : max), 0n);
+    // Without the latest values it starts at the present.
+    let after;
+    try {
+      const latest = (await this.gds.records.latest(KIND)).records;
+      accept(latest);
+      after = latest.reduce((max, r) => (BigInt(r.seq) > max ? BigInt(r.seq) : max), 0n).toString();
+    } catch (error) {
+      this.error = `The latest values could not be read (${error.message}): only samples received from now on are shown. Load the page again to read them.`;
+    }
     if (!this.isConnected) return;
-    this.stop = this.gds.records.follow({ kinds: [KIND], afterSeq: newest.toString() }, accept);
-    this.dataset.history = "loaded";
+    this.stop = this.gds.records.follow({ kinds: [KIND], afterSeq: after }, accept);
+    if (!this.error) this.dataset.history = "loaded";
   }
 
   setView(names) {
@@ -151,6 +158,7 @@ class ChannelsTab extends LitElement {
     }).map((d) => ({ d, r: this.latest.get(d.id) }));
     return html`
       <h2>Channels</h2>
+      ${this.error ? html`<p id="channels-error" class="error-text" role="alert">${this.error}</p>` : ""}
       <gds-table id="channels-table" name="channels" .columns=${this.editing ? [this.boxes(), ...this.columns] : this.columns} .rows=${rows}
         .rowClass=${({ d, r }) => { const limit = r ? beyond(d.limits, r.body.value) : ""; return limit ? `limit-${limit}` : ""; }}
         .rowId=${({ r }) => (r ? r.seq : "")}
@@ -176,7 +184,7 @@ class ChannelsTab extends LitElement {
             <button id="view-clear" title="Take every channel out of the view" @click=${() => this.setView([])}>Clear View</button>
             <button id="view-open" @click=${() => this.querySelector("#view-load").click()}>Load</button>
             <input type="file" id="view-load" hidden @input=${async (e) => {
-              this.setView((await e.target.files[0].text()).split(/\s/).map((name) => name.trim()));
+              this.setView((await e.target.files[0].text()).split(/\s/).filter(Boolean));
               e.target.value = "";
             }}>
             <a class="action secondary" id="view-save" download="current-view.txt"

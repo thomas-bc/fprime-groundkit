@@ -7,7 +7,7 @@ import pytest
 from playwright.sync_api import expect
 
 from lib.process import wait_for
-from pages import COUNTER, HTML, NO_OP, NO_OP_STRING, settled, show
+from pages import COUNTER, HTML, NO_OP, NO_OP_STRING, refuse_once, run, settled, show
 
 DASHBOARD = Path(__file__).resolve().parents[2] / "examples" / "ref-dashboard.json"
 
@@ -108,6 +108,14 @@ def test_the_ref_example_shows_live_values_events_commands_tabs_and_charts(page,
         counts.push(Number(widget.querySelector("canvas").dataset.points));
         return counts; }""", COUNTER)
     assert kept == [60, 200000], kept
+
+
+def test_a_channels_widget_whose_read_of_the_latest_values_failed_says_so_and_shows_later_samples(page, tab, gds):
+    refuse_once(page, "**/api/v1/records/latest?*")
+    load(tab, "counter.json", json.dumps({"widgets": [{"type": "channels", "channels": [COUNTER]}]}))
+    expect(tab.locator("gds-widget-channels [role=alert]")).to_contain_text("The latest values could not be read (try later)")
+    run(gds, NO_OP)
+    expect(value(tab, COUNTER)).to_have_text(re.compile(r"^\d+$"))
 
 
 def test_the_dashboard_last_loaded_is_there_in_a_new_page_and_saves_as_the_file(page, tab):

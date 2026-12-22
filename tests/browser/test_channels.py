@@ -1,11 +1,12 @@
 """The Channels tab against Ref: values that follow the telemetry, the component list, Edit View, the columns."""
+import json
 import re
 import urllib.parse
 
 from playwright.sync_api import expect
 
 from lib.gds import CHANNEL
-from pages import COUNTER, NO_OP, array_channel, counter, rows, run, show, sort_and_hide_columns
+from pages import COUNTER, NO_OP, array_channel, counter, refuse_once, rows, run, show, sort_and_hide_columns
 
 
 def shown(page):
@@ -123,3 +124,26 @@ def test_edit_view_keeps_the_channels_ticked(page, gds):
     page.click("#view-clear")
     page.click("#view-done")
     page.wait_for_function(f"() => document.querySelectorAll('#channels-table tbody tr').length >= {every}")
+
+
+def test_a_view_loaded_from_a_file_holds_its_names_and_an_empty_file_is_no_view(page):
+    """A file ends with a line break, and may hold nothing else: no channel is named ""."""
+    shown(page)
+    every = page.locator("#channels-table tbody tr").count()
+    page.click("#view-edit")
+    for text, view in ((f"{COUNTER}\n", [COUNTER]), ("\n", [])):
+        page.locator("#view-load").set_input_files({"name": "current-view.txt", "mimeType": "text/plain", "buffer": text.encode()})
+        page.wait_for_function("(view) => localStorage.getItem('gds.channels.view') === view", arg=json.dumps(view, separators=(",", ":")))
+    page.click("#view-done")
+    page.wait_for_function(f"() => document.querySelectorAll('#channels-table tbody tr').length >= {every}")
+
+
+def test_a_failed_read_of_the_latest_values_is_said_and_later_samples_are_shown(page, gds):
+    """The GDS refuses the read of the latest values once: the tab stays, says so and follows the stream."""
+    refuse_once(page, "**/api/v1/records/latest?*")
+    show(page, "channels")
+    expect(page.locator("#channels-error")).to_contain_text("The latest values could not be read (try later)")
+    assert page.locator(".error-panel").count() == 0, page.locator(".error-panel").inner_text()
+    run(gds, NO_OP)
+    page.wait_for_function(f"""() => [...document.querySelectorAll('#channels-table td[data-col=name]')]
+        .some((cell) => cell.textContent === '{COUNTER}')""")
