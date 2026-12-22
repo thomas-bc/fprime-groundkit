@@ -7,7 +7,13 @@ use std::str::FromStr;
 
 /// Options of one plugin: its `[plugins.<name>]` table, then command-line values.
 #[derive(Debug, Clone, Default, Deserialize)]
-pub struct PluginConfig(pub Map<String, Value>);
+#[serde(transparent)]
+pub struct PluginConfig(
+    pub Map<String, Value>,
+    /// The options the manifest declares secret: their values are kept out of messages (SEC-6).
+    #[serde(skip)]
+    Vec<String>,
+);
 
 impl PluginConfig {
     /// The option as text, whatever its type in the configuration file.
@@ -32,7 +38,14 @@ impl PluginConfig {
         T::Err: std::fmt::Display,
     {
         let Some(text) = self.get(name) else { return Ok(None) };
-        text.parse().map(Some).map_err(|e| Error::Config(format!("{name}: \"{text}\" is not accepted: {e}")))
+        text.parse().map(Some).map_err(|e| {
+            // The error of the type may quote the value as well, so a secret gets neither.
+            if self.1.iter().any(|secret| secret == name) {
+                Error::Config(format!("{name}: the value is not accepted (not shown: the option is secret)"))
+            } else {
+                Error::Config(format!("{name}: \"{text}\" is not accepted: {e}"))
+            }
+        })
     }
 
     pub fn set(&mut self, key: &str, value: &str) {
@@ -132,6 +145,7 @@ impl Config {
                 options.set(spec.name, default);
             }
         }
+        options.1 = specs.iter().filter(|s| s.secret).map(|s| s.name.to_string()).collect();
         Ok(options)
     }
 
@@ -182,5 +196,38 @@ mod tests {
         assert!(refused.contains("size: \"big\" is not accepted"), "{refused}");
         let unset = options.parse::<u32>("absent").unwrap_err().to_string();
         assert!(unset.contains("absent: the option has no value"), "{unset}");
+    }
+
+    #[test]
+    fn a_refused_secret_option_is_named_and_its_value_is_not_shown() {
+        struct Keyed;
+        impl crate::Plugin for Keyed {
+            fn manifest(&self) -> crate::Manifest {
+                let option = |name, secret| crate::OptionSpec { name, help: "", default: None, secret };
+                crate::Manifest {
+                    name: "keyed",
+                    version: "0",
+                    options: vec![option("key", true), option("level", false)],
+                    ..Default::default()
+                }
+            }
+            fn register(&self, _: &mut Registry) -> Result<()> {
+                Ok(())
+            }
+        }
+        let mut registry = Registry::default();
+        registry.register(&Keyed).unwrap();
+        let mut config = Config::default();
+        let given = config.plugins.entry("keyed".into()).or_default();
+        given.set("key", "4711-SECRET");
+        given.set("level", "high");
+        let options = config.plugin_config(&registry, "keyed").unwrap();
+
+        let refused = options.parse::<u64>("key").unwrap_err().to_string();
+        assert!(refused.contains("key: "), "{refused}");
+        assert!(!refused.contains("4711-SECRET"), "{refused}");
+        assert_eq!(options.get("key").as_deref(), Some("4711-SECRET"));
+        let refused = options.parse::<u64>("level").unwrap_err().to_string();
+        assert!(refused.contains("level: \"high\" is not accepted"), "{refused}");
     }
 }
