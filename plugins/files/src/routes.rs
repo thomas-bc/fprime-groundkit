@@ -42,6 +42,7 @@ fn queue_json(ctx: &Context, shared: &Shared, state: &State) -> Value {
     json!({
         "paused": state.paused,
         "link": ctx.status.link().as_str(),
+        "last_received": ctx.status.last_received().map(groundkit_core::Timestamp::to_iso),
         // Where uploads are staged: the source path of each transfer starts with it.
         "directory": shared.options(ctx).ok().and_then(|options| options.uplink_dir().ok()),
         // Seconds between two packets of an upload that names none.

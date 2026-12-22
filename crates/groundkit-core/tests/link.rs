@@ -155,7 +155,7 @@ async fn a_connection_error_is_in_the_status_and_recorded_once() {
     }
     assert_eq!(
         gds.core.status.snapshot()["link"],
-        json!({"state": "disconnected", "peer": null, "error": "address in use"})
+        json!({"state": "disconnected", "peer": null, "error": "address in use", "last_received": null})
     );
     // A second failed attempt with the same error adds no record.
     tokio::time::sleep(Duration::from_millis(1200)).await;
@@ -176,6 +176,24 @@ async fn one_read_takes_what_the_link_has() {
     gds.receive(&vec![7; 20_000]).await;
     assert_eq!(reads() - before, 1);
     assert_eq!(gds.records(&["t.packet"]).await[1].body["len"], 20_000);
+}
+
+/// LNK-12: the status has the time of the last received data, kept when the link is lost.
+#[tokio::test]
+async fn the_status_has_the_time_of_the_last_received_data() {
+    let gds = gds().await;
+    let last = || gds.core.status.snapshot()["link"]["last_received"].clone();
+    assert_eq!(last(), json!(null));
+    let before = Timestamp::now();
+    gds.receive(&[0, 1]).await;
+    let first = Timestamp::from_iso(last().as_str().expect("a time once data was received")).unwrap();
+    assert!(before <= first && first <= Timestamp::now(), "{first:?}");
+    gds.receive(&[0, 2]).await;
+    let second = Timestamp::from_iso(last().as_str().unwrap()).unwrap();
+    assert!(first <= second && second <= Timestamp::now(), "{second:?}");
+    gds.link.close();
+    gds.wait_for_link(LinkState::Disconnected).await;
+    assert_eq!(last(), json!(second.to_iso()));
 }
 
 #[tokio::test(start_paused = true)]

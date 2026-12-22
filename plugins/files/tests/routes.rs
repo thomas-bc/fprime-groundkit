@@ -198,6 +198,18 @@ fn cancel(seq: u32) -> Vec<u8> {
 
 /// N9-1: the name of an upload is the name on the spacecraft only. The copy on the GDS host has a
 /// generated name, and a path the file packet cannot carry is refused.
+/// LNK-12: the queue says when data was last received, beside the link state.
+#[tokio::test]
+async fn the_queue_has_the_time_of_the_last_received_data() {
+    let server = Server::start("last-received", &[]).await;
+    let (_, queue) = server.get("/uplink").await;
+    assert_eq!((&queue["link"], queue.get("last_received")), (&json!("connected"), Some(&Value::Null)));
+    server.gds.receive(&[0, 1]).await;
+    let (_, queue) = server.get("/uplink").await;
+    assert_eq!(queue["last_received"], server.gds.core.status.snapshot()["link"]["last_received"]);
+    assert!(groundkit_core::Timestamp::from_iso(queue["last_received"].as_str().unwrap()).is_some(), "{queue}");
+}
+
 #[tokio::test]
 async fn an_upload_is_staged_under_a_generated_name_or_refused_with_a_message() {
     let server = Server::start("names", &[]).await;

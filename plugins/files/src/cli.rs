@@ -373,7 +373,11 @@ async fn run(args: &ArgMatches, api: &Client) -> Result<ExitCode> {
         }
         _ => {
             let paused = if json["paused"] == true { "paused" } else { "running" };
-            groundkit_core::out!("queue: {paused}, link: {}", json["link"].as_str().unwrap_or("-"));
+            groundkit_core::out!(
+                "queue: {paused}, link: {}, last received: {}",
+                json["link"].as_str().unwrap_or("-"),
+                json["last_received"].as_str().unwrap_or("never")
+            );
             rows(&json["files"]);
         }
     }

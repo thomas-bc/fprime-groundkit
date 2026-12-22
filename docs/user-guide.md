@@ -140,7 +140,8 @@ frame sizes and identifiers are options: `--framing-ccsds-scid`, `--framing-ccsd
 `--framing-ccsds-frame-size`, `--framing-fprime-flight-frame-size`.
 
 A link that drops is tried again every second. The header of the page and
-`GET /api/v1/status` show its state and last error.
+`GET /api/v1/status` show its state and last error. The status also has the time data was last received
+(`link.last_received`), and `fprime-gk files queue` prints it beside the link state; the page does not show it.
 
 ### The configuration file
 

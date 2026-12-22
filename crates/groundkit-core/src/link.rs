@@ -332,7 +332,7 @@ impl Downlink {
                         };
                         match read {
                             Ok(n) if n > 0 => {
-                                shared.status.count("bytes_received", n as u64);
+                                shared.status.received(n as u64);
                                 shared.status.count("link_reads", 1);
                                 let chunk = buf.split();
                                 if let Some(log) = &shared.raw_log {

@@ -73,7 +73,7 @@ stored `fprime.file.uplink` and `fprime.file.downlink` records.
 | Route | Answer |
 |---|---|
 | `GET /version` | Versions of the API (`api`, and `revision`, raised with each addition to this version), the GDS, the dictionary and each plugin |
-| `GET /status` | Link (`state`, `peer`, `error`), storage (`state`, `gap`, `unstored`, `size_bytes`, `free_bytes`, `low_space`), `warnings`, `counters`, the state of each plugin, `run`, `cursor` |
+| `GET /status` | Link (`state`, `peer`, `error`, `last_received`: the ground time, ISO 8601 UTC, at which bytes were last read from the link in this run, `null` before the first; kept when the link is lost), storage (`state`, `gap`, `unstored`, `size_bytes`, `free_bytes`, `low_space`), `warnings`, `counters`, the state of each plugin, `run`, `cursor` |
 | `GET /dictionary?run=` | The dictionary of the run, as the file given to `--dictionary` |
 | `GET /runs` | The runs of the database: number, start, versions, plugins, first sequence number |
 | `GET /kinds` | The record kinds: `id`, `description`, `schema`, `transient` (sent to the streams, never stored), `has_entities`, `fields` (what `filter` accepts), `text_fields` (what `text` searches) |
@@ -136,7 +136,7 @@ request arrives too slowly`): the largest upload accepted by default, 64 MiB, ha
 |---|---|
 | `POST /commands` | Body `{"name": "<component>.<command>", "args": [...]}`; `args` may be an object by argument name. Answers `{"seq", "entity"}` of the `fprime.command` record. With `?dry_run=true` nothing is sent and the answer is `{"dry_run": true, "packet": "<base64>", "command": {...}}` |
 | `GET /commands/definitions`, `/events/definitions`, `/channels/definitions` | Name, identifier and argument names of each definition. The types are in `GET /dictionary` |
-| `GET /files/uplink` | The uplink queue: `paused`, `link`, `directory`, `cooldown` (the seconds between two packets of an upload that names none), `max_cooldown` (the most an upload may name: 60), `files` |
+| `GET /files/uplink` | The uplink queue: `paused`, `link`, `last_received` (as `link.last_received` of `GET /status`), `directory`, `cooldown` (the seconds between two packets of an upload that names none), `max_cooldown` (the most an upload may name: 60), `files` |
 | `POST /files/uplink?name=&destination=` | Queue a file; the body is its content. Also `directory`, `packets`, `chunk`, and `cooldown`: the seconds between two packets of this file, from 0 to 60, `--files-cooldown` of the GDS when absent. The answer is the transfer, with the `protocol` (`fprime` or `cfdp`) that carries it. 429 `queue_full` when 100 files or 1 GiB wait to be sent or are arriving, checked before the body is read (against its `Content-Length`) and while it arrives; the body is written to disk as it arrives |
 | `POST /files/uplink/pause`, `/resume`, `/cancel-packet`, `/<id>/cancel` | Act on the queue. `pause` also cancels the file being sent (`canceled`; `resume` does not send it again). A link that is not connected pauses the queue and fails the file being sent; the queue stays paused after the link is back, until `resume` |
 | `GET /files/downlink` | The downlinks of the run and the files received whole, whatever their name. A file that is being received is not among them, and one that failed or was canceled is removed |
