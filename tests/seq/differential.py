@@ -338,7 +338,7 @@ def main():
     total = sum(counts.values())
     print(f"  {total} sequences: {counts['binary']} compiled to the same bytes, {counts['error']} rejected by both, "
           f"{counts['crash']} that crash the Python compiler rejected, {counts['stricter']} refused by fprime-gk only (a day the year "
-          f"does not have, a float beyond a double, a fraction for an integer, two values run together), {counts['exact']} with a microsecond the Python compiler loses; "
+          f"does not have, a float beyond a double, a fraction or a boolean for an integer, two values run together), {counts['exact']} with a microsecond the Python compiler loses; "
           f"{len(failures)} different; {refused} statements with a wrong number of arguments refused by fprime-gk only and set aside")
     return 1 if failures else 0
 
