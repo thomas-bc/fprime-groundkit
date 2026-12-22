@@ -211,3 +211,82 @@ fn merge_dictionary_takes_its_prefixes_and_each_flag_from_the_command_line() {
         assert!(!dir.join("MergedAppDictionary.json").exists(), "{options:?}");
     }
 }
+
+/// The text of a long (`--name`) or short (`-n`) option at the start of `word`, if it is one.
+fn option_in(word: &str) -> Option<&str> {
+    let name = word.trim_start_matches('-');
+    let dashes = word.len() - name.len();
+    let end = name.find(|c: char| !(c.is_ascii_lowercase() || c == '-')).unwrap_or(name.len());
+    let long = dashes == 2 && end > 1;
+    let short = dashes == 1 && end == 1 && name.len() == 1;
+    (long || short).then(|| &word[..dashes + end])
+}
+
+#[test]
+fn skill_prints_the_skill_file_and_names_only_what_the_command_line_has() {
+    const PATH: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.agents/skills/fprime-groundkit/SKILL.md");
+    let skill = std::fs::read_to_string(PATH).unwrap();
+    let dir = scratch("skill");
+    // A configuration file that cannot be read stops every other subcommand.
+    std::fs::write(dir.join("fprime-gk.toml"), "[[[").unwrap();
+    let (output, stdout, stderr) = fprime_gk(&["skill"], &dir);
+    assert!(output.status.success() && stderr.is_empty(), "{stderr}");
+    assert_eq!(stdout, skill, "`fprime-gk skill` does not print the file byte for byte");
+    let (_, help, _) = fprime_gk(&["skill", "--help"], &dir);
+    assert!(help.contains("fprime-gk skill > ") && !help.contains("--config"), "{help}");
+
+    // The front matter of https://agentskills.io/specification, as plain one-line YAML values.
+    let (front, body) = skill.strip_prefix("---\n").and_then(|rest| rest.split_once("\n---\n")).expect("front matter");
+    let fields: Vec<(&str, &str)> = front.lines().map(|line| line.split_once(": ").expect("key: value")).collect();
+    let [("name", name), ("description", description)] = fields[..] else { panic!("name, then description: {front}") };
+    assert_eq!(std::path::Path::new(PATH).parent().unwrap().file_name().unwrap(), name, "name is the directory");
+    assert!((1..=64).contains(&name.len()) && !name.starts_with('-') && !name.ends_with('-') && !name.contains("--"));
+    assert!(name.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-'), "{name}");
+    assert!((1..=1024).contains(&description.chars().count()), "description: 1 to 1024 characters");
+    let plain = |text: &str| text.starts_with(char::is_alphanumeric) && !text.contains(": ") && !text.contains(" #");
+    assert!(plain(description) && description == description.trim(), "description is not a plain YAML value");
+    assert!(!body.trim().is_empty());
+
+    // Every `fprime-gk <subcommand>` of the text exists, with the options that follow it up to the end of
+    // its code; every other long option is one of some subcommand the text names.
+    let helps: std::cell::RefCell<std::collections::BTreeMap<String, String>> = Default::default();
+    let help_of = |subcommand: &[&str]| {
+        let key = subcommand.join(" ");
+        if let Some(help) = helps.borrow().get(&key) {
+            return Some(help.clone());
+        }
+        let (output, help, _) = fprime_gk(&[subcommand, &["--help"]].concat(), &dir);
+        output.status.success().then(|| helps.borrow_mut().entry(key).or_insert(help).clone())
+    };
+    let has = |help: &str, option: &str| {
+        help.split(|c: char| c.is_whitespace() || c == ',').any(|word| word == option || word == format!("{option}="))
+    };
+    for (number, line) in body.lines().enumerate() {
+        for call in line.split("fprime-gk ").skip(1) {
+            let call = call.split(['`', '|', '#', ';']).next().unwrap();
+            let mut words = call.split_whitespace();
+            let word = words.next().map(|word| word.trim_end_matches(|c: char| !c.is_ascii_alphanumeric()));
+            let Some(subcommand) = word.filter(|word| word.starts_with(|c: char| c.is_ascii_lowercase())) else {
+                continue;
+            };
+            let mut help = help_of(&[subcommand])
+                .unwrap_or_else(|| panic!("line {}: no subcommand `fprime-gk {subcommand}`", number + 1));
+            // `fprime-gk files list`, `fprime-gk dp decode`: the options are those of the nested subcommand.
+            let rest: Vec<&str> = words.collect();
+            if let Some(nested) = rest.first().and_then(|word| help_of(&[subcommand, word])) {
+                help = nested;
+            }
+            for option in rest.iter().filter_map(|word| option_in(word)) {
+                assert!(has(&help, option), "line {}: `fprime-gk {subcommand}` has no {option}", number + 1);
+            }
+        }
+    }
+    let named = helps.borrow();
+    for (number, line) in body.lines().enumerate().filter(|(_, line)| !line.trim_start().starts_with("curl ")) {
+        let words = line.split(|c: char| c.is_whitespace() || c == '`' || c == '(');
+        for option in words.filter(|word| word.starts_with("--")).filter_map(option_in) {
+            assert!(named.values().any(|help| has(help, option)), "line {}: no subcommand has {option}", number + 1);
+        }
+    }
+    assert!(named.len() > 8, "the subcommands of the text were not found: {:?}", named.keys());
+}

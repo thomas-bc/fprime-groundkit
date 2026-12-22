@@ -16,6 +16,7 @@ First version.
   by run and a free-space warning; `--storage memory`.
 - `--replay` serves the runs of a database without a link.
 - Configuration file `fprime-gk.toml`; `fprime-gk check` prints what would start.
+- `fprime-gk skill` prints an Agent Skill (`SKILL.md`) on operating a GDS, for the AI agent of a user to install.
 - A failing decoder, handler, adapter or storage is reported and contained; the rest keeps running.
 
 ### Page

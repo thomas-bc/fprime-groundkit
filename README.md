@@ -73,7 +73,8 @@ target/release/fprime-gk run --dictionary <path to the JSON dictionary>
 | [Architecture](docs/architecture.md) | How the parts fit, what is a plugin and what is not |
 | [Requirements](docs/requirements.md) | What the GDS shall do, with identifiers the tests name |
 | [Known limitations](docs/known-limitations.md) | What is not built |
-| [AGENTS.md](AGENTS.md) | For AI agents: operating a GDS without the page, and changing the code |
+| [Agent skill](.agents/skills/fprime-groundkit/SKILL.md) | For AI agents: operating a GDS without the page. `fprime-gk skill` prints it, to install it where an agent reads its skills |
+| [AGENTS.md](AGENTS.md) | For AI agents: changing the code |
 | [Contributing](CONTRIBUTING.md), [Changelog](CHANGELOG.md), [Third-party files](THIRD_PARTY.md) | |
 
 Licensed under Apache-2.0 ([LICENSE.txt](LICENSE.txt)).

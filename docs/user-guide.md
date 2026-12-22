@@ -337,6 +337,22 @@ Where the Python GDS is installed too, add `-p no:fprime_test_api` so that the f
 one used. [python-client.md](python-client.md) lists every method of the test API as supported, different or
 dropped.
 
+## An AI agent as operator
+
+`fprime-gk skill` prints a `SKILL.md` file ([Agent Skills](https://agentskills.io/specification)) that tells an
+AI agent how to operate a GDS with the subcommands and the API: nothing in it needs this repository. It is the
+text of the version that prints it; it reads no configuration and needs no GDS. Redirect it to where the agent
+reads its skills, and again after an update:
+
+```sh
+mkdir -p ~/.agents/skills/fprime-groundkit
+fprime-gk skill > ~/.agents/skills/fprime-groundkit/SKILL.md
+```
+
+Several agents read `~/.agents/skills/` or `.agents/skills/` of a project; others have their own directory, such
+as `~/.claude/skills/`. In a checkout of this repository the file is already at
+`.agents/skills/fprime-groundkit/SKILL.md`.
+
 ## A project binary
 
 A project that needs its own framing, adapter, decoder, tab or subcommand builds its own GDS: the stock

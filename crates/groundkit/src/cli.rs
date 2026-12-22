@@ -1,4 +1,4 @@
-//! The command line: `run`, `check` and the subcommands of the plugins (docs/user-guide.md).
+//! The command line: `run`, `check`, `skill` and the subcommands of the plugins (docs/user-guide.md).
 
 use crate::launch::{App, Deployment};
 use crate::GdsBuilder;
@@ -11,6 +11,9 @@ use std::sync::Arc;
 
 /// Used when no `--config` is given and the file exists (CLI-1).
 const DEFAULT_CONFIG: &str = "fprime-gk.toml";
+
+/// What `fprime-gk skill` prints: the one text on operating a GDS, for an AI agent (CLI-7).
+const SKILL: &str = include_str!("../../../.agents/skills/fprime-groundkit/SKILL.md");
 
 /// Core options that take a value: (name, help). Each is also a key of the
 /// configuration file. With `config` and `read-only` they are `groundkit_core::CORE_OPTIONS`,
@@ -84,6 +87,11 @@ pub fn run(builder: &GdsBuilder, args: Vec<OsString>) -> Result<ExitCode> {
         }
     };
     let (name, sub) = matches.subcommand().expect("a subcommand is required");
+    // Before the configuration: it reads no file and needs no GDS. A reader that closes early is no failure.
+    if name == "skill" {
+        let _ = std::io::Write::write_all(&mut std::io::stdout(), SKILL.as_bytes());
+        return Ok(ExitCode::SUCCESS);
+    }
     if let Some(subcommand) = registry.subcommands.iter().find(|s| s.command().get_name() == name) {
         if let Some(option) = not_honoured(&registry, &matches, subcommand.honours()) {
             groundkit_core::err!(
@@ -213,6 +221,18 @@ fn command(registry: &Registry) -> Command {
         }
     }
     let run_options = run_options(registry);
+    // It reads no configuration: its help shows none of the options of `fprime-gk run`.
+    let unused: Vec<String> = run_options.iter().cloned().chain(["config".to_string()]).collect();
+    let skill = Command::new("skill")
+        .about("Print the agent skill (a SKILL.md file): how an AI agent operates a GDS with fprime-gk")
+        .after_help(
+            "Nothing is installed: redirect the output to where the agent reads its skills, for instance\n  \
+             mkdir -p ~/.agents/skills/fprime-groundkit\n  \
+             fprime-gk skill > ~/.agents/skills/fprime-groundkit/SKILL.md\n\
+             Some agents read another directory, such as ~/.claude/skills. Print it again after an update \
+             of fprime-gk:\nthe text is the one of this version.",
+        );
+    command = command.subcommand(without(skill, &unused.iter().collect::<Vec<_>>()));
     for subcommand in &registry.subcommands {
         let refused: Vec<&String> =
             run_options.iter().filter(|n| !subcommand.honours().contains(&n.as_str())).collect();

@@ -1,0 +1,129 @@
+---
+name: fprime-groundkit
+description: Operate F Prime flight software from a terminal with fprime-gk (F Prime GroundKit, a ground data system or GDS). Covers starting and stopping a GDS, sending commands and waiting for their outcome, reading events and telemetry channels as JSON, uplinking and downlinking files, decoding data products, and the HTTP API. Use when asked to command, monitor, test or debug an F Prime deployment such as Ref, when fprime-gk or fprime-gds is mentioned, or when a task needs events, telemetry or command results from running F Prime flight software.
+---
+
+# Operating F Prime flight software with fprime-gk
+
+`fprime-gk run` is the GDS: one process that holds the link to the flight software, numbers and stores every
+record (event, channel sample, command), and serves an HTTP API on `127.0.0.1:5000`. The other subcommands are
+clients of that API or work on files. Everything below was run against the `Ref` deployment of F Prime.
+`fprime-gk <subcommand> --help` lists every option; this text is the one of the binary that printed it
+(`fprime-gk skill`).
+
+## Start and stop
+
+```sh
+fprime-gk run --deployment <build-artifacts/Linux/Ref> --no-page > gds.log 2>&1 &   # the GDS and the flight software
+until curl -sf http://127.0.0.1:5000/api/v1/status | grep -q '"state":"connected"'; do sleep 0.2; done
+kill <pid>                 # SIGTERM to the GDS: it stops, and the flight software it started
+```
+
+- `--deployment` takes the build artefact directory of a deployment (it holds `dict/` and `bin/`). For flight
+  software started separately: `fprime-gk run --dictionary <dictionary.json> --no-page`; the GDS listens for it
+  on `127.0.0.1:50000`.
+- `fprime-gk check --dictionary <dictionary.json>` prints what would start and starts nothing.
+- `--no-page` serves the API without the web page. The GDS writes its own messages to stderr, not to a file.
+- Stop with SIGTERM. A process a script started with `&` ignores SIGINT.
+- One GDS per address: a second one fails with `cannot listen on 127.0.0.1:5000`. Give another address with
+  `--bind`, and name it to the clients with `--url http://<address>`.
+- The flight software runs in the directory the GDS was started in; a relative path in a command is relative
+  to it.
+
+## Commands, events, telemetry
+
+| Task | Command |
+|---|---|
+| Find commands, events, channels | `fprime-gk commands --json`, `fprime-gk events --list --json`, `fprime-gk channels --list --json` |
+| Check a command without sending | `fprime-gk command-send <component>.<COMMAND> --arguments <a> <b> --dry-run` |
+| Send a command | `fprime-gk command-send <component>.<COMMAND> --arguments <a> <b>` |
+| Wait for the next matching event | `fprime-gk events --json --timeout 10 -s <text>` |
+| Read what already happened | `fprime-gk events --json --history --no-follow` |
+| Current value of a channel | `fprime-gk channels --json --history --no-follow -s <channel name>` (last line) |
+| Wait for the next sample of a channel | `fprime-gk channels --json --timeout 10 -s <channel name>` |
+| Uplink a file and wait for the receipt | `fprime-gk file-uplink <file> <destination path>` |
+| List and fetch downlinked files | `fprime-gk files list`, `fprime-gk files download <name>` |
+| Decode or check a data product | `fprime-gk dp decode -b <file.fdp> -d <dictionary.json>` (writes `<file>.json`), `fprime-gk dp validate -b <file.fdp> -d <dictionary.json>` |
+
+- Names are full names, as the dictionary has them: `CdhCore.cmdDisp.CMD_NO_OP`. `-s` matches text of the
+  printed line; `-c <component>` and `-i <id>` filter too.
+- `--json` prints one record per line: `seq`, `kind`, `id`, `ground_time`, `flight_time`, and `body` with
+  `name`, `display_text` and `args` (event) or `value` (channel).
+- Exit code 0 is success. A refused command (unknown name, wrong argument, link down) prints the reason and
+  exits 1; nothing was sent. `--timeout` with no match exits 1. A wrong option exits 2.
+- A channel sent on change gives no sample until it changes: read its current value from the history.
+
+## Waiting for the outcome of a command
+
+`command-send` does not wait: exit 0 means the command was written to the link. The flight software answers
+with the events `OpCodeCompleted` or `OpCodeError` of its command dispatcher, within a second or so. Records
+are numbered (`seq`) and stored before they are shown, so note a `seq`, send, then read what follows; do not
+sleep and hope.
+
+```sh
+curl -s http://127.0.0.1:5000/api/v1/cursor                         # {"seq":"502","run":1}
+fprime-gk command-send CdhCore.cmdDisp.CMD_NO_OP
+curl -s 'http://127.0.0.1:5000/api/v1/records?kind=fprime.event&after_seq=502&text=OpCode'   # repeat until it holds the outcome
+```
+
+`fprime-gk events --json --timeout 10 -s <text>` after the send also works when the awaited event comes late
+(a file transfer, a sequence); one that came before it started is in `--history`. In Python, the test API waits
+by itself (below).
+
+## Over HTTP
+
+Bodies are JSON, under `http://127.0.0.1:5000/api/v1`. There is no sign-in: whoever reaches the port can
+command the flight software, so keep the default bind.
+
+```sh
+curl -s -X POST http://127.0.0.1:5000/api/v1/commands -H 'content-type: application/json' \
+     -d '{"name": "CdhCore.cmdDisp.CMD_NO_OP", "args": []}'          # {"seq":"503","entity":"1-7"}
+curl -s 'http://127.0.0.1:5000/api/v1/records?kind=fprime.event&after_seq=503&limit=10'
+curl -s 'http://127.0.0.1:5000/api/v1/records/latest?kind=fprime.channel'   # the current value of every channel
+curl -s http://127.0.0.1:5000/api/v1/kinds                            # record kinds and the fields `filter` accepts
+```
+
+- `GET /records` answers `{"records": [...], "next": "<seq>"}`; pass `next` as `after_seq` for the following
+  page. Other parameters: `id`, `text`, `filter=<field>:<op>:<value>`, `run`, `limit`.
+- An error is `{"error": {"code", "message"}}`; read `code`. 422 `invalid`: the dictionary refuses the command.
+  503 `link_down`: no flight software is connected. 409 `run_changed`: the GDS was restarted, read `/status`
+  again.
+- Python client (standard library only; `pip install ./python` in a checkout of the repository):
+
+```python
+from fprime_groundkit import TestApi
+
+with TestApi("http://127.0.0.1:5000") as api:
+    api.send_and_assert_command("CdhCore.cmdDisp.CMD_NO_OP", max_delay=5)
+    print(api.await_telemetry("CdhCore.cmdDisp.CommandsDispatched", timeout=10).get_val())
+```
+
+## What a run leaves on disk
+
+Each `fprime-gk run` makes one directory, `logs/<start time>/`, where it was started (`--logs <directory>`
+moves it):
+
+| Path | Content |
+|---|---|
+| `gds.db` | Every record of the run (SQLite). Do not open it while its GDS runs: ask the GDS |
+| `raw.log` | The bytes received from and sent to the link |
+| `app.log` | Output of the flight software the GDS started; look here when it crashed or asserted |
+| `files/downlink/` | Downlinked files, data products (`.fdp`) among them |
+| `files/uplink/` | Copies of the files uploaded |
+
+- There are no event, channel or command log files: `fprime-gk events --json --history --no-follow` is that
+  content, and `GET /api/v1/logs` lists text logs made on request.
+- A finished run is read with `fprime-gk run --replay <gds.db> --no-page` (no link, read only), then
+  `GET /api/v1/runs` and `GET /api/v1/records?run=<n>`; `--history` shows the live run only.
+
+## Common errors
+
+| Message | Cause |
+|---|---|
+| `no GDS answers at http://127.0.0.1:5000/api/v1` | No `fprime-gk run` at that address: start one, or give `--url` |
+| `503 Service Unavailable: link down` | The GDS runs and no flight software is connected: see `app.log`, `/status` |
+| `<name> is not a known command` | Not a full name of the dictionary: `fprime-gk commands --json` |
+| `<name> takes 1 arguments, 0 given` | The arguments follow `--arguments`, in order |
+| `--<option> is an option of fprime-gk run` | That subcommand talks to a running GDS and cannot honour it: drop the option |
+
+More: the user guide, `docs/api.md` and `docs/python-client.md` of https://github.com/thomas-bc/fprime-groundkit.
