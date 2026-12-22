@@ -140,7 +140,7 @@ not found: CdhCore.cmdDisp.NoOpStringReceived (True IFF: x is an EventData objec
 | Method | Does |
 | --- | --- |
 | `await_file_downlink(name, timeout)` | Waits for the downlink of a file to finish and returns its content, so the test need not share a disk with the GDS. A second call for the same name in a test case waits for a second downlink |
-| `await_data_product(name, timeout)` | Waits for the GDS to index a data product file and returns it decoded |
+| `await_data_product(name, timeout)` | Waits for the GDS to index a data product file and returns it decoded. A second call for the same name in a test case waits for the file to be indexed again; without a name, for a product no call returned yet |
 | `Client.downlinks`, `download`, `data_products`, `data_product` | The file and data-product routes |
 
 **Dropped**

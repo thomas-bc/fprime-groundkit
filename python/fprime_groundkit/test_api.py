@@ -251,6 +251,7 @@ class TestApi:
         self._dictionaries = Dictionaries(self.client, self._dictionary_path)
         self._last_seq = self._case_seq = self.client.cursor()
         self._downlinks: Dict[str, int] = {}
+        self._products: Dict[str, int] = {}
         self._stop, self._reader_error, self._stream = threading.Event(), None, None
         self.__log(f"Connected to {self.client.api}; reading records after {self._last_seq}")
         self._reader = threading.Thread(target=self._read, name="groundkit-records", daemon=True)
@@ -842,9 +843,15 @@ class TestApi:
         Returns `{"product", "decoded", "error"}` as `Client.data_product`, with the numbers of the
         records as `int` and `float`, or `None` when none appeared in time. The GDS indexes the
         directory given by its data-products plugin option; products indexed before this test case
-        started do not count.
+        started do not count. Nor does one a call already returned: a second call for the same name
+        waits for the file to be indexed again, and a call without a name for one no call returned.
         """
-        indexed = self.__await_record("fprime.data_product", lambda record: name is None or record["body"]["name"] == name, timeout)
+        after = max(self._products.values(), default=None) if name is None else self._products.get(name)
+        indexed = self.__await_record(
+            "fprime.data_product", lambda record: name is None or record["body"]["name"] == name, timeout, after=after
+        )
+        if indexed is not None:
+            self._products[indexed["body"]["name"]] = int(indexed["seq"])
         indexed = None if indexed is None else indexed["body"]
         if indexed is None:
             self.__log(f"No data product {name or ''} was indexed within {timeout} s.")
