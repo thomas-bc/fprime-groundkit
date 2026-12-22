@@ -228,7 +228,9 @@ A `Clear` button empties the table of this browser; the records stay in the GDS.
 
 ### On a running GDS
 
-These reach the GDS at `--url` (default: the address of `--bind`).
+These reach the GDS at `--url` (default: the address of `--bind`). The GDS has 30 s to answer a request or to open a
+stream of records; an upload has in addition the time the GDS gives its body
+([api.md](api.md#the-stream)).
 
 | Subcommand | Does |
 |---|---|
