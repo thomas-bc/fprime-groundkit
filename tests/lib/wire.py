@@ -163,23 +163,19 @@ def tm_frame_size(dictionary):
     return constant(dictionary, "ComCfg.TmFrameFixedSize", 1024)
 
 
-class Degraded(Proxy):
-    """A `Proxy` whose link is bad, in both directions: `faults` maps a fault to its size.
+class Faults:
+    """A link for `Proxy` that is bad at random: `Proxy(port, Faults(drop=0.05))`.
 
-    `delay`: seconds each chunk read is held before it is passed on. `drop`: the fraction of chunks that are
-    lost. `corrupt`: the fraction of chunks that have one bit flipped. `pause()` holds every byte until
-    `resume()`, which passes them on. The same `seed` gives the same faults on the same chunks. The bytes
-    kept are those read, before the fault.
+    `delay`: seconds each piece Ref wrote is held before it is passed on. `drop`: the fraction of pieces that
+    are lost. `corrupt`: the fraction of pieces that have one bit flipped. `pause()` holds every byte until
+    `resume()`, which passes them on. The same `seed` gives the same faults on the same pieces.
     """
 
-    def __init__(self, gds_port, seed=0, **faults):
-        unknown = set(faults) - {"delay", "drop", "corrupt"}
-        if unknown:
-            raise ValueError(f"no fault named {', '.join(sorted(unknown))}: delay, drop, corrupt")
-        self.faults, self.random = faults, random.Random(seed)
+    def __init__(self, seed=0, delay=0.0, drop=0.0, corrupt=0.0):
+        self.delay, self.drop, self.corrupt = delay, drop, corrupt
+        self.random = random.Random(seed)
         self.open = threading.Event()
         self.open.set()
-        super().__init__(gds_port)
 
     def pause(self):
         self.open.clear()
@@ -187,26 +183,13 @@ class Degraded(Proxy):
     def resume(self):
         self.open.set()
 
-    def _run(self):
-        ref, _ = self.server.accept()
-        gds = socket.create_connection(("127.0.0.1", self.gds_port))
-        threading.Thread(target=self._degrade, args=(gds, ref, self.uplink), daemon=True).start()
-        self._degrade(ref, gds, self.downlink)
-        gds.close()
-        self.ended.set()
-
-    def _degrade(self, source, sink, log):
-        try:
-            while data := source.recv(4096):
-                log.extend(data)
-                if delay := self.faults.get("delay"):
-                    time.sleep(delay)  # the delay of the link this proxy stands for
-                self.open.wait()
-                if self.random.random() < self.faults.get("drop", 0):
-                    continue
-                if self.random.random() < self.faults.get("corrupt", 0):
-                    at = self.random.randrange(len(data))
-                    data = data[:at] + bytes([data[at] ^ 1 << self.random.randrange(8)]) + data[at + 1:]
-                sink.sendall(data)
-        except OSError:
-            pass
+    def __call__(self, data):
+        if self.delay:
+            time.sleep(self.delay)  # the delay of the link this stands for
+        self.open.wait()
+        if self.random.random() < self.drop:
+            return []
+        if self.random.random() < self.corrupt:
+            at = self.random.randrange(len(data))
+            data = data[:at] + bytes([data[at] ^ 1 << self.random.randrange(8)]) + data[at + 1:]
+        return [data]

@@ -7,8 +7,9 @@ name: copilot-setup-steps
 # `services`, `snapshot` and `timeout-minutes` (59 at most). A step that fails does not stop the session:
 # the steps after it are skipped and the work starts on what is there.
 #
-# The caches are the ones of check.yml, by the same keys, and are only read here: check.yml on the default
-# branch is what fills them. Keep the keys, the Python version and the tool versions the same in both files.
+# The cache is the one of check.yml, by the same key, and is only read here: check.yml on the default
+# branch is what fills it. Keep the runner, the key, the Python version and the tool versions the same in
+# both files. F Prime is fetched and Ref built on every run, as in check.yml.
 #
 # The triggers below run this file as an ordinary workflow, to show that it still works.
 on:
@@ -35,7 +36,7 @@ concurrency:
 
 jobs:
   copilot-setup-steps:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
       contents: read
@@ -55,28 +56,6 @@ jobs:
             target/debug
           key: cargo-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
           restore-keys: cargo-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml') }}-
-      - name: Test tools (tests/requirements.txt)
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: target/test-venv
-          key: test-venv-${{ runner.os }}-${{ hashFiles('tests/requirements.txt') }}
-      - name: F Prime at scripts/fprime.rev, with its tools
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: target/fprime
-          key: fprime-${{ runner.os }}-${{ hashFiles('scripts/fprime.rev', 'scripts/fprime.sh') }}
-      - name: Ref built from that revision, with each framing
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            target/ref
-            target/ref-ccsds
-          key: ref-${{ runner.os }}-${{ hashFiles('scripts/fprime.rev', 'scripts/build-ref.sh') }}
-      - name: Chromium of Playwright
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ hashFiles('tests/requirements.txt') }}
       - uses: taiki-e/install-action@17db32337b3715288dea8304bf85edea507ed2df # v2.91.4
         with:
           tool: cargo-deny@0.22.3,cargo-about@0.9.3

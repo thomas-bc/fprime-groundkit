@@ -12,7 +12,7 @@ what needs a person. What the agent itself follows is [AGENTS.md](../AGENTS.md);
 | `.agents/skills/gk-dev-*/SKILL.md` | Skills for work on this repository: reproduce a bug, degrade the link, look at the page. Loaded when the task matches their description |
 | `.agents/skills/fprime-groundkit/SKILL.md` | The skill for users, printed by `fprime-gk skill`: operating a GDS |
 | `scripts/check.sh setup` | Builds what the checks need |
-| `.github/workflows/copilot-setup-steps.yml` | Runs `setup` before a Copilot session on GitHub Actions starts, from the caches `check.yml` fills on the default branch. The one file that is for Copilot alone |
+| `.github/workflows/copilot-setup-steps.yml` | Runs `setup` before a Copilot session on GitHub Actions starts, with the Cargo cache `check.yml` fills on the default branch. The one file that is for Copilot alone |
 | `.github/ISSUE_TEMPLATE/bug.yml` | Asks a reporter for what a reproduction needs |
 
 ## Handing over a bug
@@ -29,7 +29,7 @@ what needs a person. What the agent itself follows is [AGENTS.md](../AGENTS.md);
    access; gather the remarks in one review rather than several comments, each starts work.
 
 A session on GitHub Actions ends after 59 minutes, whatever is left. `setup`, `fast` and `ref` together take
-about 10 minutes of it with the caches. A task that needs more than one such session is too large: split it.
+about 10 minutes of it with the cache. A task that needs more than one such session is too large: split it.
 
 ## Looking at its pull request
 
@@ -60,8 +60,9 @@ They are set by hand, once; nothing in the tree can set them.
 | Default branch | `copilot-setup-steps.yml`, `AGENTS.md` and the skills are read from the default branch. After merging a change of the setup workflow, run it once from the Actions tab and see it pass |
 | Labels | `bug`, which the bug form sets |
 
-The caches of `check.yml` are the speed of a session: when one is gone (GitHub
-removes caches that are not used), the session builds `Ref` and the workspace itself: minutes, within the limit.
+The setup takes the Cargo cache that `check.yml` saves on the default branch, and builds `Ref` itself, as
+`check.yml` does. When the cache is gone (GitHub removes caches that are not used), the session builds the
+workspace as well: minutes, within the limit.
 
 ## What needs a person
 

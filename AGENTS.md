@@ -55,9 +55,9 @@ of a machine with 4 cores, after `setup`:
   `ref` when it applies, once before the pull request.
 - `fast` stops at `cargo deny is not installed` on a machine without `cargo-deny` and `cargo-about`: install
   them with the two `cargo install` lines of [CONTRIBUTING.md](CONTRIBUTING.md#checks) (3 to 4 min, once).
-- A level fails with `files left in the repository tree` when the tree changed while it ran: it lists
-  uncommitted files that were not there at its start. Do not edit during a check, and stop any GDS started
-  by hand before it.
+- A level ends with `files left in the repository tree` when anything is uncommitted or untracked at its
+  end, the change being checked included: commit first, then run the level. Stop any GDS started by hand
+  before it.
 - The output of each pytest test is in `target/check/tests/<area>/test_<file>/`: `fprime-gk.log`, `ref.log`,
   the run directory, screenshots.
 

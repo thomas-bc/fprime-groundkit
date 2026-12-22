@@ -31,10 +31,12 @@ instead), `ref_directory` (where `Ref` runs: relative paths of commands are ther
 Stop it, and what it started: `kill $(sed -n 's/.*"pid": \([0-9]*\).*/\1/p' target/dev/gds/gds.json)`.
 Stop it before `scripts/check.sh`, which fails when a process is left.
 
-A replay has no link, so nothing can be sent, and its current run is empty: `fprime-gk events --history`
-prints nothing. Read the stored runs by number, or in the page with its run selector (the skill `gk-dev-page`):
+A replay has no link, so nothing can be sent. It stands at the last record of the database: `--history` of
+the command-line tools prints the last run. An earlier run is read by its number, or in the page with its run
+selector (the skill `gk-dev-page`):
 
 ```sh
+target/debug/fprime-gk events --url $URL --history --no-follow
 curl -s $URL/api/v1/runs
 curl -s "$URL/api/v1/records?run=1&kind=fprime.event&limit=100"
 ```
@@ -73,7 +75,7 @@ Run the test and see it fail for the reason of the report before changing the co
 
 ## Other builds of Ref
 
-`scripts/check.sh setup` builds `Ref` of the F Prime revision of `scripts/fprime.rev`, once per framing:
+`scripts/check.sh setup` builds `Ref` of what `scripts/fprime.rev` names (the branch `devel` of F Prime), once per framing:
 `target/ref-ccsds` and `target/ref`. For another revision: `FPRIME=<checkout> scripts/check.sh setup`, where
 the checkout has its Python environment in `fprime-venv` (`scripts/fprime.sh` makes one). For a deployment
 that is not `Ref`, start it by hand: `target/debug/fprime-gk run --deployment <build-artifacts/Linux/Name>`.

@@ -5,12 +5,11 @@ import os
 import signal
 import subprocess
 import sys
-import urllib.request
 from pathlib import Path
 
 from lib.gds import Gds, start_ref
 from lib.process import adopt, steady, stop, wait_for
-from lib.wire import Degraded
+from lib.wire import Faults, Proxy
 
 ROOT = Path(__file__).resolve().parents[2]
 NO_OP = "CdhCore.cmdDisp.CMD_NO_OP"
@@ -66,9 +65,9 @@ def test_dev_gds_replays_a_database_and_page_shot_pictures_its_tabs(groundkit_bi
         gds.stop()
     tool, state = dev_gds(groundkit_bin, out, "--replay", database)
     try:
-        # A stored run is read by its number; the command-line tools read the current run, which is empty.
-        with urllib.request.urlopen(f"{state['url']}/api/v1/records?run=1&kind=fprime.event&limit=1000") as response:
-            assert b"OpCodeCompleted" in response.read()
+        # A replay is at the last record of the database: the history is the stored events of its last run.
+        listed = subprocess.run([groundkit_bin, "events", "--url", state["url"], "--history", "--no-follow"], capture_output=True, text=True)
+        assert "OpCodeCompleted" in listed.stdout, listed
         shot = subprocess.run([sys.executable, ROOT / "scripts/page-shot.py", state["url"], "events", "commands", "--dark", "--out", f"{out}/page"],
                               cwd=ROOT, capture_output=True, text=True)
         assert shot.returncode == 0 and shot.stdout.split() == [f"{out}/page/events.png", f"{out}/page/commands.png"], shot
@@ -80,7 +79,7 @@ def test_dev_gds_replays_a_database_and_page_shot_pictures_its_tabs(groundkit_bi
 
 def test_a_degraded_link_loses_and_corrupts_bytes_and_the_gds_keeps_decoding(groundkit_bin, ref_bin, dictionary, out):
     gds = Gds(groundkit_bin, out, dictionary=dictionary)
-    proxy = Degraded(gds.link_port, drop=0.05, corrupt=0.2)
+    proxy = Proxy(gds.link_port, Faults(drop=0.05, corrupt=0.2))
     gds.link_port = proxy.port
     ref = start_ref(ref_bin, gds)
     try:

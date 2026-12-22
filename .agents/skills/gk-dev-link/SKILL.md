@@ -5,18 +5,20 @@ description: For work on the fprime-groundkit repository itself, not for users o
 
 # Degrade the link between Ref and fprime-gk
 
-`Degraded` of `tests/lib/wire.py` is a TCP proxy between `Ref` and the GDS that keeps the bytes of both
-directions (`downlink`, `uplink`) and applies faults to both. A chunk is what one read of the socket returned,
-not a frame: a dropped chunk may take the end of one frame and the start of the next.
+`Proxy` of `tests/lib/wire.py` is a TCP proxy between `Ref` and the GDS that keeps the bytes of both
+directions (`downlink`, `uplink`) and passes what `Ref` wrote through a link: a function given each piece
+read, which returns the pieces the GDS gets (`delivered`). The uplink is passed on as it is. `Faults`, beside
+it, is a link that is bad at random. A piece is what one read of the socket returned, not a frame: a dropped
+piece may take the end of one frame and the start of the next.
 
 | Fault | Effect |
 |---|---|
-| `delay=<seconds>` | Each chunk is held that long: what was sent meanwhile arrives at once |
-| `drop=<fraction>` | That fraction of the chunks is lost |
-| `corrupt=<fraction>` | That fraction of the chunks has one bit flipped |
+| `delay=<seconds>` | Each piece is held that long: what was sent meanwhile arrives at once |
+| `drop=<fraction>` | That fraction of the pieces is lost |
+| `corrupt=<fraction>` | That fraction of the pieces has one bit flipped |
 | pause, resume | Every byte is held, then passed on; nothing is lost |
 
-The same faults fall on the same chunks at each run (`seed`).
+The same faults fall on the same pieces at each run (`seed`).
 
 ## By hand
 
@@ -36,16 +38,17 @@ kill -USR2 <pid of gds.json>     # resume
 ```python
 from lib.gds import Gds, start_ref
 from lib.process import stop
-from lib.wire import Degraded
+from lib.wire import Faults, Proxy
 
 gds = Gds(groundkit_bin, out, dictionary=dictionary)
-proxy = Degraded(gds.link_port, corrupt=0.1)
+proxy = Proxy(gds.link_port, Faults(corrupt=0.1))
 gds.link_port = proxy.port                      # Ref connects to the proxy
 ref = start_ref(ref_bin, gds)
 ```
 
-`tests/dev/test_dev_tools.py` is a whole example, with the stops. For exact bytes rather than random faults
-(a frame cut at a chosen place, a bad checksum), no `Ref` is needed and the test is `fast`: the tests of
-`tests/link` write the bytes themselves to the port of the GDS.
+`tests/dev/test_dev_tools.py` is a whole example, with the stops. For harm at chosen places rather than at
+random (bytes lost, changed or added at an offset, a stream cut into small pieces), write the link as a
+function: `tests/link/test_degraded.py` has both. For exact bytes without `Ref`, a `fast` test writes them
+itself to the port of the GDS, as the other tests of `tests/link` do.
 
 A real loss of the connection is the end of `Ref`: `stop(ref)`, then `start_ref` again.

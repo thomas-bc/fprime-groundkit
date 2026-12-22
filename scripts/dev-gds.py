@@ -23,7 +23,7 @@ sys.path[:0] = [str(ROOT / "tests"), str(ROOT / "python")]
 
 from lib.gds import Gds, start_ref  # noqa: E402
 from lib.process import stop  # noqa: E402
-from lib.wire import Degraded  # noqa: E402
+from lib.wire import Faults, Proxy  # noqa: E402
 
 REF = {"ccsds": "target/ref-ccsds", "fprime": "target/ref"}
 FAULTS = ("delay", "drop", "corrupt")
@@ -77,9 +77,10 @@ def main():
         ref_bin = built(build / "bin/Ref", "run `scripts/check.sh setup`")
         gds = Gds(binary, out, "--framing", args.framing, *args.options, dictionary=build / "dict/RefTopologyDictionary.json")
         if args.link:
-            proxy = Degraded(gds.link_port, **dict(args.link))
-            signal.signal(signal.SIGUSR1, lambda *_: proxy.pause())
-            signal.signal(signal.SIGUSR2, lambda *_: proxy.resume())
+            faults = Faults(**dict(args.link))
+            proxy = Proxy(gds.link_port, faults)
+            signal.signal(signal.SIGUSR1, lambda *_: faults.pause())
+            signal.signal(signal.SIGUSR2, lambda *_: faults.resume())
             gds.link_port = proxy.port
         ref = start_ref(ref_bin, gds, f"{out}/ref")
         gds.wait_for_telemetry()
