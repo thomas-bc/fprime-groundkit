@@ -212,7 +212,8 @@ Every table is the same component:
 
 - **Filter**: words separated by spaces must all be in the row, case ignored; `a -or- b` takes either.
 - **Sort**: click a column title, or press Enter on it; again for the other direction, a third time for the
-  order received.
+  order received. Ascending, a column has its empty cells, then its numbers by value (`-10`, `1.5`, `1e-7`,
+  `0x1000a00`), then its other texts.
 - **Pages** of 50, 200 or 1000 rows with `First`, `<`, `>`, `Last`.
 - **Follow latest**: when set, the table stays on the newest rows. When cleared, the rows shown are held and
   the button counts what arrived since.

@@ -121,7 +121,14 @@ def flown(gds):
     return [r for r in gds.records("fprime.command") if r["body"]["outcome"] != "rejected"]
 
 
-SORTED = "(texts) => texts.slice().sort((a, b) => a.localeCompare(b, undefined, { numeric: true }))"
+# The order of a sorted column: its empty texts, its numbers by value (`0x` identifiers among them), its other texts.
+SORTED = """(texts) => {
+    const key = (text) => (text.trim() === "" ? [0, 0] : Number.isNaN(Number(text)) ? [2, 0] : [1, Number(text)]);
+    return texts.slice().sort((a, b) => {
+        const [group, x] = key(a), [other, y] = key(b);
+        return group - other || x - y || a.localeCompare(b, undefined, { numeric: true });
+    });
+}"""
 
 
 def sort_and_hide_columns(page, tab, table, keys, live):

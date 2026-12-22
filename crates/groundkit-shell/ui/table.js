@@ -23,6 +23,22 @@ import { gds } from "/ui/shell.js";
 const SIZES = [50, 200, 1000];
 const collator = new Intl.Collator(undefined, { numeric: true });
 
+// The order of two texts of a column: the empty ones, then the numbers by their value (negative, decimal,
+// with an exponent, `0x` identifiers), then the other texts as the collator orders them.
+function sortKey(text) {
+  if (text.trim() === "") return { group: 0 };
+  const number = Number(text);
+  return Number.isNaN(number) ? { group: 2 } : { group: 1, number };
+}
+
+function compareTexts(a, b) {
+  const x = sortKey(a);
+  const y = sortKey(b);
+  if (x.group !== y.group) return x.group - y.group;
+  // Numbers that are equal as numbers (64-bit integers beyond what a number holds) fall to their texts.
+  return (x.group === 1 && (x.number > y.number) - (x.number < y.number)) || collator.compare(a, b);
+}
+
 // A field of the export. One that a spreadsheet would take for a formula (it starts with = + - @, a tab or a
 // carriage return, and is not a number) gets an apostrophe before it: text of the flight side is not run by the
 // program that opens the file.
@@ -57,8 +73,11 @@ class GdsTable extends LitElement {
 
   connectedCallback() {
     super.connectedCallback();
-    this.hidden = new Set(gds.settings.get(`${this.name}.hidden`, []));
-    this.size = gds.settings.get(`${this.name}.rows`, 200);
+    // What the browser stored is used only when it is what the table stores.
+    const hidden = gds.settings.get(`${this.name}.hidden`, []);
+    const size = gds.settings.get(`${this.name}.rows`, 200);
+    this.hidden = new Set(Array.isArray(hidden) ? hidden : []);
+    this.size = SIZES.includes(size) ? size : 200;
   }
 
   get following() { return !!this.latest && !this.held; }
@@ -88,7 +107,7 @@ class GdsTable extends LitElement {
       const direction = this.order.ascending ? 1 : -1;
       const rank = this.columns[column].rank;
       const compare = rank ? (a, b) => rank(a) - rank(b)
-        : (a, b) => collator.compare(this.texts(a).cells[column], this.texts(b).cells[column]);
+        : (a, b) => compareTexts(this.texts(a).cells[column], this.texts(b).cells[column]);
       view = view.slice().sort((a, b) => direction * compare(a, b));
     }
     this.view = view;
@@ -142,10 +161,22 @@ class GdsTable extends LitElement {
     URL.revokeObjectURL(link.href);
   }
 
+  // The rows that arrived since the table was held: those newer than the newest row held. The lengths do not
+  // tell it, as the owner may remove as many old rows as it adds.
+  fresh() {
+    if (!this.held) return 0;
+    if (!this.held.length) return this.rows.length;
+    if (this.latest === "first") {
+      const at = this.rows.indexOf(this.held[0]);
+      return at < 0 ? this.rows.length : at;
+    }
+    return this.rows.length - 1 - this.rows.lastIndexOf(this.held.at(-1));
+  }
+
   toolbar(first, last) {
     const { name, size, view } = this;
     const total = (this.held || this.rows).length;
-    const fresh = this.held ? Math.max(0, this.rows.length - this.held.length) : 0;
+    const fresh = this.fresh();
     const button = (id, label, start, title) => html`<button type="button" id="${name}-${id}" title=${title}
       ?disabled=${start === first} @click=${() => this.go(start)}>${label}</button>`;
     const end = Math.max(0, view.length - size);
