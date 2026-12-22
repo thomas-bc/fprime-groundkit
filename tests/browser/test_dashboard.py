@@ -153,3 +153,12 @@ def test_markup_is_text_and_what_a_definition_names_wrongly_gets_a_box_that_says
     expect(page.locator("#dashboard-name")).to_contain_text("No dashboard loaded")
     tab.locator("#dashboard-file").set_input_files(DASHBOARD)
     expect(tab.locator("#dashboard-title")).to_have_text("Ref overview")
+
+
+def test_a_dashboard_too_large_for_the_browser_to_keep_is_shown_and_says_so(page, tab):
+    """It was shown and, with no message, not there at the next visit."""
+    load(tab, "large.json", json.dumps({"widgets": [{"type": "text", "text": "leaf" + " " * 6_000_000}]}))
+    expect(tab.locator("#dashboard-name")).to_have_text("large.json")
+    expect(tab.locator("#dashboard-error")).to_have_text(
+        "large.json is shown, but the browser could not keep it (too large, or private mode): load it again at the next visit", timeout=15000)
+    assert tab.locator("#dashboard-widgets gds-widget-text").inner_text().strip() == "leaf"

@@ -119,12 +119,15 @@ function lineTokens(text) {
   return tokens;
 }
 
+const DECIMAL = /^[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i;
+
 // An argument of a command record as the history of the Python GDS page writes it: an array in
 // brackets, a struct in braces with its member names, a string in double quotes.
 function shown(type, value) {
   if (value === null || value === undefined) return "";
-  // A refused command holds its arguments as typed: the page of the Python GDS writes the number read.
-  if (typeof value === "string" && type && type.kind === "float" && !Number.isNaN(parseFloat(value))) return String(parseFloat(value));
+  // A refused command holds its arguments as typed: the page of the Python GDS writes the number read. A
+  // text that is not a finite decimal number stays as typed (`parseFloat` read `1_0.5` as 1, `0x10` as 0).
+  if (typeof value === "string" && type && type.kind === "float" && DECIMAL.test(value.trim()) && Number.isFinite(Number(value))) return String(Number(value));
   if (typeof value === "string" && type && type.kind === "integer") {
     try { return String(BigInt(value)); } catch (e) { return value; }
   }

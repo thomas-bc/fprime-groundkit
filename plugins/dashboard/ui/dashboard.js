@@ -68,7 +68,9 @@ class DashboardTab extends LitElement {
       this.error = "";
       // Kept once it was drawn: a definition the browser cannot draw is not shown again at the next visit.
       this.updateComplete.then(() => requestAnimationFrame(() => setTimeout(() => {
-        if (this.loaded === loaded) this.gds.settings.set(KEPT, { name, text });
+        if (this.loaded === loaded && !this.gds.settings.set(KEPT, { name, text })) {
+          this.error = `${name} is shown, but the browser could not keep it (too large, or private mode): load it again at the next visit`;
+        }
       })));
     } catch (error) {
       // The dashboard shown before stays.
