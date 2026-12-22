@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Build the Ref deployment, for the checks against flight software.
 #
-# Usage: build-ref.sh <fprime checkout> <work directory> [ccsds|fprime]
+# Usage: build-ref.sh <fprime checkout> <work directory> [ccsds|fprime|cfdp]
 # Needs fprime-util on the PATH (the fprime virtual environment). Prints nothing on
 # success; the result is <work directory>/TestDeploymentsProject/build-artifacts/Linux/Ref.
 #
@@ -9,11 +9,13 @@
 #   ccsds (default): Ref as it is, with the ComCcsds subtopology; what users run.
 #   fprime: the copy is switched to the ComFprime subtopology, the second framing
 #           configuration the checks run against.
+#   cfdp: the copy is switched from the FileHandling subtopology (FileUplink, FileDownlink) to
+#         FileHandlingCfdp (CfdpManager), wired to ComCcsds as its SDD says, on CFDP channel 0.
 set -euo pipefail
 fprime=$(cd "$1" && pwd)
 mkdir -p "$2"
 work=$(cd "$2" && pwd)
-framing=${3:-ccsds}
+variant=${3:-ccsds}
 top="$work/TestDeploymentsProject/Ref/Top"
 artifacts="$work/TestDeploymentsProject/build-artifacts/Linux/Ref"
 
@@ -27,7 +29,7 @@ rm -rf "$work"
 mkdir -p "$work"
 rsync -a --exclude .git --exclude 'build-*' --exclude '*-venv' "$fprime/" "$work/"
 
-case "$framing" in
+case "$variant" in
 ccsds) ;;
 fprime)
     sed -i 's/ComCcsds/ComFprime/g' "$top/topology.fpp" "$top/RefTopologyDefs.hpp" "$top/RefPackets.fppi"
@@ -39,8 +41,38 @@ fprime)
 #include "Svc/Subtopologies/ComFprime/Ports_ComBufferQueueEnumAc.hpp"\
 using namespace ComFprime;' "$top/RefTopologyDefs.hpp"
     ;;
+cfdp)
+    sed -i 's/FileHandling\b/FileHandlingCfdp/g' "$top/topology.fpp" "$top/RefTopologyDefs.hpp" "$top/RefPackets.fppi" "$top/RefTopology.cpp"
+    # FileHandlingCfdp has no topology ports: each port of FileHandling becomes the port of the instance that
+    # replaces it. Data products (dpCat) go down through the file request port of CfdpManager.
+    cfdp=FileHandlingCfdp.cfdpManager
+    sed -i "s/FileHandlingCfdp\.Subtopology\.fileManagerSchedIn/FileHandlingCfdp.fileManager.schedIn/
+        s/FileHandlingCfdp\.Subtopology\.fileDownlinkRun/$cfdp.run1Hz/
+        s/FileHandlingCfdp\.Subtopology\.fileDownlinkBufferSendOut/$cfdp.dataOut[0]/
+        s/FileHandlingCfdp\.Subtopology\.fileDownlinkBufferReturn/$cfdp.dataReturnIn[0]/
+        s/FileHandlingCfdp\.Subtopology\.fileUplinkBufferSendIn/$cfdp.dataIn[0]/
+        s/FileHandlingCfdp\.Subtopology\.fileUplinkBufferSendOut/$cfdp.dataInReturn[0]/
+        s/FileHandlingCfdp\.Subtopology\.fileDownlinkSendFile/$cfdp.fileIn/
+        s/FileHandlingCfdp\.Subtopology\.fileDownlinkFileComplete/$cfdp.fileDoneOut/
+        /connections ComCcsds_FileHandlingCfdp {/a\\
+      $cfdp.bufferAllocate[0] -> ComCcsds.Subtopology.commsBufferGetCallee\\
+      $cfdp.bufferDeallocate[0] -> ComCcsds.Subtopology.commsBufferSendIn" "$top/topology.fpp"
+    # The sandboxes of the two components that are gone.
+    sed -i '/FileHandlingCfdp::file\(Uplink\|Downlink\)\.configure/d' "$top/RefTopology.cpp"
+    # Telemetry: the counters of CfdpManager in place of those of the two components; the channels that
+    # repeat its parameters are left out of the packets.
+    sed -n "s/^telemetry \(PRM_[A-Z_]*\):.*/  $cfdp.\1/p" "$work/Svc/Ccsds/CfdpManager/Telemetry.fppi" > "$work/omit"
+    sed -i "s/FileHandlingCfdp\.fileUplink\.FilesReceived\$/$cfdp.ChannelTelemetry/
+        /FileHandlingCfdp\.file\(Uplink\|Downlink\)\./d
+        /^} omit {/r $work/omit" "$top/RefPackets.fppi"
+    # Room for the PDUs of one cycle (max_outgoing_pdus_per_cycle, 64): each takes a buffer of the pool of
+    # ComCcsds (50 as it is) and comes back as a message on the queue of CfdpManager (30 as it is), which
+    # asserts when full.
+    sed -i 's/\(commsFileBuffCount *= *\)30/\1130/' "$work/Svc/Subtopologies/ComCcsds/ComCcsdsConfig/ComCcsdsConfig.fpp"
+    sed -i 's/\(cfdpManager *= *\)30/\1200/' "$work/Svc/Subtopologies/FileHandlingCfdp/FileHandlingCfdpConfig/FileHandlingCfdpConfig.fpp"
+    ;;
 *)
-    echo "build-ref.sh: framing is ccsds or fprime, not \"$framing\"" >&2
+    echo "build-ref.sh: the variant is ccsds, fprime or cfdp, not \"$variant\"" >&2
     exit 2
     ;;
 esac

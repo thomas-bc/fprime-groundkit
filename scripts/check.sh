@@ -12,7 +12,8 @@
 # `ref` and `compare` need F Prime at the revision of scripts/fprime.rev. Without FPRIME it is fetched
 # into target/fprime with its tools (scripts/fprime.sh); FPRIME names another checkout that has its
 # virtual environment in fprime-venv. Ref is built from copies of the checkout, once per revision: as
-# it is (CCSDS framing, under target/ref-ccsds) and with F Prime framing (under target/ref).
+# it is (CCSDS framing, under target/ref-ccsds), with F Prime framing (under target/ref), and with
+# CfdpManager in place of FileUplink and FileDownlink (under target/ref-cfdp).
 #
 # Every Cargo command takes --locked: Cargo.lock is used as committed, never resolved again here.
 #
@@ -59,9 +60,10 @@ flight_software() {
     if [ "$revision" != "$(cat scripts/fprime.rev)" ]; then
         echo "  note: $FPRIME is at $revision, the checks are made against $(cat scripts/fprime.rev) (scripts/fprime.rev)"
     fi
-    echo "== Ref of F Prime $revision, as it is (CCSDS framing) and with F Prime framing"
+    echo "== Ref of F Prime $revision, as it is (CCSDS framing), with F Prime framing, and with CFDP"
     PATH="$venv/bin:$PATH" scripts/build-ref.sh "$FPRIME" target/ref-ccsds ccsds
     PATH="$venv/bin:$PATH" scripts/build-ref.sh "$FPRIME" target/ref fprime
+    PATH="$venv/bin:$PATH" scripts/build-ref.sh "$FPRIME" target/ref-cfdp cfdp
     ref=$PWD/target/ref-ccsds/TestDeploymentsProject/build-artifacts/Linux/Ref
     ref_fprime=$PWD/target/ref/TestDeploymentsProject/build-artifacts/Linux/Ref
 }

@@ -20,7 +20,7 @@ REF = "TestDeploymentsProject/build-artifacts/Linux/Ref"
 def pytest_collection_modifyitems(items):
     for item in items:
         names = getattr(item, "fixturenames", ())
-        level = "ref" if {"ref_bin", "ref_fprime_bin"} & set(names) else "fast"
+        level = "ref" if {"ref_bin", "ref_fprime_bin", "ref_cfdp_bin"} & set(names) else "fast"
         item.add_marker(level)
 
 
@@ -64,6 +64,12 @@ def ref_fprime_bin():
     return _built("REF_FPRIME_BIN", f"target/ref/{REF}/bin/Ref", "scripts/check.sh ref builds it")
 
 
+@pytest.fixture(scope="session")
+def ref_cfdp_bin():
+    """`Ref` built with CfdpManager in place of FileUplink and FileDownlink (CCSDS framing)."""
+    return _built("REF_CFDP_BIN", f"target/ref-cfdp/{REF}/bin/Ref", "scripts/check.sh ref builds it")
+
+
 def _dictionary(binary):
     return str(Path(binary).parent.parent / "dict" / "RefTopologyDictionary.json")
 
@@ -78,6 +84,11 @@ def dictionary():
 @pytest.fixture(scope="session")
 def dictionary_fprime(ref_fprime_bin):
     return _dictionary(ref_fprime_bin)
+
+
+@pytest.fixture(scope="session")
+def dictionary_cfdp(ref_cfdp_bin):
+    return _dictionary(ref_cfdp_bin)
 
 
 @pytest.fixture(scope="session")
