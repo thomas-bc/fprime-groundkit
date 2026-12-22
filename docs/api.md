@@ -77,7 +77,7 @@ stored `fprime.file.uplink` and `fprime.file.downlink` records.
 | `GET /dictionary?run=` | The dictionary of the run, as the file given to `--dictionary` |
 | `GET /runs` | The runs of the database: number, start, versions, plugins, first sequence number |
 | `GET /kinds` | The record kinds: `id`, `description`, `schema`, `transient` (sent to the streams, never stored), `has_entities`, `fields` (what `filter` accepts), `text_fields` (what `text` searches) |
-| `GET /records` | A page of records in sequence order: `{"records": [...], "next": "<seq>"}` |
+| `GET /records` | A page of records in sequence order: `{"records": [...], "next": "<seq>"}`; `"next": null` on the last page |
 | `GET /records/latest` | The newest record of each `id` of the kinds asked for (the current value of every channel) |
 | `GET /cursor` | The last sequence number given, and the run. Of a GDS that only serves a database (`--replay`, `--read-only`): the last one stored of that run |
 | `GET /stream` | WebSocket: stored records, then live ones |
@@ -103,7 +103,7 @@ curl "http://127.0.0.1:5000/api/v1/records?kind=fprime.event&filter=severity:eq:
 
 `next` is the cursor of the following page: pass it as `after_seq`. A filter that matches few records reads a
 bounded number of rows a page, so a page can be short, or empty, and still have a `next`; the history ends
-when `next` is absent. A parameter that does not exist, or a value that does not parse, is a 400.
+when `next` is `null`. `/records/latest` answers the same object, with `next` always `null`. A parameter that does not exist, a value that does not parse, or a `kind` no plugin registered, is a 400.
 
 ### The stream
 
@@ -142,7 +142,7 @@ takes nothing of its answer for 30 s is closed too.
 | `POST /commands` | Body `{"name": "<component>.<command>", "args": [...]}`; `args` may be an object by argument name. Any other member of the body is refused with 400 and nothing is sent. Answers `{"seq", "entity"}` of the `fprime.command` record. With `?dry_run=true` nothing is sent and the answer is `{"dry_run": true, "packet": "<base64>", "command": {...}}`. With `?deadline=<seconds>` (above 0, at most 10, the default) a command the GDS could not write to the link within that long of receiving the request is dropped: 504 `not_sent_in_time`, the record has `outcome: "rejected"` with the reason, and nothing is sent later |
 | `GET /commands/definitions`, `/events/definitions`, `/channels/definitions` | Name, identifier and argument names of each definition. The types are in `GET /dictionary` |
 | `GET /files/uplink` | The uplink queue: `paused`, `link`, `last_received` (as `link.last_received` of `GET /status`), `directory`, `cooldown` (the seconds between two packets of an upload that names none), `max_cooldown` (the most an upload may name: 60), `files` |
-| `POST /files/uplink?name=&destination=` | Queue a file; the body is its content. Also `directory`, `packets`, `chunk`, and `cooldown`: the seconds between two packets of this file, from 0 to 60, `--files-cooldown` of the GDS when absent. The answer is the transfer, with the `protocol` (`fprime` or `cfdp`) that carries it. 429 `queue_full` when 100 files or 1 GiB wait to be sent or are arriving, checked before the body is read (against its `Content-Length`) and while it arrives; the body is written to disk as it arrives |
+| `POST /files/uplink?name=&destination=` | Queue a file; the body is its content. Also `directory`, `packets` (the numbers of the data packets to send, separated by commas, from 1: packet `n` carries the bytes from `(n - 1)` times `chunk`; every packet when absent), `chunk`, and `cooldown`: the seconds between two packets of this file, from 0 to 60, `--files-cooldown` of the GDS when absent. The answer is the transfer, with the `protocol` (`fprime` or `cfdp`) that carries it. 429 `queue_full` when 100 files or 1 GiB wait to be sent or are arriving, checked before the body is read (against its `Content-Length`) and while it arrives; the body is written to disk as it arrives |
 | `POST /files/uplink/pause`, `/resume`, `/cancel-packet`, `/<id>/cancel` | Act on the queue. `pause` also cancels the file being sent (`canceled`; `resume` does not send it again). A link that is not connected pauses the queue and fails the file being sent; the queue stays paused after the link is back, until `resume` |
 | `GET /files/downlink` | The downlinks of the run and the files received whole, whatever their name, with those that lost packets, as `<name>.incomplete`: their transfer is `failed` and its `reason` names the file. A file that is being received is not among them, and any other that failed or was canceled is removed ([user-guide.md](user-guide.md#logs-and-files-of-a-run)) |
 | `GET /files/downlink/<name>` | A downlinked file |
@@ -193,5 +193,5 @@ fields and the message types it does not know.
 
 ## Python client
 
-[`python/fprime_groundkit`](../python/fprime_groundkit) wraps this API with the standard library alone: `Client` has one
-method per route, `TestApi` is the integration-test API built on it. See [python-client.md](python-client.md).
+[`python/fprime_groundkit`](../python/fprime_groundkit) wraps this API with the standard library alone: `Client` has a
+method for the routes a script uses most and `get`, `post` and `get_bytes` for the others, `TestApi` is the integration-test API built on it. See [python-client.md](python-client.md).
