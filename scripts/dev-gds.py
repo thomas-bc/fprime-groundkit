@@ -66,9 +66,9 @@ def main():
     for number in (signal.SIGTERM, signal.SIGINT):
         signal.signal(number, lambda *_: ended.set())
     # Without --link there is no link to pause, and a signal left to its default action would end this process
-    # and leave fprime-gk and Ref running.
+    # and leave fprime-gk and Ref running. Not `print`: it fails when a signal arrives while another is answered.
     for number in (signal.SIGUSR1, signal.SIGUSR2):
-        signal.signal(number, lambda *_: print("no --link: nothing to pause or resume", file=sys.stderr, flush=True))
+        signal.signal(number, lambda *_: os.write(2, b"no --link: nothing to pause or resume\n"))
     state = {"pid": os.getpid(), "directory": str(out), "gds_log": f"{out}/fprime-gk.log"}
     ref = proxy = None
     if args.replay:

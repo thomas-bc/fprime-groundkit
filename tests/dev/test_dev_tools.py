@@ -15,11 +15,11 @@ ROOT = Path(__file__).resolve().parents[2]
 NO_OP = "CdhCore.cmdDisp.CMD_NO_OP"
 
 
-def dev_gds(groundkit_bin, out, *options):
+def dev_gds(groundkit_bin, out, *options, stderr=subprocess.STDOUT):
     """`scripts/dev-gds.py` started; what it wrote to `gds.json`."""
     log = open(f"{out}/dev-gds.log", "wb")
     tool = subprocess.Popen([sys.executable, ROOT / "scripts/dev-gds.py", "--fprime-gk", groundkit_bin, "--out", f"{out}/gds", *options],
-                            cwd=ROOT, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
+                            cwd=ROOT, stdout=log, stderr=stderr, start_new_session=True)
     adopt(tool)
 
     def state():
@@ -52,30 +52,38 @@ def test_dev_gds_starts_ref_pauses_the_link_and_stops_what_it_started(groundkit_
 
 
 def test_dev_gds_without_link_goes_on_at_the_signals_that_pause_and_resume(groundkit_bin, ref_bin, out):
-    tool, state = dev_gds(groundkit_bin, out, "--", "--no-page")
+    # What it says goes to a pipe that is full, so that the second signal arrives while the first is answered.
+    read, write = os.pipe()
+    tool, state = dev_gds(groundkit_bin, out, "--", "--no-page", stderr=write)
     try:
         pids = [int(pid) for pid in subprocess.run(["pgrep", "-P", str(tool.pid)], capture_output=True, text=True).stdout.split()]
         assert len(pids) >= 2, pids  # fprime-gk, Ref
-        for number in (signal.SIGUSR1, signal.SIGUSR2):
-            tool.send_signal(number)
-        # Each signal is answered with a line, and all three are still there after it.
-        said = lambda: Path(f"{out}/dev-gds.log").read_text().count("no --link: nothing to pause or resume")  # noqa: E731
+        os.set_blocking(write, False)
         try:
-            wait_for("the two signals to be answered", lambda: said() == 2 or tool.poll() is not None, 30)
-        finally:
-            left = [pid for pid in pids if os.path.exists(f"/proc/{pid}")]
-            for pid in left if tool.poll() is not None else []:
-                for kill in (os.killpg, os.kill):
-                    try:
-                        kill(pid, signal.SIGKILL)
-                    except (ProcessLookupError, PermissionError):
-                        pass
-        assert tool.poll() is None, f"dev-gds.py ended with {tool.returncode} and left {len(left)} of the processes it started running"
+            while True:
+                os.write(write, b" " * 4096)
+        except BlockingIOError:
+            os.set_blocking(write, True)
+        os.close(write)
+        # The system call it waits in, after its number: the file 2.
+        writes = lambda: Path(f"/proc/{tool.pid}/syscall").read_text().split()[1:2] == ["0x2"]  # noqa: E731
+        tool.send_signal(signal.SIGUSR1)
+        wait_for("the answer to the first signal to wait for the pipe", writes)
+        tool.send_signal(signal.SIGUSR2)
+        said = b""
+        while said.count(b"no --link: nothing to pause or resume\n") < 2:
+            part = os.read(read, 65536)
+            assert part, f"dev-gds.py ended with {tool.wait(timeout=30)}: {said.strip().decode()}"
+            said += part
+        # Each signal is answered with a line, and all three are still there after it.
+        left = [pid for pid in pids if os.path.exists(f"/proc/{pid}")]
+        assert tool.poll() is None and left == pids, f"dev-gds.py ended with {tool.returncode} and left {len(left)} of the processes it started running"
         subprocess.run([groundkit_bin, "command-send", "--url", state["url"], NO_OP], check=True)
         tool.send_signal(signal.SIGTERM)
         assert tool.wait(timeout=30) == 0
         wait_for("fprime-gk and Ref to end", lambda: not any(os.path.exists(f"/proc/{pid}") for pid in pids))
     finally:
+        os.close(read)
         stop(tool)
 
 
