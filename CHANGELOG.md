@@ -99,6 +99,8 @@ First version.
 - `limit=0` of `GET /records` and `/records/latest` answers 400; it gave the default page of 1,000 records.
 - `groundkit_params::Param::id` is a `u64` (it was a `u32`): a parameter identifier has the size of
   `FwPrmIdType`, up to 64 bits.
+- `groundkit_dictionary::Type::Enum::constants` holds `i128` values (they were `i64`): a dictionary whose `U64`
+  enumeration has a constant above 2^63-1 loads; it was refused with `enum constant without value`.
 - A request whose `Host` is not `localhost`, a loopback address, the address of `--bind` or a name of
   `--allow-host`, or whose `Origin` is another site, answers 403.
 - `StatusHandle::warn`: a plugin adds a warning to the status.
