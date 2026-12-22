@@ -3,6 +3,8 @@ import base64
 import re
 import struct
 
+import pytest
+from fprime_groundkit import ApiError
 from playwright.sync_api import expect
 
 from lib.gds import COMMAND
@@ -257,6 +259,58 @@ def test_a_command_the_gds_refuses_has_a_history_row(page, gds):
         assert row["string"] == f"{refused}, 1, {typed}, 300" and row["outcome"].startswith("rejected"), row
 
 
+def test_a_refused_command_with_one_value_for_an_array_or_a_struct_has_a_history_row(page, gds):
+    """Any client can give one value where an array or a struct is expected: the GDS refuses it and keeps the
+    record, and the row shows the value as it was given."""
+    page.wait_for_function("() => document.querySelector('commands-tab').dataset.history === 'loaded'")
+    argument = {c["name"]: c["formalParams"][0]["name"] for c in gds.client.dictionary()["commands"] if c["formalParams"]}
+    for name, value, text in (("Ref.typeDemo.CHOICES", "x", '"x"'), ("Ref.typeDemo.CHOICES", 5, "5"),
+                              ("Ref.typeDemo.CHOICES", {"a": 1}, '{"a":1}'), ("Ref.typeDemo.CHOICE_PAIR", "x", '"x"'),
+                              ("Ref.typeDemo.CHOICE_PAIR", ["ONE"], '["ONE"]')):
+        with pytest.raises(ApiError, match="is not a"):
+            gds.client.send_command(name, {argument[name]: value})
+        expect(page.locator("#command-history tbody tr:first-child td[data-col=string]")).to_have_text(f"{name}, {text}")
+        expect(page.locator("#command-history tbody tr:first-child td[data-col=outcome]")).to_contain_text("rejected")
+        assert page.locator(".error-panel").count() == 0, page.locator(".error-panel").inner_text()
+    # The form is still there, and takes the row as far as it can.
+    page.click("#command-history tbody tr:first-child button[data-action=load]")
+    choose(page, NO_OP)
+
+
+def test_resend_of_a_history_row_does_not_depend_on_what_the_command_string_holds(page, gds):
+    """A line with one argument too many is refused; Resend of a row sends that row, not the line."""
+    gds.send(NO_OP)
+    expect(page.locator("#command-history tbody tr:first-child td[data-col=string]")).to_have_text(NO_OP)
+    page.fill("#command-string", f"{NO_OP}, extra")
+    page.press("#command-string", "Enter")
+    expect(page.locator("#command-string-error")).to_be_visible()
+    count = len(gds.records(COMMAND))
+    page.click("#command-history tbody tr:first-child button[data-action=resend]")
+    expect(page.locator("#command-message")).to_contain_text("CMD_NO_OP sent (record")
+    assert len(gds.records(COMMAND)) == count + 1
+
+
+def test_the_command_string_written_for_a_text_that_ends_with_a_backslash_is_read_back(page, gds):
+    """A backslash is written twice, so the one before the closing quote does not hide it."""
+    choose(page, "FileHandling.fileManager.MoveFile")
+    page.fill('[data-arg="sourceFileName"]', "C:\\dir\\")
+    page.fill('[data-arg="destFileName"]', "b")
+    line = page.input_value("#command-string")
+    assert line.endswith('"C:\\\\dir\\\\", "b"'), line
+    # The operator changes the last argument in the line.
+    page.fill("#command-string", line[:-2] + 'c"')
+    page.press("#command-string", "Enter")
+    expect(page.locator('[data-arg="destFileName"]')).to_have_value("c")
+    assert page.input_value('[data-arg="sourceFileName"]') == "C:\\dir\\"
+    assert page.locator("#command-string-error").count() == 0, page.locator("#command-string-error").inner_text()
+    # The history writes the text the same way, and the row gives it back to the form.
+    page.click("#command-send")
+    expect(page.locator("#command-history tbody tr:first-child td[data-col=string]")).to_have_text(line[:-2] + 'c"')
+    page.fill('[data-arg="sourceFileName"]', "")
+    page.click("#command-history tbody tr:first-child button[data-action=load]")
+    expect(page.locator('[data-arg="sourceFileName"]')).to_have_value("C:\\dir\\")
+
+
 def nothing_else_reached_ref(gds, start, sent):
     """Ref dispatched nothing since `start` but the marker command sent now, which is the one new record."""
     settled(gds)
@@ -326,6 +380,34 @@ def test_the_error_of_a_command_string_goes_when_the_form_is_used_again(page, gd
     page.click("#command-send")
     expect(page.locator("#command-message")).to_contain_text("CMD_TEST_CMD_1 sent")
     expect(page.locator("#command-string-error")).to_have_count(0)
+
+
+def test_a_command_string_with_more_than_its_type_takes_is_refused_and_sends_nothing(page, gds):
+    """A member the struct has not, more elements than the array has, a struct for one value: refused as by the
+    API, the line left as typed, where the form was sent with other values than the line showed."""
+    start, sent = settled(gds), len(flown(gds))
+    for name, line, message in (
+            ("Ref.typeDemo.CHOICE_PAIR", "Ref.typeDemo.CHOICE_PAIR, {firstchoice: RED, secondChoice: ONE}", "has no member firstchoice"),
+            ("Ref.typeDemo.CHOICES", "Ref.typeDemo.CHOICES, [ONE, ONE, RED, BLUE]", "4 elements given for an array of 2"),
+            (NO_OP_STRING, f"{NO_OP_STRING}, {{a: 1}}", "a struct is given for one value"),
+            (NO_OP_STRING, f"{NO_OP_STRING}, [a]", "an array is given for one value")):
+        for shown in (name, NO_OP):
+            choose(page, shown)
+            page.fill("#command-string", line)
+            page.press("#command-string", "Tab")
+            page.click("#command-send")
+            expect(page.locator("#command-message")).to_be_visible()
+            assert len(flown(gds)) == sent, f"{line!r} then the send button: a command went out"
+            expect(page.locator("#command-string-error")).to_contain_text(message)
+            assert page.input_value("#command-string") == line
+            assert page.input_value("#command-select") == shown
+    # A member or an element left out keeps what the form holds, as before.
+    choose(page, "Ref.typeDemo.CHOICES")
+    page.fill("#command-string", "Ref.typeDemo.CHOICES, [RED]")
+    page.press("#command-string", "Tab")
+    expect(page.locator("#command-string")).to_have_value("Ref.typeDemo.CHOICES, [RED, ONE]")
+    assert page.locator("#command-string-error").count() == 0
+    nothing_else_reached_ref(gds, start, sent)
 
 
 def test_a_history_row_loaded_is_selected_in_the_list_and_a_boolean_is_a_list(page, gds):

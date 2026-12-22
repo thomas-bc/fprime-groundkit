@@ -45,13 +45,19 @@ function fromRecord(type, value) {
 const FILL_NEEDED = "<FILL-VALUE>";
 const COMMAND_FORMAT_SPEC = "FULL_COMMAND_NAME[[[, ARG1], ARG2], ...] where ARGN is a decimal number, quoted string, or an enumerated constant";
 
+// A text in double quotes: a backslash and a quote of the text have a backslash before them, so the line is
+// read back as the text whatever it ends with.
+function quoted(text) {
+  return `"${String(text).replace(/[\\"]/g, "\\$&")}"`;
+}
+
 function lineText(type, state) {
   switch (type.kind) {
     case "array": return `[${state.map((item) => lineText(type.element, item)).join(", ")}]`;
     case "struct":
       return `{${type.members.map((m) => `${m.name}: ${m.count === null ? lineText(m.type, state[m.name])
         : `[${state[m.name].map((item) => lineText(m.type, item)).join(", ")}]`}`).join(", ")}}`;
-    case "string": return `"${String(state ?? "").replace(/"/g, '\\"')}"`;
+    case "string": return quoted(state ?? "");
   }
   if (state === null || state === "") return FILL_NEEDED;
   if (type.kind === "bool") {
@@ -75,7 +81,7 @@ function lineTokens(text) {
       let out = "";
       for (at += 1; text[at] !== '"'; at += 1) {
         if (at >= text.length) fail();
-        if (text[at] === "\\" && text[at + 1] === '"') at += 1;
+        if (text[at] === "\\" && (text[at + 1] === '"' || text[at + 1] === "\\")) at += 1;
         out += text[at];
       }
       at += 1;
@@ -131,12 +137,16 @@ function shown(type, value) {
   if (typeof value === "string" && type && type.kind === "integer") {
     try { return String(BigInt(value)); } catch (e) { return value; }
   }
+  // A refused command can hold one value where its type has several: it is shown as it was given.
+  const list = (element, items) => (Array.isArray(items)
+    ? `[${items.map((item) => shown(element, item)).join(", ")}]` : JSON.stringify(items));
   switch (type && type.kind) {
-    case "array": return `[${value.map((item) => shown(type.element, item)).join(", ")}]`;
+    case "array": return list(type.element, value);
     case "struct":
+      if (typeof value !== "object" || Array.isArray(value)) return JSON.stringify(value);
       return `{${type.members.map((m) => `${m.name}: ${m.count === null ? shown(m.type, value[m.name])
-        : `[${(value[m.name] || []).map((item) => shown(m.type, item)).join(", ")}]`}`).join(", ")}}`;
-    case "string": return `"${String(value).replace(/"/g, '\\"')}"`;
+        : list(m.type, value[m.name] ?? [])}`).join(", ")}}`;
+    case "string": return quoted(value);
     default: return String(value);
   }
 }
@@ -180,6 +190,30 @@ function assign(type, holder, key, given) {
     default:
       if (given === null || given === undefined) throw new TypeError("no value");
       holder[key] = fromRecord(type, given);
+  }
+}
+
+// What a value of a `Command String` holds that its type does not take: a member the struct has not, more
+// elements than the array has, an array or a struct for one value. Null when it holds none: a member or an
+// element left out is not one.
+function surplus(type, given, path) {
+  if (given === null || typeof given !== "object") return null;
+  const first = (found) => found.find(Boolean) ?? null;
+  const elements = (element, size, values, at) => {
+    if (!Array.isArray(values)) return values !== null && typeof values === "object" ? `${at}: a struct is given for an array` : null;
+    if (values.length > size) return `${at}: ${values.length} elements given for an array of ${size}`;
+    return first(values.map((value, i) => surplus(element, value, `${at}[${i}]`)));
+  };
+  switch (type.kind) {
+    case "array": return elements(type.element, type.size, given, path);
+    case "struct": {
+      if (Array.isArray(given)) return `${path}: an array is given for a struct`;
+      const unknown = Object.keys(given).find((name) => !type.members.some((m) => m.name === name));
+      if (unknown !== undefined) return `${path}: ${type.name} has no member ${unknown}`;
+      return first(type.members.map((m) => (m.count === null ? surplus(m.type, given[m.name], `${path}.${m.name}`)
+        : elements(m.type, m.count, given[m.name], `${path}.${m.name}`))));
+    }
+    default: return `${path}: ${Array.isArray(given) ? "an array" : "a struct"} is given for one value`;
   }
 }
 
@@ -373,6 +407,13 @@ class CommandsTab extends LitElement {
       this.lineError = `${command.name} takes ${command.params.length} arguments, ${tokens.length - 1} given`;
       return;
     }
+    // A value its type does not take: refused as by the API, the line left as typed. The form would be sent
+    // without it, with other values than the line shows.
+    const refused = command.params.map((p, i) => surplus(p.type, tokens[i + 1], p.name)).find(Boolean);
+    if (refused) {
+      this.lineError = `${command.name}: argument ${refused}`;
+      return;
+    }
     // A value the line gives goes to the form of its command; an element or member it does not give keeps
     // what that form holds. A line that leaves an argument out is taken only for the command shown: its
     // values go to the form, the input shows the line of the form (a name alone stays as typed, as on the
@@ -435,9 +476,11 @@ class CommandsTab extends LitElement {
     if (!changed || this.lineRefused) this.send();
   }
 
-  async send(request = this.selected ? this.request() : null) {
-    if (!this.selected && !request) return;
-    if (this.lineRefused) {
+  // Send the form, or `resent`, the request of a history row, which does not depend on the Command String.
+  async send(resent = null) {
+    const request = resent || (this.selected ? this.request() : null);
+    if (!request && !this.selected) return;
+    if (!resent && this.lineRefused) {
       this.message = { error: true, text: "Nothing was sent: the Command String is not a command with its arguments" };
       return;
     }
