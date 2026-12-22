@@ -171,6 +171,8 @@ First version.
 - Sequences: the editor of a page loaded on the Sequences tab measures its column of line numbers again once
   its style sheets are applied. Made before them (in Firefox, each time), it kept a column as wide as the
   editor, and the text written was out of view.
+- Sequences: `Uplink` says that the file is queued and not sent, and why, when the uplink queue is paused or
+  the link is not connected; it said `Uplinking to ...` whatever the queue did.
 - Dashboard from a JSON definition file; a project adds widget types.
 - Dashboard: a definition is refused when the `args` of a command widget hold a whole number beyond 2^53 or
   `-0` as a number, with a message that asks for it as text: the button sent another value (`9007199254740993`
