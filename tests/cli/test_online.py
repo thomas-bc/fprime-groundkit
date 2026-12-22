@@ -1,5 +1,6 @@
 """The subcommands of `fprime-gk` that talk to a running GDS, against Ref: what they print, where, and how they end."""
 import json
+import shutil
 import socket
 import struct
 import subprocess
@@ -164,6 +165,67 @@ def test_a_wait_ends_on_the_opcode_the_flight_software_does_not_know(groundkit_b
         printed, errors = waiting.communicate(timeout=20)
         answer = json.loads(printed)["body"]
         assert waiting.returncode == 1 and answer["name"] == "T.d.InvalidCommand" and answer["args"]["opcode"] == 0x100, (printed, errors)
+    finally:
+        link.close()
+        gds.stop()
+
+
+def test_a_wait_takes_an_outcome_that_storage_did_not_keep(groundkit_bin, out):
+    """The run directory is removed: storage has failed, and a record is given once to the streams that are
+    open and can not be read again. The wait reads the stream it opened before the send."""
+    dictionary = json.loads((Path(__file__).resolve().parents[1] / "data/dictionary.json").read_text())
+    opcode = {"name": "opcode", "type": {"name": "U32", "kind": "integer", "size": 32, "signed": False}, "ref": False}
+    dictionary["events"].append({"name": "T.d.OpCodeCompleted", "severity": "COMMAND", "formalParams": [opcode],
+                                 "id": 0x302, "format": "OpCodeCompleted {}"})
+    Path(out, "dictionary.json").write_text(json.dumps(dictionary))
+
+    def completed(seconds):
+        packet = struct.pack(">HIHBII", 2, 0x302, 2, 0, seconds, 0) + struct.pack(">I", 0x100)
+        head = struct.pack(">II", 0xDEADBEEF, len(packet)) + packet
+        return head + struct.pack(">I", zlib.crc32(head))
+
+    def link_is_up():
+        try:
+            return gds.send("T.c.NO_OP")
+        except Exception:
+            return None
+
+    def answer(seconds):
+        """A completion, once the GDS has numbered it."""
+        before = gds.client.cursor()
+        link.sendall(completed(seconds))
+        wait_for("the completion", lambda: gds.client.cursor() > before)
+
+    gds = Gds(groundkit_bin, out, "--framing", "fprime", dictionary=f"{out}/dictionary.json")
+    link = socket.create_connection(("127.0.0.1", gds.link_port))
+    try:
+        wait_for("the link", link_is_up)
+        answer(100)
+        wait_for("the completion stored", lambda: [r for r in gds.records(EVENT) if r["stored"]])
+        shutil.rmtree(gds.run_dir())
+        # A record makes the GDS find it; not a send, which would be outstanding in what is stored of it.
+        answer(101)
+        wait_for("storage reported as failed", lambda: gds.client.status()["storage"]["state"].startswith("failed"))
+        link.setblocking(False)
+        while True:  # what the GDS sent until now
+            try:
+                link.recv(65536)
+            except BlockingIOError:
+                break
+        link.setblocking(True)
+        command = [gds.binary, "command-send", "--url", gds.url, "T.c.NO_OP", "--wait", "30", "--json"]
+        waiting = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, cwd=out)
+        link.settimeout(30)
+        try:
+            assert link.recv(65536), "the link is open"
+        except TimeoutError:
+            waiting.kill()
+            raise AssertionError(("the command of the wait did not reach the link", waiting.communicate()))
+        link.sendall(completed(102))
+        printed, errors = waiting.communicate(timeout=60)
+        assert waiting.returncode == 0, (printed, errors)
+        outcome = json.loads(printed)
+        assert outcome["body"]["name"] == "T.d.OpCodeCompleted" and outcome["stored"] is False, printed
     finally:
         link.close()
         gds.stop()
