@@ -5,7 +5,7 @@ import { LitElement, html } from "/ui/lit.js";
 const KIND = "fprime.channel";
 const STALE = 60000; // milliseconds after which the sample shown is marked as old
 
-// Whether a sample is old: the GDS received it more than a minute ago. A channel sent on change only
+// Whether a sample is old: the GDS received it more than a minute ago (`now` is the time of the GDS). A channel sent on change only
 // grows old while its value holds; one sent periodically grows old when it stops arriving.
 export function stale(record, now = Date.now()) {
   return now - Date.parse(record.ground_time) > STALE;
@@ -61,7 +61,7 @@ class ChannelsTab extends LitElement {
       // How long ago the GDS received the sample shown: a channel that stopped arriving grows old.
       // An old sample is marked, in the live run: in a stored run every sample is old.
       { key: "age", title: "Age", class: "nowrap mono", text: ({ r }) => (r ? format.age(r.ground_time) : ""),
-        cell: ({ r }) => (!r ? "" : this.gds.run.live && stale(r)
+        cell: ({ r }) => (!r ? "" : this.gds.run.live && stale(r, this.gds.clock.now())
           ? html`<span class="stale" title="No sample of this channel for more than a minute">${format.age(r.ground_time)} · stale</span>`
           : format.age(r.ground_time)),
         rank: ({ r }) => (r ? -Date.parse(r.ground_time) : -Infinity) },

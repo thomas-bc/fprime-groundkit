@@ -214,6 +214,7 @@ The shell (`crates/groundkit-shell/ui/shell.js`) sets the property `gds` of ever
 | `gds.dictionary`, `gds.types` | The dictionary of the run shown and its type lookup |
 | `gds.run` | `{ number, live }`: the run shown and whether it is the live one |
 | `gds.status` | The status of the GDS, refreshed every second, with `subscribe(callback)` |
+| `gds.clock.now()` | The time of the GDS in milliseconds, for what is compared with a ground time: the clock of the browser, corrected by the difference measured when the page was loaded |
 | `gds.format` | Shared formatting: times, identifiers, values, ages, the table filter |
 | `gds.settings` | Values kept by the browser across reloads |
 | `gds.tabs`, `gds.version` | The tabs registered; the answer of `/api/v1/version` |

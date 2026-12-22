@@ -27,9 +27,26 @@ let liveRun = null;
 let kinds = new Set(); // the record kinds the plugins of this GDS registered
 const NOTICE = "gds.notice";
 
+// The clock of the GDS, for what is compared with a ground time (the age of a sample): the clock of this
+// computer may differ from it. The difference is measured once, from the `Date` of the first `/status`
+// answer that came within a second; until then, and when it is under 2 s (the header counts whole
+// seconds), the clock of this computer is used as it is.
+const clock = {
+  offset: null, // milliseconds to add to the clock of this computer; null until measured
+  now() { return Date.now() + (this.offset || 0); },
+  measure(sent, received, date) {
+    const time = Date.parse(date);
+    if (this.offset !== null || Number.isNaN(time) || received - sent > 1000) return;
+    const offset = time + 500 - (sent + received) / 2;
+    this.offset = Math.abs(offset) < 2000 ? 0 : offset;
+  },
+};
+
 async function request(path, options = {}) {
   const headers = liveRun === null ? options.headers : { ...options.headers, "x-groundkit-run": liveRun };
+  const sent = Date.now();
   const response = await fetch("/api/v1" + path, { ...options, headers });
+  if (path === "/status" && response.ok) clock.measure(sent, Date.now(), response.headers.get("date"));
   let body = null;
   try { body = await response.json(); } catch { /* an answer without JSON */ }
   if (!response.ok) {
@@ -194,7 +211,7 @@ const format = {
     return String(value);
   },
   // The time since an ISO time, in the largest unit that fits: "4 s", "12 min", "3 h", "2 d".
-  age(iso, now = Date.now()) {
+  age(iso, now = clock.now()) {
     const seconds = Math.max(0, Math.floor((now - Date.parse(iso)) / 1000));
     if (seconds < 120) return `${seconds} s`;
     if (seconds < 7200) return `${Math.floor(seconds / 60)} min`;
@@ -312,7 +329,7 @@ const settings = {
   },
 };
 
-export const gds = { api, records, format, status, settings, run: { number: null, live: true }, dictionary: null, types: null, version: null, tabs: [] };
+export const gds = { api, records, format, status, clock, settings, run: { number: null, live: true }, dictionary: null, types: null, version: null, tabs: [] };
 window.gds = gds;
 
 // ---- shared elements ------------------------------------------------------------------
