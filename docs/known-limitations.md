@@ -103,11 +103,11 @@ as failed, and the flight software has to be started again. Measured on `Ref`, o
   are open at a time; the next one is refused with status 503.
 - The packets of a file transfer (`fprime.file.packet`) are not stored: they cannot be read again, and their
   sequence numbers are gaps in the history ([api.md](api.md#records)).
-- Opening an existing database takes time in proportion to its size: its integrity is checked first (STO-15),
-  which reads the whole file, and nothing is served until that ends. `--replay` of a database of 8.1 GB
-  (30 million records) answers after 21 s when the file is in the cache of the operating system, and the check
-  alone took 66 s when it was not; without the check the same start takes 0.04 s. `--read-only` and a
-  `--database` that already holds runs make the same check.
+- Opening an existing database takes time in proportion to its size: its integrity is checked first (STO-15,
+  SQLite's `PRAGMA quick_check`), which reads the whole file, and nothing is served until that ends. `--replay`
+  of a database of 8.1 GB (30 million records) answers after 21 s when the file is in the cache of the operating
+  system, and the check alone took 66 s when it was not; without the check the same start takes 0.04 s.
+  `--read-only` and a `--database` that already holds runs make the same check.
 
 ## The page
 
