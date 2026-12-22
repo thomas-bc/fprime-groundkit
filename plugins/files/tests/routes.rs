@@ -987,6 +987,58 @@ async fn an_upload_that_does_not_end_well_leaves_no_file_and_no_transfer() {
     server.healthy();
 }
 
+/// The queue is not kept from one run to the next: the copy of an upload that still waits when the GDS
+/// stops is removed, and an upload that ends after that is refused.
+#[tokio::test]
+async fn an_upload_that_waits_when_the_gds_stops_leaves_no_copy() {
+    let server = Server::start("stopped", &[]).await;
+    assert_eq!(server.post("/uplink/pause").await.0, 200);
+    let upload = || server.upload(&[("name", "a.bin"), ("destination", "/a.bin")], &[7; 3000]);
+    let (status, answer) = upload().await;
+    assert_eq!((status, answer["state"].as_str()), (200, Some("queued")), "{answer}");
+    assert_eq!(names(&server.store.join("uplink")).len(), 1);
+    server.gds.core.stop().await.unwrap();
+    assert_eq!(names(&server.store.join("uplink")), Vec::<String>::new());
+    let (status, message) = upload().await;
+    assert!(status == 503 && message.as_str().unwrap().contains("has stopped"), "{status} {message}");
+    assert_eq!(names(&server.store.join("uplink")), Vec::<String>::new());
+}
+
+/// A client sends the whole file before it reads the answer. A refusal is answered at once, and what
+/// the client still sends is read: the connection is not closed under it, and serves the next request.
+#[tokio::test]
+async fn a_refused_upload_is_read_to_its_end_and_the_connection_stays_open() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let server = Server::start("refused", &[("max-upload-bytes", "100")]).await;
+    let address = server.api.strip_prefix("http://").unwrap().split('/').next().unwrap().to_string();
+    let mut client = tokio::net::TcpStream::connect(&address).await.unwrap();
+    // More than the buffers of both ends of the connection hold.
+    let content = vec![7; 16 << 20];
+    let head = format!(
+        "POST /api/v1/files/uplink?name=a.bin&destination=a.bin HTTP/1.1\r\nHost: {address}\r\nContent-Length: {}\r\n\r\n",
+        content.len()
+    );
+    client.write_all(head.as_bytes()).await.unwrap();
+    client.write_all(&content).await.expect("the file is read to its end");
+    client.write_all(format!("GET /api/v1/files/uplink HTTP/1.1\r\nHost: {address}\r\n\r\n").as_bytes()).await.unwrap();
+    let mut answers = Vec::new();
+    let both = async {
+        while !String::from_utf8_lossy(&answers).contains("\"paused\"") {
+            let mut part = [0; 4096];
+            match client.read(&mut part).await {
+                Ok(read) if read > 0 => answers.extend_from_slice(&part[..read]),
+                _ => break,
+            }
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(15), both).await.expect("the connection answers");
+    let answers = String::from_utf8_lossy(&answers);
+    assert!(answers.starts_with("HTTP/1.1 413") && answers.contains("larger than 100 bytes"), "{answers}");
+    assert!(answers.contains("HTTP/1.1 200") && answers.contains("\"paused\""), "{answers}");
+    assert!(names(&server.store.join("uplink")).is_empty());
+    server.healthy();
+}
+
 /// The files that wait to be sent are copies on the disk of the GDS: their number is bounded.
 #[tokio::test]
 async fn an_upload_is_refused_when_the_queue_is_full() {

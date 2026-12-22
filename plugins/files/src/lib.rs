@@ -381,6 +381,8 @@ pub(crate) struct State {
     pub uplinks: Vec<Transfer>,
     /// The bytes of the uploads whose content is arriving: they count as bytes of the queue.
     pub staging: u64,
+    /// The uplink handler has stopped: nothing sends a file that would join the queue now.
+    pub stopped: bool,
     pub downlinks: Vec<Transfer>,
 }
 

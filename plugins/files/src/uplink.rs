@@ -134,6 +134,25 @@ enum Stop {
     LinkLost,
 }
 
+/// The queue is in memory only: when the handler stops, however it does, the copies of the uplinks that
+/// have not ended are removed, since no later run would send or remove them.
+struct Stopped {
+    shared: Arc<Shared>,
+    directory: Option<std::path::PathBuf>,
+}
+
+impl Drop for Stopped {
+    fn drop(&mut self) {
+        let mut state = self.shared.state();
+        state.stopped = true;
+        for transfer in state.uplinks.iter().filter(|t| !t.ended()) {
+            if let Some(directory) = &self.directory {
+                let _ = std::fs::remove_file(directory.join(&transfer.id));
+            }
+        }
+    }
+}
+
 #[async_trait]
 impl Handler for UplinkHandler {
     fn subscription(&self) -> Filter {
@@ -143,6 +162,7 @@ impl Handler for UplinkHandler {
 
     async fn run(mut self: Box<Self>, ctx: Context, mut records: RecordStream) -> Result<()> {
         self.options.in_run(&ctx);
+        let _stopped = Stopped { shared: self.shared.clone(), directory: self.options.uplink_dir().ok() };
         if let Some(hint) = crate::protocol_hint(&ctx.dictionary, self.options.cfdp.is_some()) {
             tracing::warn!("{hint}");
             ctx.status.warn(&hint);
