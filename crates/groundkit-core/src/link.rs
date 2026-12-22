@@ -357,6 +357,10 @@ impl Downlink {
                     _ = shutdown.cancelled() => return,
                 }
             }
+            // Enabled again: waiting for a connection, as at the start.
+            if shared.status.link() == LinkState::Disabled {
+                self.link.set_state(LinkState::Disconnected, None, None);
+            }
             let connected = tokio::select! {
                 c = adapter.connect() => c,
                 _ = enabled.changed() => continue,

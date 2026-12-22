@@ -228,6 +228,8 @@ First version.
 - `limit=0` of `GET /records` and `/records/latest` answers 400; it gave the default page of 1,000 records.
 - `POST /link` with `{"enabled": true}` on a link that is enabled changes nothing; it closed the connection and
   opened it again, which paused the uplink queue.
+- A link enabled again is `disconnected` in `GET /status` at once; it stayed `disabled` until the flight
+  software connected.
 - `filter` on a field of type `text` compares text: `eq:7` no longer matches `007`, and `eq:nan` finds `nan`.
 - `GET /records` with `text` or `filter`: a full page still has a `next` when the rows read for it reached
   their bound; the history ended there.
