@@ -106,7 +106,7 @@ class Client:
         path, as with the Python GDS; the directory of `path` is not sent. A file of the same
         name still in the queue is waited for (`wait` seconds): the Python GDS queues it behind.
         Without a destination nothing is sent and `ValueError` is raised, as `fprime-gk file-uplink` refuses it.
-        `cooldown` is the seconds between two packets of this file; the one of the GDS when None.
+        `cooldown` is the seconds between two packets of this file, at most 60; the one of the GDS when None.
         """
         path = str(path)
         name = os.path.basename(path)

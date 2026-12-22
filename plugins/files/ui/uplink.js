@@ -1,9 +1,6 @@
 // The Uplink tab: stage files, choose a destination, begin the uplink and control the queue (FIL-1, FIL-4).
 import { FilesTab, html, columns, rowClass } from "./common.js";
 
-// The largest time between two packets the field takes; the API takes more.
-const MAX_COOLDOWN = 60;
-
 // A file chosen and not yet sent to the GDS, in the columns of a transfer.
 const staged = (file, destination, packets) => ({ file, destination, packets, source: file.name, state: "NOT STARTED", size: 0, done: 0, staged: true });
 
@@ -42,11 +39,12 @@ class GroundkitUplink extends FilesTab {
     this.editing = null;
   }
 
-  // The seconds typed in "Seconds between packets": "" (the value of the GDS) or a number from 0 to MAX_COOLDOWN.
+  // The seconds typed in "Seconds between packets": "" (the value of the GDS) or a number from 0 to the most the GDS takes.
   cooldown() {
+    const most = (this.data || {}).max_cooldown;
     const text = this.renderRoot.querySelector("#cooldown").value.trim();
-    const valid = text === "" || (/^(\d+\.?\d*|\.\d+)$/.test(text) && Number(text) <= MAX_COOLDOWN);
-    this.cooldownError = valid ? "" : "Seconds between packets: a number from 0 to " + MAX_COOLDOWN;
+    const valid = text === "" || (/^(\d+\.?\d*|\.\d+)$/.test(text) && Number(text) <= most);
+    this.cooldownError = valid ? "" : "Seconds between packets: a number from 0 to " + most;
     return valid ? text : null;
   }
 
@@ -95,7 +93,7 @@ class GroundkitUplink extends FilesTab {
       <div class="toolbar">
         <label>Destination Folder <input id="directory" title="Destination folder path on the spacecraft where files will be uploaded" placeholder="/path/to/destination/folder"></label>
         <label>Seconds between packets <input id="cooldown" type="text" inputmode="decimal" size="6" class=${this.cooldownError ? "invalid" : ""}
-          aria-invalid=${this.cooldownError ? "true" : "false"} aria-describedby="cooldown-error" title="Seconds between two packets of the files uplinked from this page, from 0 to ${MAX_COOLDOWN}"
+          aria-invalid=${this.cooldownError ? "true" : "false"} aria-describedby="cooldown-error" title="Seconds between two packets of the files uplinked from this page, from 0 to ${data.max_cooldown}"
           .value=${data.cooldown === undefined ? "" : String(data.cooldown)} @input=${() => this.cooldown()}></label>
         <span class="error-text" id="cooldown-error" role="alert">${this.cooldownError}</span>
         <button id="files-add" title="Select files to upload" @click=${() => this.renderRoot.querySelector("#files").click()}>Add Files</button>

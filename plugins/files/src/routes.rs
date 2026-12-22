@@ -46,6 +46,7 @@ fn queue_json(ctx: &Context, shared: &Shared, state: &State) -> Value {
         "directory": shared.options(ctx).ok().and_then(|options| options.uplink_dir().ok()),
         // Seconds between two packets of an upload that names none.
         "cooldown": shared.options(ctx).ok().map(|options| options.cooldown.as_secs_f64()),
+        "max_cooldown": crate::MAX_COOLDOWN,
         "files": state.uplinks.iter().map(Transfer::to_json).collect::<Vec<_>>(),
     })
 }
@@ -120,8 +121,8 @@ impl Upload {
         }
         // Before the file is staged or anything is sent: a data packet the framing does not carry.
         fits(self.chunk.unwrap_or(options.chunk))?;
-        let cooldown = self.cooldown.map(|cooldown| groundkit_core::options::seconds("cooldown", cooldown));
-        let cooldown = cooldown.transpose().map_err(|_| "cooldown: a number of seconds, not negative, at most 1e9")?;
+        let cooldown = self.cooldown.map(|seconds| crate::cooldown("cooldown", seconds));
+        let cooldown = cooldown.transpose().map_err(|refused| refused.to_string())?;
         Ok(Transfer {
             name,
             source,

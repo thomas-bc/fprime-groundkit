@@ -62,6 +62,19 @@ pub(crate) struct Options {
     pub cfdp: Option<cfdp::Entities>,
 }
 
+/// Seconds between two uplink packets when none are given: `Ref` queues ten packets, so half a second of them.
+pub const COOLDOWN: f64 = 0.05;
+/// The longest time between two uplink packets, for the option, an upload request and the page.
+pub const MAX_COOLDOWN: f64 = 60.0;
+
+/// The time between two uplink packets from a number of seconds, or what is wrong with it under the name `option`.
+pub fn cooldown(option: &str, seconds: f64) -> Result<Duration> {
+    match groundkit_core::options::seconds(option, seconds) {
+        Ok(duration) if seconds <= MAX_COOLDOWN => Ok(duration),
+        _ => Err(Error::Config(format!("{option}: {seconds} is not between 0 and {MAX_COOLDOWN} seconds"))),
+    }
+}
+
 impl Options {
     fn read(config: &PluginConfig, default_directory: &Option<PathBuf>) -> Result<Options> {
         let directory = config.get("directory").map(PathBuf::from).or_else(|| default_directory.clone());
@@ -95,7 +108,7 @@ impl Options {
         Ok(Options {
             directory,
             chunk: usize::from(chunk),
-            cooldown: seconds("cooldown", 0.05)?,
+            cooldown: cooldown("cooldown", config.parse_optional("cooldown")?.unwrap_or(COOLDOWN))?,
             timeout,
             max_upload: max_upload as usize,
             cfdp,
@@ -535,7 +548,7 @@ impl Plugin for FilesPlugin {
                     "Bytes of file data per uplink packet (default: 256; 981 with protocol cfdp)",
                     None,
                 ),
-                option("cooldown", "Seconds between two uplink packets", Some("0.05")),
+                option("cooldown", "Seconds between two uplink packets, at most 60", Some("0.05")),
                 option("timeout", "Seconds without progress after which a transfer fails", Some("20")),
                 option("max-upload-bytes", "Largest file accepted for uplink", Some("67108864")),
                 option("cfdp-ground-entity", "CFDP entity id of the ground", Some("100")),
@@ -708,8 +721,18 @@ mod tests {
         let half = std::time::Duration::from_millis(500);
         assert_eq!(read("cooldown", "0.5").unwrap(), (256, half, std::time::Duration::from_secs(20)));
         assert_eq!(read("chunk-size", "65535").unwrap().0, 65535);
-        // As given: five packets a second short of the ten the uplink queue of Ref holds.
-        assert_eq!(read("chunk-size", "256").unwrap().1, std::time::Duration::from_millis(50));
+        // As given, and the most: 60 s is taken, more is not.
+        assert_eq!(read("chunk-size", "256").unwrap().1, std::time::Duration::from_secs_f64(super::COOLDOWN));
+        // What `--help` shows as the default is the number used.
+        let shown = groundkit_core::Plugin::manifest(&super::FilesPlugin::default())
+            .options
+            .iter()
+            .find(|option| option.name == "cooldown")
+            .unwrap()
+            .default;
+        assert_eq!(shown, Some(super::COOLDOWN.to_string().as_str()));
+        assert_eq!(read("cooldown", "60").unwrap().1, std::time::Duration::from_secs(60));
+        assert!(read("cooldown", "60.5").unwrap_err().to_string().contains("between 0 and 60 seconds"));
     }
 
     #[test]

@@ -86,7 +86,7 @@ First version.
   `deframer` takes the peer, `framer` and `trial_framer` take nothing. `Adapter::app_arguments` tells
   `--app` how a local flight application reaches the adapter. `StatusHandle::link` gives a `LinkState`.
 - File uplink: the pause between two packets is 0.05 s as given (`--files-cooldown`), short of the queue of
-  ten of `Ref`; an upload names its own with `cooldown` of `POST /files/uplink`, `--file-uplink-cooldown` of
+  ten of `Ref`, and 60 s at most; an upload names its own with `cooldown` of `POST /files/uplink`, `--file-uplink-cooldown` of
   `fprime-gk file-uplink`, `cooldown=` of `Client.upload`, or `Seconds between packets` of the Uplink tab.
 - Files: a downlink is written under `.partial/` until it is finished and removed when it fails or is
   canceled, so a finished file of any name is listed; an upload is written to disk as it arrives and answers

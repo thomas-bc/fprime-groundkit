@@ -90,7 +90,9 @@ impl Subcommand for FileUplink {
                     .long("file-uplink-cooldown")
                     .value_name("SECONDS")
                     .value_parser(groundkit_core::clap::value_parser!(f64))
-                    .help("Seconds between two packets of this uplink [default: the one of the running GDS]"),
+                    .help(
+                        "Seconds between two packets of this uplink, at most 60 [default: the one of the running GDS]",
+                    ),
             )
     }
 
@@ -165,7 +167,7 @@ fn request(args: &ArgMatches) -> Result<std::result::Result<Request, String>> {
         query.push(("chunk", chunk.to_string()));
     }
     if let Some(cooldown) = args.try_get_one::<f64>("file-uplink-cooldown").ok().flatten() {
-        if let Err(Error::Config(wrong)) = groundkit_core::options::seconds("--file-uplink-cooldown", *cooldown) {
+        if let Err(Error::Config(wrong)) = crate::cooldown("--file-uplink-cooldown", *cooldown) {
             return Ok(Err(format!("Error starting file uplink: {wrong}")));
         }
         query.push(("cooldown", cooldown.to_string()));
@@ -421,7 +423,7 @@ mod tests {
             assert!(refused.contains("--timeout"), "{refused}");
         }
         assert_eq!(asked(&[file, "/a", "--timeout=1.5"]).unwrap().timeout, Duration::from_millis(1500));
-        for cooldown in ["-1", "NaN", "inf", "1e19"] {
+        for cooldown in ["-1", "NaN", "inf", "1e19", "60.5"] {
             let refused = asked(&[file, "/a", &format!("--file-uplink-cooldown={cooldown}")]).unwrap_err();
             assert!(refused.starts_with("Error starting file uplink: --file-uplink-cooldown"), "{refused}");
         }
