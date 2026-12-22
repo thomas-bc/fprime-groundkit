@@ -40,7 +40,7 @@ impl Plugin for DataProductsPlugin {
             name: PLUGIN,
             version: env!("CARGO_PKG_VERSION"),
             options: vec![
-                option(OPTION_DIR, "Directory watched for data product files (*.fdp)", None),
+                option(OPTION_DIR, "Directory watched for data product files (*.fdp, *.fdp.<n>)", None),
                 option(OPTION_SETTLE_MS, "Time a file must keep its size before it is indexed, in ms", Some("2000")),
                 option(OPTION_MAX_BYTES, "Largest data product read, in bytes", Some("268435456")),
                 option(OPTION_MAX_RECORDS, "Most records decoded from one data product", Some("100000")),

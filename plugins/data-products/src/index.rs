@@ -226,7 +226,14 @@ impl Index {
         Index { options, files: HashMap::new(), products: BTreeMap::new() }
     }
 
-    /// Regular files named `*.fdp` under `dir`; symbolic links are not followed and a downlink
+    /// Whether a file of this name is a product: `*.fdp`, and `*.fdp.<n>`, the name a downlink
+    /// takes when its own is already a file of the directory.
+    fn named_as_product(name: &str) -> bool {
+        let numbered = name.rsplit_once('.').filter(|(_, n)| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()));
+        numbered.map_or(name, |(stem, _)| stem).ends_with(".fdp")
+    }
+
+    /// Regular files named `*.fdp` or `*.fdp.<n>` under `dir`; symbolic links are not followed and a downlink
     /// that is still being received (`PARTIAL`) is not a file yet (DP-6).
     fn list(dir: &Path, prefix: &str, depth: usize, out: &mut Vec<(String, std::fs::Metadata)>) {
         let Ok(entries) = std::fs::read_dir(dir) else { return };
@@ -241,7 +248,7 @@ impl Index {
             }
             if meta.is_dir() && depth < MAX_DEPTH {
                 Index::list(&entry.path(), &relative, depth + 1, out);
-            } else if meta.is_file() && name.ends_with(".fdp") {
+            } else if meta.is_file() && Index::named_as_product(&name) {
                 out.push((relative, meta));
             }
         }

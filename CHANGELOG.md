@@ -452,6 +452,8 @@ First version.
 - Data products: a downlink that is still being received (under `.partial/` of the watched directory) is not
   indexed. Half of a file was listed as an invalid product when its packets came further apart than
   `--data-products-settle-ms`, and `await_data_product` of the Python client returned it.
+- Data products: a file named `*.fdp.<n>` is indexed too. A second product downlinked under a name already
+  taken is saved as `<name>.fdp.1` and was not listed.
 - Uplink with file packets: a file for a destination whose previous file the flight software has not answered
   for yet waits for that answer (2 s at most), so each of two uplinks to one destination gets its own outcome.
 - Uplink with file packets: every file of the queue waits for the answer of the flight software about the one

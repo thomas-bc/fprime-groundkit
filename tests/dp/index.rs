@@ -385,6 +385,22 @@ fn symbolic_links_and_other_files_are_not_indexed() {
 }
 
 #[test]
+fn a_second_downlink_of_a_name_is_indexed_under_the_name_it_was_given() {
+    let mut watched = Watched::new("numbered");
+    watched.write("down.fdp", &product("DpDemoUncompressed.fdp"));
+    watched.write("down.fdp.1", &product("DpDemoCompressed.fdp"));
+    for other in ["down.fdp.incomplete", "down.fdp.", "down.fdp.1a", "down.fdp.1.json", "fdp.1", "down.bin.1"] {
+        watched.write(other, &product("DpDemoCompressed.fdp"));
+    }
+    watched.scan_at(0.0);
+    let records = watched.scan_at(2.0);
+    let mut listed: Vec<&str> = records.iter().flat_map(sources).collect();
+    listed.sort();
+    assert_eq!(listed, ["down.fdp", "down.fdp.1"]);
+    assert!(records.iter().all(|record| record.body["valid"] == true));
+}
+
+#[test]
 fn a_downlink_that_is_being_received_is_not_indexed() {
     let mut watched = Watched::new("partial");
     let content = product("DpDemoUncompressed.fdp");
