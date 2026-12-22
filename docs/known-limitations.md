@@ -171,7 +171,8 @@ no overflow, and where it drops them was not found.
   `--replay` or `--read-only` writes none. The three files take their names one after the other, not in one
   step: an export that is killed, or a stop whose time ends, between two of them leaves the first ones only,
   each whole. An `export-logs` that is killed may leave `<name>.log.tmp` files, which the next one replaces;
-  a stop whose time ends has removed them before the GDS exits.
+  a stop whose time ends has removed them before the GDS exits, unless the file system takes no call: the
+  stop then goes on at the end of its time and they stay.
 - `raw.log` is written by a thread of its own, from a queue of at most 16 MiB of lines. While the file system
   of the log directory takes no write, the lines beyond that are not written: the log says `raw log not written`
   with their number, then `raw log written again` once no line waits any more. Until the queue is full

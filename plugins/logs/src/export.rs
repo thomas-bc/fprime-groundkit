@@ -60,8 +60,8 @@ pub async fn export(storage: &dyn Storage, run: u32, dir: &Path) -> Result<[u64;
     let mut files = Vec::new();
     for (_, name) in FILES {
         let path = dir.join(format!("{name}.tmp"));
+        unfinished.0.push(path.clone());
         files.push(tokio::fs::File::create(&path).await.map_err(|e| at(&path, e))?);
-        unfinished.0.push(path);
     }
     let kinds = FILES.iter().map(|(kind, _)| kind.to_string()).collect();
     let mut query = Query { kinds, run: Some(run), limit: PAGE, ..Default::default() };
