@@ -992,6 +992,13 @@ impl Storage for SqliteStorage {
             // The reader goes first: the last connection to close is then the writer,
             // which folds the write-ahead log into the file and removes it, so the file
             // alone is the database.
+            // No record may have come since the database left its path: its log is put aside before the
+            // stop too, or it would stay there for the next program to apply to another database.
+            if let Some(Err(e)) = open.opened.as_ref().map(|opened| opened.check()) {
+                if let Some(kept) = open.put_aside() {
+                    tracing::error!(error = %format!("{e}; {kept}"), "storage failed at the stop");
+                }
+            }
             match Arc::try_unwrap(open) {
                 Ok(Open { writer, readers, .. }) => {
                     drop(readers);

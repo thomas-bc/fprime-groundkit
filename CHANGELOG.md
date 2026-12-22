@@ -66,7 +66,8 @@ First version.
 - A failing decoder, handler, adapter or storage is reported and contained; the rest keeps running.
 - A database replaced or removed during a run no longer leaves its write-ahead log for the next database of
   that name, which lost its own records to it: `<file>-wal` and `<file>-shm` are renamed to
-  `<file>.lost-run-<run>-wal` and `-shm`, and the storage failure names them.
+  `<file>.lost-run-<run>-wal` and `-shm`, and the storage failure names them; at the stop too, when no
+  record came after the database left its path.
 - A run directory, a database or a raw log removed, renamed or replaced during a run is reported: storage is
   `failed` in the status and records are marked as not stored, where they were lost while the status said `ok`.
   A storage failure of any cause is now also listed in the `warnings` of the status, until the GDS stops.
