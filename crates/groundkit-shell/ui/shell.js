@@ -374,6 +374,10 @@ function renderStatus() {
   const item = (label, value) => html`<span><span class="label">${label}</span> ${value}</span>`;
   const errors = (counters["kind.gds.decode_error"] || 0) + (counters["kind.gds.unknown_packet"] || 0)
     + (counters["kind.raw.discarded"] || 0) + (counters["kind.gds.plugin_fault"] || 0);
+  // The last answer of a GDS that no longer answers is not shown as its state: the foot is about the GDS
+  // (the run it writes, the last sequence number it gave), whatever run the page shows.
+  const gone = Boolean(status.error);
+  const known = (value) => (gone ? "unknown" : value);
   // `projectVersion` and `frameworkVersion` of the metadata, `unknown` without.
   const metadata = (gds.dictionary && gds.dictionary.metadata) || {};
   // In the header, always in sight: is the GDS answering, and is the flight software connected to it.
@@ -382,12 +386,12 @@ function renderStatus() {
     <span id="link-state" title=${(s && (s.link.error || s.link.peer)) || ""}>Link ${badge(link, link === "connected")}</span>
   `, document.querySelector("#health"));
   render(html`
-    ${item("Link peer", (s && s.link.peer) || "none")}
-    ${item("Storage", s ? badge(s.storage.state, s.storage.state === "ok") : "")}
-    ${item("Run", s ? s.run : "")}
-    ${item("Records", s ? s.cursor : "")}
-    ${item("Received", `${counters.bytes_received || 0} B / ${counters.packets_received || 0} packets`)}
-    ${item("Decode problems", errors ? badge(errors, false) : "0")}
+    ${item("Link peer", known((s && s.link.peer) || "none"))}
+    ${item("Storage", gone ? badge("unknown", false) : s ? badge(s.storage.state, s.storage.state === "ok") : "")}
+    ${item("Run", known(s ? s.run : ""))}
+    ${item("Last record", known(s ? s.cursor : ""))}
+    ${item("Received", known(`${counters.bytes_received || 0} B / ${counters.packets_received || 0} packets`))}
+    ${item("Decode problems", gone ? "unknown" : errors ? badge(errors, false) : "0")}
     <span id="dictionary-versions">${`Dictionary Version: ${metadata.projectVersion || "unknown"} Framework Version: ${metadata.frameworkVersion || "unknown"}`}</span>
   `, document.querySelector("#status"));
 }

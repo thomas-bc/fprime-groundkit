@@ -294,8 +294,10 @@ one filled with orange.
   command of any tab 5 s: a GDS that had the request and could not write it to the link within that refuses it and
   does not send it later.
 - **Counters** of the warning and fatal events received.
-- **Status bar**, at the foot: the peer of the link, the storage state, the run, the number of records, the bytes
-  and packets received, the decode problems, and the versions of the dictionary.
+- **Status bar**, at the foot: the peer of the link, the storage state, the run the GDS writes, its last record
+  (the last sequence number given, counted over all the runs of the database), the bytes and packets received,
+  the decode problems, and the versions of the dictionary. It is about the GDS, also when a stored run is
+  shown, and each of these reads `unknown` while the GDS does not answer.
 - **Theme** switch, light or dark, remembered by the browser, and a button that opens the page in a new window.
 
 ### Tables

@@ -153,6 +153,9 @@ First version.
 - Light and dark themes on every tab.
 - The header has two rows, the tabs on the second; the tab shown, and the sub-tab shown within a tab, is
   filled with orange (`--highlight` and `--on-highlight` for the tab of a plugin). Text of the page is 14 px.
+- The status bar names `Last record` what it named `Records` (the last sequence number the GDS gave, over all
+  the runs of the database, not a count of the run), and its items read `unknown` while the GDS does not
+  answer: the peer, `Storage ok`, the run and the counts of the last answer stayed as if current.
 - Channels marks a sample older than a minute as stale; its checkbox `Show the last sample received`
   replaces the setting of Advanced.
 - `Clear All` of the problems of Advanced is kept for the run it was made in: it no longer hides the
