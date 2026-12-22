@@ -539,7 +539,7 @@ With `--logs <directory>` (default `logs`) every run has its own directory, `<lo
 | `raw.log` | The bytes received from and sent to the link |
 | `app.log` | The output of the application started with `--app` or `--deployment` |
 | `files/downlink/` | Downlinked files. The name is the path the flight software gives, without a leading `./` or `/` and with `_` for each `/` (`./DpCat/a.fdp` is `DpCat_a.fdp`); a name that would start with a dot takes a `_` before it |
-| `files/uplink/` | Copies of the files uploaded through the page or the API |
+| `files/uplink/` | Each file uploaded through the page or the API while it waits and is sent; removed when its uplink ends |
 
 `--files-directory <directory>` keeps the files of every run in one place instead. A downlink is
 written under `files/downlink/.partial/` until it is finished; one that fails or is canceled is removed. At most 100 files or 1 GiB wait in the uplink
