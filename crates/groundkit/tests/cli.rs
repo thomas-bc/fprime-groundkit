@@ -92,6 +92,15 @@ fn check_finds_the_dictionary_and_the_application_of_a_deployment() {
 
     let (_, stdout, _) = fprime_gk(&["check", "--deployment", dir.to_str().unwrap(), "--no-app"], &dir);
     assert!(stdout.contains("application: none"), "{stdout}");
+    // The application run from bin/ writes there (PrmDb.dat): what is not started is not looked for.
+    std::fs::write(deployment.join("bin/PrmDb.dat"), "").unwrap();
+    let (output, _, stderr) = fprime_gk(&["check", "--deployment", dir.to_str().unwrap()], &dir);
+    assert!(!output.status.success() && stderr.contains("not exactly one application; give --app"), "{stderr}");
+    let (output, stdout, stderr) = fprime_gk(&["check", "--deployment", dir.to_str().unwrap(), "--no-app"], &dir);
+    assert!(output.status.success() && stdout.contains("application: none"), "{stdout}{stderr}");
+    let (output, stdout, stderr) =
+        fprime_gk(&["check", "--deployment", dir.to_str().unwrap(), "--app", "other/app"], &dir);
+    assert!(output.status.success() && stdout.contains("application: other/app\n"), "{stdout}{stderr}");
     let (_, stdout, _) = fprime_gk(&["check", "-d", DICTIONARY, "--app", "other/app"], &dir);
     assert!(stdout.contains(&format!("application: other/app\n  runs in {}\n", here.display())), "{stdout}");
     let (_, stdout, _) = fprime_gk(&["check", "-d", DICTIONARY], &dir);

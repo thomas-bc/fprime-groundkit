@@ -68,7 +68,7 @@ application the one file of `bin/`.
 | `--deployment <directory>` | Dictionary and application of a deployment that was built |
 | `--dictionary <file>`, `-d` | This dictionary; with `--deployment`, instead of the one of the deployment |
 | `--app <path>` | Start this application, with or without `--deployment` |
-| `--no-app` | With `--deployment`: use its dictionary only; the application is started by hand |
+| `--no-app` | With `--deployment`: use its dictionary only; the application is started by hand. `bin/` is then not read, so it may hold other files |
 | `--open` | Open the page in the browser |
 | `--bind <address>` | Address of the page and the API (default `127.0.0.1:5000`) |
 | `--allow-host <names>` | Names the page and the API are reached by, besides `localhost` and the address of `--bind`, separated by commas |

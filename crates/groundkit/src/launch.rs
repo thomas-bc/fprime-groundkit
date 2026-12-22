@@ -13,11 +13,10 @@ use tokio::task::JoinHandle;
 /// How long the flight application has to end after it is asked to, before it is killed.
 const STOP_APP: Duration = Duration::from_secs(2);
 
-/// The dictionary and the flight application of a deployment that was built.
+/// The directory of a deployment that was built: `dict/` holds its dictionary, `bin/` its application.
 #[derive(Debug, PartialEq)]
 pub struct Deployment {
-    pub dictionary: PathBuf,
-    pub app: PathBuf,
+    root: PathBuf,
 }
 
 impl Deployment {
@@ -40,15 +39,30 @@ impl Deployment {
             [] => return Err(not_one(dir, "no deployment (a directory with dict/ and bin/)", &found)),
             _ => return Err(not_one(dir, "more than one deployment; name one", &found)),
         };
-        let dictionaries: Vec<PathBuf> = entries(&root.join("dict"))
+        Ok(Deployment { root: root.clone() })
+    }
+
+    /// The one `*Dictionary.json` of `dict/`.
+    pub fn dictionary(&self) -> Result<PathBuf> {
+        let dir = self.root.join("dict");
+        let dictionaries: Vec<PathBuf> = entries(&dir)
             .into_iter()
             .filter(|path| path.file_name().is_some_and(|name| name.to_string_lossy().ends_with("Dictionary.json")))
             .collect();
-        let apps: Vec<PathBuf> = entries(&root.join("bin")).into_iter().filter(|path| path.is_file()).collect();
-        match (dictionaries.as_slice(), apps.as_slice()) {
-            ([dictionary], [app]) => Ok(Deployment { dictionary: dictionary.clone(), app: app.clone() }),
-            ([_], _) => Err(not_one(&root.join("bin"), "not exactly one application; give --app", &apps)),
-            _ => Err(not_one(&root.join("dict"), "not exactly one *Dictionary.json; give --dictionary", &dictionaries)),
+        match dictionaries.as_slice() {
+            [dictionary] => Ok(dictionary.clone()),
+            _ => Err(not_one(&dir, "not exactly one *Dictionary.json; give --dictionary", &dictionaries)),
+        }
+    }
+
+    /// The one file of `bin/`. The flight software may write files there (the application run from
+    /// `bin/` saves its parameters beside itself), so this is asked only when the application is started.
+    pub fn app(&self) -> Result<PathBuf> {
+        let dir = self.root.join("bin");
+        let apps: Vec<PathBuf> = entries(&dir).into_iter().filter(|path| path.is_file()).collect();
+        match apps.as_slice() {
+            [app] => Ok(app.clone()),
+            _ => Err(not_one(&dir, "not exactly one application; give --app, or --no-app", &apps)),
         }
     }
 }
@@ -196,9 +210,11 @@ mod tests {
     fn a_deployment_is_found_in_its_directory_or_above_build_artifacts() {
         let files = ["build-artifacts/Linux/Ref/dict/RefTopologyDictionary.json", "build-artifacts/Linux/Ref/bin/Ref"];
         let dir = scratch("one", &[&files[..], &["build-artifacts/Linux/Ref/dict/notes.txt"]].concat());
-        let expected = Deployment { dictionary: dir.join(files[0]), app: dir.join(files[1]) };
-        assert_eq!(Deployment::find(&dir).unwrap(), expected);
-        assert_eq!(Deployment::find(&dir.join("build-artifacts/Linux/Ref")).unwrap(), expected);
+        for root in [dir.clone(), dir.join("build-artifacts/Linux/Ref")] {
+            let deployment = Deployment::find(&root).unwrap();
+            assert_eq!(deployment.dictionary().unwrap(), dir.join(files[0]));
+            assert_eq!(deployment.app().unwrap(), dir.join(files[1]));
+        }
     }
 
     #[test]
@@ -216,10 +232,20 @@ mod tests {
         );
         let error = Deployment::find(&two).unwrap_err().to_string();
         assert!(error.contains("more than one deployment") && error.contains("Linux/A") && error.contains("Linux/B"));
-        let apps = scratch("apps", &["dict/ADictionary.json", "bin/A", "bin/A-tool"]);
-        assert!(Deployment::find(&apps).unwrap_err().to_string().contains("not exactly one application; give --app"));
-        let dictionaries = scratch("dictionaries", &["dict/readme", "bin/A"]);
-        assert!(Deployment::find(&dictionaries).unwrap_err().to_string().contains("give --dictionary"));
+        let apps = Deployment::find(&scratch("apps", &["dict/ADictionary.json", "bin/A", "bin/A-tool"])).unwrap();
+        assert!(apps.app().unwrap_err().to_string().contains("not exactly one application; give --app, or --no-app"));
+        let dictionaries = Deployment::find(&scratch("dictionaries", &["dict/readme", "bin/A"])).unwrap();
+        assert!(dictionaries.dictionary().unwrap_err().to_string().contains("give --dictionary"));
+    }
+
+    /// Each of the two is looked for only when it is used: `--no-app` and `--app` with a `bin/` of
+    /// several files, `--dictionary` with a `dict/` of several dictionaries.
+    #[test]
+    fn what_is_given_by_another_option_is_not_looked_for() {
+        let apps = scratch("apps-unused", &["dict/ADictionary.json", "bin/A", "bin/PrmDb.dat"]);
+        assert_eq!(Deployment::find(&apps).unwrap().dictionary().unwrap(), apps.join("dict/ADictionary.json"));
+        let dictionaries = scratch("dictionaries-unused", &["dict/ADictionary.json", "dict/BDictionary.json", "bin/A"]);
+        assert_eq!(Deployment::find(&dictionaries).unwrap().app().unwrap(), dictionaries.join("bin/A"));
     }
 
     #[tokio::test]
