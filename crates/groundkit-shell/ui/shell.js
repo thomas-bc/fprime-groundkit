@@ -520,6 +520,17 @@ function mount(tab) {
 
 // The tab named in the address: the fragment is the name the tab shows (`#Channels`);
 // the identifier of a tab is taken too. With no fragment the first tab is shown and the address is left as it is.
+let loaded = false; // the tab modules are read, or given up
+// A module is a file the GDS holds in memory: 10 s without it is a request that is lost, not a slow one.
+const MODULE_WAIT = 10000;
+function within(work, what) {
+  let timer;
+  const late = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`${what} was not read in ${MODULE_WAIT / 1000} seconds`)), MODULE_WAIT);
+  });
+  return Promise.race([work, late]).finally(() => clearTimeout(timer));
+}
+
 function fromAddress() {
   let name = location.hash.slice(1);
   try { name = decodeURIComponent(name); } catch { /* shown as the first tab */ }
@@ -530,7 +541,8 @@ function fromAddress() {
 function select(id, address = true) {
   const tab = tabs.find((t) => t.id === id) || tabs[0];
   if (!tab) return;
-  mount(tab);
+  // A tab pressed before the modules are read is kept in the address and shown once they are.
+  if (loaded) mount(tab);
   for (const other of tabs) {
     other.button.setAttribute("aria-selected", String(other === tab));
     if (other.panel) other.panel.hidden = other !== tab;
@@ -673,8 +685,10 @@ async function start() {
   }
   await Promise.all(modules.map(async (entry) => {
     try {
-      const module = (await import(entry.module)).default || {};
-      if (module.setup) await module.setup(gds);
+      await within((async () => {
+        const module = (await import(entry.module)).default || {};
+        if (module.setup) await module.setup(gds);
+      })(), entry.module);
     } catch (error) {
       console.error(`module ${entry.id}`, error);
     }
@@ -683,10 +697,12 @@ async function start() {
   // One module failing to load or to set up must not stop the others (UI-3).
   await Promise.all(tabs.map(async (tab) => {
     try {
-      const module = await import(tab.module);
-      tab.definition = module.default || {};
-      if (!tab.definition.element) throw new Error("the module has no default export naming its element");
-      if (tab.definition.setup) await tab.definition.setup(gds);
+      await within((async () => {
+        const module = await import(tab.module);
+        tab.definition = module.default || {};
+        if (!tab.definition.element) throw new Error("the module has no default export naming its element");
+        if (tab.definition.setup) await tab.definition.setup(gds);
+      })(), tab.module);
       tab.unavailable = !gds.run.live && tab.definition.live === true;
       tab.button.classList.toggle("unavailable", tab.unavailable);
       if (tab.unavailable) tab.button.title = UNAVAILABLE;
@@ -695,6 +711,7 @@ async function start() {
       tab.button.classList.add("failed");
     }
   }));
+  loaded = true;
   window.addEventListener("hashchange", fromAddress);
   fromAddress();
   document.body.dataset.ready = "true";

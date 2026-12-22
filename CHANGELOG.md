@@ -263,6 +263,9 @@ First version.
 - Commanding: a float of the Command String or of a history row that its field cannot show is no longer sent
   from an empty field: `+1.5` and `5.` are written `1.5` and `5`; `inf` and `nan` mark the field and are
   refused ([known limitations](docs/known-limitations.md#the-page)).
+- A tab module that is not read, or whose `setup` has not ended, after 10 seconds is given up: the other tabs
+  are shown and its tab is the error panel naming it; the page stayed without any tab. A tab pressed while
+  the modules are read is shown once they are; it was an error panel until the page was loaded again.
 
 ### Tools
 

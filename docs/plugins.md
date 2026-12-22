@@ -331,7 +331,10 @@ and ends with its default export, which names that element: the last line of
   of `[tab_order]` must be a tab of the binary that reads the file: a file that orders the tab of a project is
   refused by the stock `fprime-gk`. A `UiBundle` with
   `title: None` has no tab: its module is loaded for what it defines.
-- A module that fails to load, or an element that throws, is replaced by an error panel naming the plugin.
+- A module that fails to load, or an element that throws, is replaced by an error panel naming the plugin. So is
+  a module that is not read, or whose `setup` has not ended, 10 seconds after the page asked for it; the page
+  shows its first tab once every module is read or given up. A module given up is not stopped: a file that
+  arrives later is still run, and its tab stays the error panel until the page is loaded again.
   A column of a `<gds-table>` whose `text`, `cell` or `rank` throws for a row does not end the tab: that cell
   reads `(cannot be shown)`, the row is still filtered, sorted and exported, and the console of the browser
   has the error once for the column.
