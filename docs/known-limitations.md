@@ -54,6 +54,9 @@ File transfer over CFDP ([user-guide.md](user-guide.md#file-transfer-over-cfdp))
   `file-downlink` tool.
 - An empty file cannot be downlinked from `Ref`: `CfdpManager` refuses it (`TxZeroLengthFile`).
 - A lost PDU is not asked for again: the transfer fails or stays unconfirmed, and is started again by hand.
+- The pacing of the uplink queue is that of the defaults of `CfdpManager`, `MaxSimultaneousRx = 5` and an
+  `ack_timer` of 2 s: with other values the queue waits without need, or files are refused with
+  `RxTransactionLimitReached`.
 
 Class 2 would add the ACK, NAK and Finished PDUs with their timers and retry limits, the retransmission of the
 segments a NAK names from the file that is kept, a Finished PDU when closure is requested, and the state of a
