@@ -250,6 +250,23 @@ def test_an_uplink_into_a_paused_queue_says_that_the_file_waits(page, gds):
     expect(tab.locator("#sequence-result")).to_have_value(re.compile(r"Uplinking to \./waits\.bin\."))
 
 
+def test_run_waits_for_a_file_the_flight_software_took(page, gds):
+    """An uplink to a directory that does not exist left Run enabled, for a file that is not there."""
+    tab, written, write = editor(page, "absent.seq")
+    tab.locator("#sequence-directory").fill("no-such-directory")
+    write(TEXT)
+    tab.locator("#sequence-uplink").click()
+    events = tab.locator("#sequence-events li")
+    expect(events.filter(has_text="Could not open file no-such-directory/absent.bin")).to_have_count(1, timeout=30000)
+    expect(tab.locator("#sequence-run")).to_be_disabled()
+    # The events of the refusal stay under their heading, and a file that is received can be run.
+    expect(tab.locator("h3").filter(has_text="Events that name no-such-directory/absent.bin")).to_have_count(1)
+    tab.locator("#sequence-directory").fill(".")
+    tab.locator("#sequence-uplink").click()
+    expect(events.filter(has_text="Received file ./absent.bin")).to_have_count(1, timeout=30000)
+    expect(tab.locator("#sequence-run")).to_be_enabled()
+
+
 def test_command_names_and_enumeration_constants_complete_while_writing(page, gds):
     tab, written, write = editor(page)
     tab.locator("#sequence-editor .CodeMirror").click()

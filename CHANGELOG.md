@@ -212,6 +212,9 @@ First version.
   editor, and the text written was out of view.
 - Sequences: `Uplink` says that the file is queued and not sent, and why, when the uplink queue is paused or
   the link is not connected; it said `Uplinking to ...` whatever the queue did.
+- Sequences: `Run` is disabled when the flight software says that it could not open, write or check the file
+  uplinked (a directory that does not exist, say), until a file is received at that path: it stayed enabled
+  for a file that is not on board.
 - Dashboard from a JSON definition file; a project adds widget types.
 - Dashboard: a definition is refused when the `args` of a command widget hold a whole number beyond 2^53 or
   `-0` as a number, with a message that asks for it as text: the button sent another value (`9007199254740993`

@@ -263,8 +263,15 @@ class SequencesTab extends LitElement {
     this.active = false;
   }
 
+  // The flight software said that it could not take the file uplinked, and has not received it since: there
+  // is nothing to run at that path, or the file of an earlier uplink.
+  get refused() {
+    const last = this.events.findLast((r) => /\.(FileReceived|FileOpenError|FileWriteError|BadChecksum)$/.test(r.body.name));
+    return Boolean(last) && !last.body.name.endsWith(".FileReceived");
+  }
+
   async run() {
-    if (!this.uplinked) return;
+    if (!this.uplinked || this.refused) return;
     const command = (this.gds.dictionary.commands || []).find((c) => c.name.endsWith(".CS_RUN") || c.name === "CS_RUN");
     this.output = "";
     this.error = "";
@@ -332,8 +339,9 @@ class SequencesTab extends LitElement {
           @click=${() => this.download(this.built.bytes, this.built.name)}>Save Binary</button>
         <button id="sequence-uplink" ?disabled=${this.active} title="Build the sequence and uplink its binary"
           @click=${() => this.uplink()}>Uplink</button>
-        <button class="action" id="sequence-run" ?disabled=${this.active || !this.uplinked}
-          title="Run the last uplinked sequence via cmdSeq.CS_RUN" @click=${() => this.run()}>Run</button>
+        <button class="action" id="sequence-run" ?disabled=${this.active || !this.uplinked || this.refused}
+          title=${this.refused ? "The flight software did not take the file: see its events below, then uplink again"
+            : "Run the last uplinked sequence via cmdSeq.CS_RUN"} @click=${() => this.run()}>Run</button>
       </div>
       <div id="sequence-error" class="error-text" role="alert">${this.named ? this.error : ""}</div>
       <div id="sequence-editor"></div>
