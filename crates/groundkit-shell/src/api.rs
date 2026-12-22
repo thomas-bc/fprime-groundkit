@@ -18,7 +18,11 @@ type Pairs = Params<Vec<(String, String)>>;
 type Answer = Result<Json<Value>, ApiError>;
 
 pub fn routes(core: Arc<Core>, limits: &crate::Limits) -> Router {
-    let streams = Streams { open: Arc::new(Semaphore::new(limits.streams)), send: limits.stream_send };
+    let streams = Streams {
+        open: Arc::new(Semaphore::new(limits.streams)),
+        send: limits.stream_send,
+        alive: limits.stream_alive,
+    };
     let stream = move |core, params, upgrade| stream(core, params, upgrade, streams.clone());
     let routes = [
         ("/version", get(version)),
@@ -47,6 +51,7 @@ pub fn routes(core: Arc<Core>, limits: &crate::Limits) -> Router {
 struct Streams {
     open: Arc<Semaphore>,
     send: std::time::Duration,
+    alive: std::time::Duration,
 }
 
 async fn version(State(core): Shared) -> Json<Value> {
@@ -170,7 +175,8 @@ const MAX_INPUT: usize = 125;
 /// A client that falls too far behind gets `{"type": "lagged", "last_seq": ...}` and
 /// the connection is closed; it reconnects with `after_seq=<last_seq>` (API-6).
 /// A stream over the limit of open streams is refused (503 `too_many_streams`).
-/// A text or binary message of the client closes the stream.
+/// A text or binary message of the client closes the stream. So does its silence: it is sent a ping every
+/// `Limits::stream_alive` and is dropped when nothing came from it since the ping before.
 async fn stream(
     State(core): Shared,
     Params(params): Pairs,
@@ -192,17 +198,20 @@ async fn stream(
     })?;
     // The stream takes no input: nothing larger than a control frame is read into memory.
     let upgrade = upgrade.max_message_size(MAX_INPUT).max_frame_size(MAX_INPUT);
-    Ok(upgrade.on_upgrade(move |socket| feed(socket, core, q, streams.send, open)))
+    Ok(upgrade.on_upgrade(move |socket| feed(socket, core, q, (streams.send, streams.alive), open)))
 }
 
 async fn feed(
     mut socket: WebSocket,
     core: Arc<Core>,
     q: Query,
-    send: std::time::Duration,
+    (send, alive): (std::time::Duration, std::time::Duration),
     _open: OwnedSemaphorePermit,
 ) {
     let mut records = core.records.subscribe(Filter { kinds: q.kinds }, q.after_seq);
+    let mut asked = tokio::time::interval_at(tokio::time::Instant::now() + alive, alive);
+    // Whether the client sent anything since the last ping.
+    let mut heard = true;
     loop {
         let message = tokio::select! {
             next = records.next_item() => match next {
@@ -218,7 +227,10 @@ async fn feed(
             },
             received = socket.recv() => match received {
                 // A ping, which is answered, or a pong.
-                Some(Ok(Message::Ping(_) | Message::Pong(_))) => continue,
+                Some(Ok(Message::Ping(_) | Message::Pong(_))) => {
+                    heard = true;
+                    continue;
+                }
                 Some(Ok(Message::Text(_) | Message::Binary(_))) => {
                     let reason = "the stream takes no input".into();
                     let close = Message::Close(Some(CloseFrame { code: close_code::UNSUPPORTED, reason }));
@@ -227,6 +239,17 @@ async fn feed(
                 }
                 Some(Ok(Message::Close(_))) | Some(Err(_)) | None => return,
             },
+            _ = asked.tick() => {
+                // A host that is gone sends no close: without this its stream would be held for ever.
+                if !std::mem::take(&mut heard) {
+                    tracing::warn!("stream client gives no sign of life: connection dropped");
+                    return;
+                }
+                if !matches!(tokio::time::timeout(send, socket.send(Message::Ping(Default::default()))).await, Ok(Ok(()))) {
+                    return;
+                }
+                continue;
+            }
         };
         // A client that stopped reading must not hold the task and its records for ever.
         match tokio::time::timeout(send, socket.send(Message::Text(message.to_string().into()))).await {

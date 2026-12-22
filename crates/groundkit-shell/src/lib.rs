@@ -35,6 +35,9 @@ pub struct Limits {
     /// How long one message of the stream may take to be accepted by the client; then the stream is dropped.
     /// `read` applies too when it is the shorter: it bounds every write of a connection.
     pub stream_send: Duration,
+    /// How often a stream asks its client for a sign of life (a WebSocket ping); a client that gave none
+    /// since the ping before is gone, and its stream is dropped.
+    pub stream_alive: Duration,
 }
 
 impl Default for Limits {
@@ -47,6 +50,7 @@ impl Default for Limits {
             connections: 256,
             streams: 128,
             stream_send: Duration::from_secs(10),
+            stream_alive: Duration::from_secs(30),
         }
     }
 }
