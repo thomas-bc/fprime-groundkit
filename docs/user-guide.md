@@ -231,6 +231,8 @@ A `Clear` button empties the table of this browser; the records stay in the GDS.
 These reach the GDS at `--url` (default: the address of `--bind`). The GDS has 30 s to answer a request or to open a
 stream of records; an upload has in addition the time the GDS gives its body
 ([api.md](api.md#the-stream)).
+They follow no redirect: an address that answers 301, 302, 303, 307 or 308 is an error that names where it
+redirects to, and nothing is sent again. Give `--url` the address of the GDS itself.
 
 | Subcommand | Does |
 |---|---|

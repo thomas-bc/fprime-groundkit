@@ -87,6 +87,9 @@ First version.
 - An error answer with no message of the API (a proxy, a server that is no GDS) is reported by its status:
   `431 Request Header Fields Too Large: no message` (was `no message`).
 - `--url` takes a scheme in upper case (`HTTP://`) for the streams as for the requests.
+- The tools follow no redirect: behind an address that answers 301, 302 or 303, `file-uplink` printed `Queued`
+  and exited 0 with nothing queued. A redirect is now an error that names where it leads; 307 and 308, which
+  were followed, are too.
 - `fprime-gk repl` and `fprime-gk tui`.
 - `fprime-gk seqgen`, `prm-write`, `prm-decode`, `merge-dictionary`, `dp decode`, `dp validate`.
 - `prm-write` and `prm-decode` give the parameter identifier of a `.dat` file the size of `FwPrmIdType` in

@@ -106,7 +106,9 @@ impl Client {
     pub fn new(base: String, name: String) -> Client {
         // No connection is kept between requests: one kept across a restart of the GDS fails the
         // next request, and one made on another runtime is never answered.
-        let http = reqwest::Client::builder().pool_max_idle_per_host(0).build().unwrap_or_default();
+        // No redirect is followed: reqwest sends a redirected POST again as a GET, whose answer is not that of the POST.
+        let builder = reqwest::Client::builder().pool_max_idle_per_host(0).redirect(reqwest::redirect::Policy::none());
+        let http = builder.build().unwrap_or_default();
         Client { base, http, name, wait: WAIT }
     }
 
@@ -139,6 +141,14 @@ impl Client {
             false => protocol(&format!("the GDS at {} did not answer", self.base), e),
         })?;
         let status = response.status();
+        if status.is_redirection() {
+            let to = response.headers().get(reqwest::header::LOCATION).and_then(|to| to.to_str().ok());
+            let message = format!(
+                "the address redirects to {}: no redirect is followed, give --url the address of the GDS",
+                to.unwrap_or("an address it does not name")
+            );
+            return Err(ClientError::Status { status, code: "redirect".into(), message });
+        }
         let body = response.bytes().await.map_err(|e| protocol("the answer of the GDS was cut", e))?;
         if status.is_success() {
             return Ok(body.to_vec());
@@ -357,6 +367,32 @@ mod tests {
         assert_eq!(long.to_string(), "431 Request Header Fields Too Large: no message");
         assert!(matches!(&long, ClientError::Status { code, .. } if code == "error"), "{long:?}");
         assert_eq!(api.get("/proxy", &[]).await.unwrap_err().to_string(), "502 Bad Gateway: no message");
+    }
+
+    /// A front that redirects: a POST followed as a GET would be answered by the list of the queue, as if queued.
+    #[tokio::test]
+    async fn a_redirect_is_an_error_that_names_where_and_nothing_is_sent_again() {
+        let asked = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let count = asked.clone();
+        let queue = move || async move {
+            count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Json(json!({"paused": false, "files": []}))
+        };
+        let gds = served(Router::new().route("/api/v1/files/uplink", get(queue.clone()).post(queue))).await;
+        for status in [301, 302, 303, 307, 308] {
+            let to = format!("{gds}/files/uplink");
+            let moved =
+                move || async move { (StatusCode::from_u16(status).unwrap(), [(reqwest::header::LOCATION, to)]) };
+            let api = client(served(Router::new().route("/api/v1/files/uplink", post(moved))).await);
+            let answer = api.post_bytes("/files/uplink", &[("name", "a")], b"content".to_vec()).await;
+            let Err(error) = answer else {
+                panic!("{status}: nothing was posted to the GDS, the answer is {answer:?}")
+            };
+            assert!(matches!(&error, ClientError::Status { code, .. } if code == "redirect"), "{error:?}");
+            let text = error.to_string();
+            assert!(text.starts_with(&status.to_string()) && text.contains(&format!("{gds}/files/uplink")), "{text}");
+        }
+        assert_eq!(asked.load(std::sync::atomic::Ordering::SeqCst), 0);
     }
 
     #[tokio::test]
