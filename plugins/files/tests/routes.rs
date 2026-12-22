@@ -46,7 +46,7 @@ impl Server {
         // The tests of this file run at once in one process: the number keeps apart two that give one name.
         static STARTED: AtomicUsize = AtomicUsize::new(0);
         let number = STARTED.fetch_add(1, Ordering::Relaxed);
-        let store = std::env::temp_dir().join(format!("groundkit-files-{test}-{}-{number}", std::process::id()));
+        let store = std::env::temp_dir().join(format!("gk-files-{test}-{}-{number}", std::process::id()));
         let _ = std::fs::remove_dir_all(&store);
         let mut files = PluginConfig::default();
         for (name, value) in options {
