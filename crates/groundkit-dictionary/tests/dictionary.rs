@@ -265,6 +265,60 @@ fn format_strings_are_filled() {
     assert_eq!(dict.max_size(&Type::String { max: 10 }), 12);
 }
 
+/// What Python's `str.format` writes for the same field and value, with a width, the `0` flag and a
+/// precision under each conversion. The Python GDS fills `{05c}` as `{:05c}`.
+#[test]
+fn a_width_a_zero_flag_and_a_precision_are_those_of_python() {
+    let dict = dict();
+    let int = |bits, signed| Type::Int { bits, signed };
+    let (i32t, i64t, u64t, f64t) = (int(32, true), int(64, true), int(64, false), Type::Float { bits: 64 });
+    let u32t = Type::U32;
+    let cases = [
+        (&u32t, json!(65), "{c}|{1c}|{5c}|{05c}", "A|A|    A|0000A"),
+        (&u32t, json!(233), "{4c}|{04c}", "   é|000é"),
+        (&u64t, json!("65"), "{5c}|{05c}", "    A|0000A"),
+        (&u32t, json!(255), "{7d}|{07d}|{7x}|{07X}|{7o}|{07o}", "    255|0000255|     ff|00000FF|    377|0000377"),
+        (&i32t, json!(-255), "{d}|{7d}|{07d}|{2d}", "-255|   -255|-000255|-255"),
+        (&i32t, json!(-255), "{x}|{7x}|{07x}|{7X}|{07X}", "-ff|    -ff|-0000ff|    -FF|-0000FF"),
+        (&i32t, json!(-255), "{o}|{7o}|{07o}", "-377|   -377|-000377"),
+        (&i64t, json!("-65"), "{6d}|{06d}|{06x}", "   -65|-00065|-00041"),
+        // An integer under a conversion of a float: one of 64 bits is text in the record.
+        (&u32t, json!(65), "{.1f}|{8.1f}|{08.1f}|{10.1e}|{5g}|{05g}", "65.0|    65.0|000065.0|   6.5e+01|   65|00065"),
+        (&i64t, json!("-65"), "{f}|{8.1f}|{08.1f}", "-65.000000|   -65.0|-00065.0"),
+        (&i64t, json!("-65"), "{.1e}|{10.1E}|{010.1e}|{6g}|{06g}", "-6.5e+01|  -6.5E+01|-006.5e+01|   -65|-00065"),
+        (
+            &u64t,
+            json!("18446744073709551615"),
+            "{f}|{.3e}|{g}|{12.3G}",
+            "18446744073709551616.000000|1.845e+19|1.84467e+19|    1.84E+19",
+        ),
+        (&f64t, json!(-2.5), "{f}|{8.2f}|{08.2f}|{.0f}|{8.0F}", "-2.500000|   -2.50|-0002.50|-2|      -2"),
+        (&f64t, json!(-2.5), "{e}|{12.2e}|{012.2E}|{.0e}", "-2.500000e+00|   -2.50e+00|-0002.50E+00|-2e+00"),
+        (&f64t, json!(-2.5), "{g}|{8.1g}|{08.2G}|{.0g}", "-2.5|      -2|-00002.5|-2"),
+        (&f64t, json!("-Infinity"), "{f}|{8.2f}|{08.2f}|{8E}|{08g}", "-inf|    -inf|-0000inf|    -INF|-0000inf"),
+        (&f64t, json!("NaN"), "{f}|{8.2F}|{08.2f}|{8e}|{08G}", "nan|     NAN|00000nan|     nan|00000NAN"),
+        (&Type::Bool, json!(true), "{d}|{3d}|{03x}|{03o}|{.1f}|{8.1e}|{03g}", "1|  1|001|001|1.0| 1.0e+00|001"),
+    ];
+    let differences: Vec<String> = cases
+        .iter()
+        .map(|(ty, value, template, python)| (dict.format(template, &[(*ty, value); 8]), template, python))
+        .filter(|(shown, _, python)| shown != *python)
+        .map(|(shown, template, python)| format!("{template}: {shown:?}, and {python:?} in Python"))
+        .collect();
+    assert!(differences.is_empty(), "{}", differences.join("\n"));
+}
+
+/// Python refuses these fields and the Python GDS loses the event: `docs/migrating-from-fprime-gds.md`.
+#[test]
+fn a_field_python_refuses_is_filled_without_what_does_not_apply() {
+    let dict = dict();
+    let value = json!(65);
+    let shown = |template: &str| dict.format(template, &[(&Type::U32, &value); 4]);
+    assert_eq!(shown("{5D}|{5u}|{05O}|{5C}"), "   65|   65|00101|    A");
+    assert_eq!(shown("{+d}|{+05d}|{+.1f}|{+5c}"), "+65|+0065|+65.0|    A");
+    assert_eq!(shown("{.2d}|{5.2x}|{5.2c}"), "65|   41|    A");
+}
+
 /// The FPP-style vectors recorded from the Python GDS (`format_string_template`): the same values shown.
 #[test]
 fn format_strings_match_the_python_fixture() {
