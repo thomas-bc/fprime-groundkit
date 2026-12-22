@@ -147,6 +147,23 @@ fn a_float_literal_beyond_a_double_is_refused() {
     assert!(compile("R00:00:00 cmdDisp.CMD_FLOAT 1e30\n").is_ok());
 }
 
+/// `true` and `false` are values of a Boolean argument, not the numbers 1 and 0.
+#[test]
+fn a_boolean_for_a_number_is_refused() {
+    let dict = groundkit_sequences::load_dictionary(&fixtures().join("resources/enhanced_dictionary.json")).unwrap();
+    let compile = |text: &str| groundkit_sequences::compile(text, "s.seq", &dict, 0xFFFF, false);
+    for (command, word, expected) in [
+        ("CMD_INT", "true", "true is not an integer"),
+        ("CMD_INT", "False", "false is not an integer"),
+        ("CMD_FLOAT", "true", "true is not a number"),
+        ("CMD_ARRAY_INT", "[1, true, 3]", "true is not an integer"),
+    ] {
+        let error = compile(&format!("R00:00:00 cmdDisp.{command} {word}\n")).unwrap_err();
+        assert!(error.starts_with("s.seq:1: ") && error.contains(expected), "{error}");
+    }
+    assert!(compile("R00:00:00 cmdDisp.CMD_BOOL true\nR00:00:00 cmdDisp.CMD_INT 1\n").is_ok());
+}
+
 /// The line format: optional commas between arguments, a comment, a continued line, and what is refused.
 #[test]
 fn line_format() {

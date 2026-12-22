@@ -226,6 +226,8 @@ First version.
 - `StatusHandle::warn`: a plugin adds a warning to the status.
 - `POST /commands` answers 400 to a body with a member other than `name` and `args`, and sends nothing; the
   member was ignored, so `"dry_run": true` in the body sent the command (a dry run is `?dry_run=true`).
+- A JSON `true` or `false` for an integer or float argument is refused (`POST /commands` 422, `seqgen`,
+  `prm-write`), as `command-send` refuses the word; it was sent as 1 or 0.
 - `GET /api` lists the API versions served; `/version` has `revision`; `from` and `to` take ISO 8601.
 - A plugin route prefix is one segment of `a-z`, `0-9`, `-` that is no core route; record kinds under `gds.`
   and `raw.` are the core's.

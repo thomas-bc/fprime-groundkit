@@ -103,6 +103,12 @@ fn invalid_values_are_rejected() {
     reject(&Type::U8, json!(-1), "out of range");
     reject(&Type::U8, json!(1.5), "not an integer");
     reject(&Type::Bool, json!(1), "not a boolean");
+    // A JSON Boolean is not a number: `true` is not sent as 1.
+    reject(&Type::U8, json!(true), "true is not an integer (U8)");
+    reject(&Type::Int { bits: 32, signed: true }, json!(false), "false is not an integer (I32)");
+    reject(&Type::Float { bits: 32 }, json!(true), "true is not a number (F32)");
+    reject(&Type::Float { bits: 64 }, json!(false), "false is not a number (F64)");
+    reject(&d.types["T.Pair"], json!([1, true]), "true is not an integer");
     reject(&Type::String { max: 2 }, json!("abc"), "exceeds maximum");
     reject(&d.types["T.Color"], json!("PINK"), "not a constant");
     reject(&d.types["T.Pair"], json!([1]), "array of 2");

@@ -80,11 +80,13 @@ Stricter than the Python tools:
 
 - `file-uplink` needs the destination; `fprime-cli` takes `/<file name>` when there is none.
 - A command with the wrong number of arguments, a string longer than its type, a float beyond `F32`, or a
-  number with a fraction for an integer is refused and nothing is sent. `command-send` with the link down is an
+  number with a fraction for an integer is refused and nothing is sent. So is a JSON `true` or `false` for a
+  number, which the Python tools take as 1 or 0. `command-send` with the link down is an
   error.
 - An array or a structure given to `command-send` is strict JSON: a bare `NaN` or `Infinity` in it, which `fprime-cli`
   sends, is refused.
-- A sequence with a day the year does not have, a float beyond a double, or two values run together is refused.
+- A sequence with a day the year does not have, a float beyond a double, `true` or `false` for a number, or
+  two values run together is refused.
 - A sequence with arrays or objects nested more than 128 deep is a syntax error.
 - An array or object given to a string argument of a sequence is refused when it holds an integer beyond
   64 bits: its JSON text would hold the integer rounded (`fprime-seqgen` keeps the digits).
