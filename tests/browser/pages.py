@@ -32,6 +32,19 @@ def open_page(browser, url, problems):
     return page
 
 
+def refuse_once(page, url):
+    """The first request of the page to `url` is answered `try later` with status 422; the later ones reach the GDS."""
+    refused = []
+
+    def once(route):
+        if refused:
+            route.continue_()
+        else:
+            refused.append(route.request.url)
+            route.fulfill(status=422, content_type="application/json", body='{"error":{"code":"invalid","message":"try later"}}')
+    page.route(url, once)
+
+
 def show(page, tab):
     page.click(f"#tabs button[data-tab={tab}]")
     page.wait_for_selector(f"#tabs button[data-tab={tab}][aria-selected=true]")

@@ -108,10 +108,11 @@ const feed = {
 
 // {"type": "channels", "title": "...", "channels": ["name", ...]}: the latest sample of each channel named.
 customElements.define("gds-widget-channels", class extends Widget {
-  static properties = { version: { state: true } };
+  static properties = { version: { state: true }, error: { state: true } };
 
   connectedCallback() {
     super.connectedCallback();
+    this.error = ""; // why the latest values were not read
     this.names = Array.isArray(this.options.channels) ? this.options.channels.filter((name) => typeof name === "string") : [];
     this.known = new Set((this.gds.dictionary.telemetryChannels || []).map((c) => c.name));
     this.latest = new Map(); // channel name -> record
@@ -124,6 +125,8 @@ customElements.define("gds-widget-channels", class extends Widget {
     this.stop = feed.listen(this.gds, accept);
     this.gds.records.latest(CHANNEL).then((page) => {
       for (const record of page.records) if (!this.latest.has(record.body.name)) accept(record);
+    }).catch((error) => {
+      this.error = `The latest values could not be read (${error.message}): only samples received from now on are shown.`;
     });
   }
 
@@ -144,7 +147,8 @@ customElements.define("gds-widget-channels", class extends Widget {
             <td class="nowrap mono">${record ? format.flightTime(record.flight_time) : ""}</td>
             <td class="text">${record ? shown(record) : this.known.has(name) ? "" : html`<span class="error-text">no such channel in the dictionary</span>`}</td></tr>`;
         })}</tbody>
-      </table>`;
+      </table>
+      ${this.error ? html`<p class="error-text" role="alert">${this.error}</p>` : ""}`;
   }
 });
 
