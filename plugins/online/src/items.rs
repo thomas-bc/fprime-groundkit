@@ -5,6 +5,7 @@ use groundkit_core::clap::ArgMatches;
 use groundkit_core::kinds::{self, ChannelBody, EventBody};
 use groundkit_core::serde_json::Value;
 use groundkit_core::Dictionary;
+use std::collections::HashMap;
 
 /// One printed item.
 pub struct Item {
@@ -69,26 +70,50 @@ fn sorted(mut items: Vec<Item>) -> Vec<Item> {
     items
 }
 
-/// The definition called `name` under `key` as the dictionary file has it: what `--json` prints.
-fn written<'a>(dictionary: &'a Dictionary, key: &str, name: &str) -> &'a Value {
-    let definitions = dictionary.json[key].as_array().into_iter().flatten();
-    definitions.into_iter().find(|definition| definition["name"] == name).unwrap_or(&Value::Null)
+#[cfg(test)]
+thread_local! {
+    /// How many definitions of the dictionary file were read to find those printed.
+    static READ: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+fn read() {
+    #[cfg(test)]
+    READ.set(READ.get() + 1);
+}
+
+/// The definitions under `key` as the dictionary file has them, by name: what `--json` prints. Of two with
+/// one name, the first.
+fn written<'a>(dictionary: &'a Dictionary, key: &str) -> HashMap<&'a str, &'a Value> {
+    let mut written = HashMap::new();
+    for definition in dictionary.json[key].as_array().into_iter().flatten().inspect(|_| read()) {
+        if let Some(name) = definition["name"].as_str() {
+            written.entry(name).or_insert(definition);
+        }
+    }
+    written
 }
 
 /// The event definitions of a dictionary, sorted by identifier: name, identifier, severity and description;
 /// in JSON, the definition as the dictionary has it.
 pub fn events(dictionary: &Dictionary) -> Vec<Item> {
+    let written = written(dictionary, "events");
     let events = dictionary.events.iter().map(|e| {
         let line = format!("{} ({}) {} : {}", e.name, e.id, e.severity, e.description);
-        Item::new(e.id.into(), e.name.clone(), line, dumps(written(dictionary, "events", &e.name)))
+        Item::new(
+            e.id.into(),
+            e.name.clone(),
+            line,
+            dumps(written.get(e.name.as_str()).copied().unwrap_or(&Value::Null)),
+        )
     });
     sorted(events.collect())
 }
 
 /// The channel definitions of a dictionary, sorted by identifier.
 pub fn channels(dictionary: &Dictionary) -> Vec<Item> {
+    let written = written(dictionary, "telemetryChannels");
     let channels = dictionary.channels.iter().map(|c| {
-        let json = dumps(written(dictionary, "telemetryChannels", &c.name));
+        let json = dumps(written.get(c.name.as_str()).copied().unwrap_or(&Value::Null));
         Item::new(c.id.into(), c.name.clone(), format!("{} ({}) : {}", c.name, c.id, c.description), json)
     });
     sorted(channels.collect())
@@ -97,8 +122,9 @@ pub fn channels(dictionary: &Dictionary) -> Vec<Item> {
 /// The command definitions of a dictionary, sorted by opcode: name, opcode, description and arguments;
 /// in JSON, the definition as the dictionary has it.
 pub fn commands(dictionary: &Dictionary) -> Vec<Item> {
+    let written = written(dictionary, "commands");
     let commands = dictionary.commands.iter().map(|c| {
-        let json = written(dictionary, "commands", &c.name);
+        let json = written.get(c.name.as_str()).copied().unwrap_or(&Value::Null);
         let (name, opcode) = (c.name.clone(), c.opcode);
         let mut lines = format!("{name} ({opcode}) | Takes {} arguments.\n", c.params.len());
         // The same lines with the texts of the dictionary made visible, each on its line.
@@ -285,5 +311,36 @@ mod tests {
         // The one command the name is the end of comes first, however far its ratio.
         assert_eq!(similar("GO", &commands), ["a.b.GO"]);
         assert_eq!(similar("b.STOP", &commands), ["a.b.STOP"]);
+    }
+
+    /// Each definition was looked for from the start of the file: 30,000 commands took `fprime-gk commands`
+    /// and a `command-send` of an unknown name 24 s.
+    #[test]
+    fn listing_reads_each_definition_of_the_file_once() {
+        const COUNT: usize = 2000;
+        let u8 = json!({"name": "U8", "kind": "integer", "size": 8, "signed": false});
+        let named = |i: usize| format!("a.b.N{i}");
+        let written = json!({
+            "typeDefinitions": [],
+            "events": (0..COUNT).map(|i| json!({"name": named(i), "severity": "ACTIVITY_LO", "id": i, "format": "y",
+                "formalParams": []})).collect::<Vec<_>>(),
+            "telemetryChannels": (0..COUNT).map(|i| json!({"name": named(i), "id": i, "type": u8})).collect::<Vec<_>>(),
+            "commands": (0..COUNT).map(|i| json!({"name": named(i), "opcode": i, "formalParams": []})).collect::<Vec<_>>(),
+        });
+        let dictionary = Dictionary::parse("test", &written.to_string()).unwrap();
+        type Listing = fn(&Dictionary) -> Vec<Item>;
+        let listings: [(&str, Listing); 3] =
+            [("events", events), ("telemetryChannels", channels), ("commands", commands)];
+        for (key, listing) in listings {
+            READ.set(0);
+            let items = listing(&dictionary);
+            assert_eq!(READ.get(), COUNT, "{key}");
+            // Each item still has the definition of its own name.
+            assert_eq!(items.len(), COUNT);
+            for (i, item) in items.iter().enumerate() {
+                let printed: Value = groundkit_core::serde_json::from_str(&item.line(true)).unwrap();
+                assert_eq!(printed, written[key][i], "{key}");
+            }
+        }
     }
 }
