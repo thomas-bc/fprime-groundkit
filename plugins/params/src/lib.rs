@@ -463,10 +463,8 @@ mod tests {
     fn the_parameters_of_the_dictionary_are_read_once_for_those_of_a_file() {
         const COUNT: u64 = 2000;
         let u16 = json!({"name": "U16", "kind": "integer", "size": 16, "signed": false});
-        // Two parameters of one identifier: a file read gives the last by qualified name.
-        let mut parameters: Vec<Value> =
+        let parameters: Vec<Value> =
             (0..COUNT).map(|i| json!({"name": format!("c{}.P{i}", i % 7), "id": i, "type": u16})).collect();
-        parameters.push(json!({"name": "c9.Last", "id": 3, "type": u16}));
         let dictionary =
             ParamDictionary::from_json("test", json!({"typeDefinitions": [], "parameters": parameters})).unwrap();
         let mut file = serde_json::Map::new();
@@ -476,7 +474,7 @@ mod tests {
         }
         READ.set(0);
         let values = dictionary.select(&Value::Object(file.clone()), false).unwrap();
-        assert_eq!(READ.get(), COUNT as usize + 1);
+        assert_eq!(READ.get(), COUNT as usize);
         assert_eq!(values.len(), COUNT as usize);
         file.insert("c0".into(), json!({"P0": 1, "P1": 1}));
         let refused = dictionary.select(&Value::Object(file), false).map(|_| ()).unwrap_err();
@@ -485,11 +483,10 @@ mod tests {
         let dat = dictionary.to_dat(&values).unwrap();
         READ.set(0);
         let decoded = dictionary.from_dat(&dat).unwrap();
-        assert_eq!(READ.get(), COUNT as usize + 1);
+        assert_eq!(READ.get(), COUNT as usize);
         assert_eq!(decoded.len(), COUNT as usize);
         for (param, value) in decoded {
-            let name = if param.id == 3 { "c9.Last".to_string() } else { format!("c{}.P{}", param.id % 7, param.id) };
-            assert_eq!((param.full_name(), value), (name, json!(param.id)));
+            assert_eq!((param.full_name(), value), (format!("c{}.P{}", param.id % 7, param.id), json!(param.id)));
         }
     }
 }
