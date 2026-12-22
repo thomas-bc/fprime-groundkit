@@ -15,7 +15,12 @@ impl Decoder for Passthrough {
         PacketMatch::default()
     }
     fn decode(&self, packet: &[u8], _: &PacketMeta, _: &Dictionary) -> Result<Vec<NewRecord>, DecodeError> {
-        Ok(vec![NewRecord::new("t.packet", json!({"len": packet.len()}))])
+        match packet.first() {
+            // A packet the decoder has nothing to say of.
+            Some(0xDD) => Ok(vec![]),
+            Some(0xEE) => Err(DecodeError("not a packet of the test".into())),
+            _ => Ok(vec![NewRecord::new("t.packet", json!({"len": packet.len()}))]),
+        }
     }
 }
 
@@ -362,4 +367,101 @@ async fn the_start_of_a_frame_is_discarded_when_the_link_is_switched_off() {
 #[tokio::test]
 async fn the_start_of_a_frame_is_discarded_when_a_write_fails() {
     assert_eq!(discarded_after("a failed write").await, the_start_of_the_frame());
+}
+
+async fn discarded(gds: &FakeGds, bytes: u64) {
+    let counter = || gds.core.status.snapshot()["counters"]["bytes_discarded"].as_u64().unwrap_or(0);
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while counter() < bytes {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .expect("the bytes are discarded in time");
+}
+
+#[tokio::test]
+async fn a_link_that_delivers_bytes_and_no_packet_warns_of_the_framing() {
+    let warnings = |gds: &FakeGds| gds.core.status.snapshot()["warnings"].as_array().unwrap().clone();
+    // A zero length is no frame of the test framing: the read is discarded.
+    let noise = [0u8; 600];
+    let gds = gds().await;
+    gds.link.push(&noise);
+    discarded(&gds, 600).await;
+    assert!(warnings(&gds).is_empty(), "not yet: {:?}", warnings(&gds));
+    gds.link.push(&noise);
+    discarded(&gds, 1200).await;
+    let all = warnings(&gds);
+    assert!(
+        all.len() == 1
+            && all[0].as_str().unwrap().contains("hold no packet")
+            && all[0].as_str().unwrap().contains("--framing"),
+        "{all:?}"
+    );
+
+    // Noise after a packet is not the wrong framing.
+    let gds = gds_after_packet().await;
+    gds.link.push(&noise);
+    gds.link.push(&noise);
+    discarded(&gds, 1200).await;
+    assert!(warnings(&gds).is_empty(), "{:?}", warnings(&gds));
+}
+
+async fn counter_reaches(gds: &FakeGds, name: &str, value: u64) {
+    let counter = || gds.core.status.snapshot()["counters"][name].as_u64().unwrap_or(0);
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while counter() < value {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .unwrap_or_else(|_| panic!("{name} did not reach {value}"));
+}
+
+/// A wrong framing does not always discard: it may wait for the rest of a frame that is none, or give
+/// "packets" that no decoder decodes.
+#[tokio::test]
+async fn a_link_that_delivers_bytes_and_nothing_decoded_warns_of_the_framing() {
+    let warnings = |gds: &FakeGds| gds.core.status.snapshot()["warnings"].as_array().unwrap().clone();
+    let warned = |gds: &FakeGds| {
+        let all = warnings(gds);
+        let text = all.first().and_then(|warning| warning.as_str()).unwrap_or_default();
+        all.len() == 1 && ["first 8192 bytes", "--framing", "dictionary"].iter().all(|said| text.contains(said))
+    };
+    // One "packet" that is not decoded, then the start of a frame of 65535 bytes: nothing is discarded.
+    let wrong = gds().await;
+    wrong.receive(&[0xEE, 1]).await;
+    wrong.link.push(&[0xFF, 0xFF]);
+    wrong.link.push(&[0u8; 4000]);
+    counter_reaches(&wrong, "bytes_received", 4006).await;
+    assert!(warnings(&wrong).is_empty(), "not yet: {:?}", warnings(&wrong));
+    wrong.link.push(&[0u8; 5000]);
+    counter_reaches(&wrong, "bytes_received", 9006).await;
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while !warned(&wrong) {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .unwrap_or_else(|_| panic!("no warning: {:?}", warnings(&wrong)));
+    assert_eq!(wrong.core.status.snapshot()["counters"]["bytes_discarded"].as_u64().unwrap_or(0), 0);
+
+    // The same bytes after a decoded packet are a long frame, not the wrong framing: after one that gave a
+    // record, and after one of which the decoder had nothing to record.
+    for first in [[0, 1], [0xDD, 1]] {
+        let later = gds().await;
+        later.receive(&first).await;
+        later.link.push(&[0xFF, 0xFF]);
+        later.link.push(&[0u8; 9000]);
+        counter_reaches(&later, "bytes_received", 9006).await;
+        later.link.push(&[0u8; 100]);
+        counter_reaches(&later, "bytes_received", 9106).await;
+        assert!(warnings(&later).is_empty(), "{first:?}: {:?}", warnings(&later));
+    }
+}
+
+async fn gds_after_packet() -> FakeGds {
+    let gds = gds().await;
+    gds.receive(&[0, 1]).await;
+    gds
 }

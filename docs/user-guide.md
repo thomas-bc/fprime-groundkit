@@ -167,6 +167,11 @@ A link that drops is tried again every second. The header of the page and
 `GET /api/v1/status` show its state and last error. The status also has the time data was last received
 (`link.last_received`), and `fprime-gk files queue` prints it beside the link state; the page does not show it.
 
+A link that connects and delivers no packet is most often framed otherwise than `--framing` says: after 1024
+bytes discarded, or 8192 bytes received, on a connection that gave no packet a decoder decoded yet, the GDS
+says so once, in its log and in the warnings of its status (in the second case the dictionary may be the
+cause as well, and the warning names both).
+
 ### The configuration file
 
 Every option can be set in a TOML file, `fprime-gk.toml` in the current directory or the one named by `--config`.

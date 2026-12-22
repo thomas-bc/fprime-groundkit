@@ -1,7 +1,7 @@
 use crate::supervisor::{caught, panic_message};
 use crate::{
     Adapter, Deframe, Deframed, Frame, FramingLayer, LinkState, NewRecord, PacketMeta, PeerInfo, Records, Result,
-    Router, ShutdownToken, Status, KIND_DISCARDED, KIND_STATUS,
+    Router, ShutdownToken, Status, KIND_DECODE_ERROR, KIND_DISCARDED, KIND_STATUS, KIND_UNKNOWN_PACKET,
 };
 use bytes::{Bytes, BytesMut};
 use groundkit_dictionary::Dictionary;
@@ -20,6 +20,11 @@ const RETRY_MAX: Duration = Duration::from_secs(30);
 const READ_BUFFER: usize = 64 * 1024;
 /// Longest a write may take before the send fails (docs/architecture.md, "Sending").
 const WRITE_TIMEOUT: Duration = Duration::from_secs(5);
+/// Bytes discarded on a connection that gave no packet yet, after which the framing is said to be suspect.
+const NO_PACKET_WARNING: usize = 1024;
+/// Bytes received on such a connection, discarded or not, after which it is said as well: a wrong framing may
+/// also wait for the rest of a frame that is none.
+const NOTHING_DECODED_WARNING: usize = 8 * 1024;
 
 #[derive(Debug, PartialEq, thiserror::Error)]
 pub enum LinkError {
@@ -330,6 +335,8 @@ impl Downlink {
                     self.link.set_state(LinkState::Connected, Some(peer.address.clone()), None);
                     let mut chain = Chain::new(&shared.layers, &peer);
                     let mut buf = BytesMut::new();
+                    // Bytes discarded and received since the connection while no packet was decoded.
+                    let mut undecoded = Some((0, 0));
                     loop {
                         // `split` below leaves no room: without this a read gets 64 bytes.
                         buf.reserve(READ_BUFFER);
@@ -349,7 +356,30 @@ impl Downlink {
                                     log.write("recv", &chunk);
                                 }
                                 chain.input(0).extend_from_slice(&chunk);
-                                self.publish(chain.run(peer.message_boundaries)).await;
+                                let (decoded, discarded) = self.publish(chain.run(peer.message_boundaries)).await;
+                                undecoded = match undecoded {
+                                    Some((lost, received)) if decoded == 0 => Some((lost + discarded, received + n)),
+                                    _ => None,
+                                };
+                                // Discarded bytes are of the framing; packets that came out of it and were
+                                // not decoded may as well be of another dictionary.
+                                let framing = "the flight software probably does not frame as --framing says";
+                                let suspect = undecoded.and_then(|(lost, received)| match () {
+                                    () if lost >= NO_PACKET_WARNING => Some((NO_PACKET_WARNING, "")),
+                                    () if received >= NOTHING_DECODED_WARNING => {
+                                        Some((NOTHING_DECODED_WARNING, ", or the dictionary is not its own"))
+                                    }
+                                    () => None,
+                                });
+                                if let Some((bytes, or_dictionary)) = suspect {
+                                    undecoded = None;
+                                    let warning = format!(
+                                        "the first {bytes} bytes received from the link hold no packet the GDS decodes: \
+                                         {framing}{or_dictionary} (`fprime-gk check` prints the profile)"
+                                    );
+                                    tracing::warn!("{warning}");
+                                    shared.status.warn(&warning);
+                                }
                             }
                             Ok(_) => break,
                             Err(e) => {
@@ -384,16 +414,23 @@ impl Downlink {
         }
     }
 
-    async fn publish(&self, items: Vec<Deframed>) {
+    /// Returns the packets of `items` that a decoder decoded, and the discarded bytes among `items`.
+    async fn publish(&self, items: Vec<Deframed>) -> (usize, usize) {
         let status = &self.link.0.status;
+        let (mut decoded, mut discarded) = (0, 0);
         for item in items {
             let records = match item {
                 Deframed::Packet { bytes, meta } => {
                     status.count("packets_received", 1);
-                    self.router.route(&bytes, &meta, &self.dict)
+                    let records = self.router.route(&bytes, &meta, &self.dict);
+                    let problem = |r: &NewRecord| [KIND_UNKNOWN_PACKET, KIND_DECODE_ERROR].contains(&r.kind.as_str());
+                    // A decoder that gives no record decoded the packet.
+                    decoded += usize::from(records.is_empty() || !records.iter().all(problem));
+                    records
                 }
                 Deframed::Discarded { bytes, reason } => {
                     status.count("bytes_discarded", bytes.len() as u64);
+                    discarded += bytes.len();
                     vec![NewRecord { raw: bytes, ..NewRecord::new(KIND_DISCARDED, json!({"reason": reason})) }]
                 }
             };
@@ -403,6 +440,7 @@ impl Downlink {
                 }
             }
         }
+        (decoded, discarded)
     }
 }
 
