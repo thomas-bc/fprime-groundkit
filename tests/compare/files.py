@@ -221,6 +221,14 @@ def rust_side(args, out, store):
                 scenario.stop(process)
 
 
+def named(packet, directory):
+    """A start packet with the name of the file as its source, in place of its path in `directory`."""
+    at = packet.find(directory.encode())
+    if at < 1:
+        return packet
+    return packet[:at - 1] + bytes([packet[at - 1] - len(directory.encode())]) + packet[at + len(directory.encode()):]
+
+
 def main():
     parser = argparse.ArgumentParser()
     for name in ("fprime-gk", "ref", "dictionary", "out"):
@@ -234,6 +242,9 @@ def main():
     rust = rust_side(args, f"{args.out}/rust", store)
     json.dump({"python": python, "rust": rust}, open(f"{args.out}/results.json", "w"), indent=1)
     expected = {name: digest(content(name, size)) for name, size in UPLINKS}
+    # One intended difference: the source of a start packet is the name of the file, where the Python GDS sends
+    # the path it read the file from.
+    python["uplink_packets"] = [named(bytes.fromhex(p), f"{store}/uplink/").hex() for p in python["uplink_packets"]]
     assert python["uplink_packets"] == rust["uplink_packets"], "the file packets differ from the Python GDS"
     assert python["ref_files"] == rust["ref_files"] == expected
     assert python["downlinked"]["down.bin"] == rust["downlinked"]["down.bin"] == [DOWN_SIZE, digest(content("down", DOWN_SIZE))]

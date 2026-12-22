@@ -254,7 +254,7 @@ async fn an_upload_is_staged_under_a_generated_name_or_refused_with_a_message() 
     let long = "d".repeat(256);
     let accented = "\u{e9}".repeat(128);
     let long_name = format!("{}.bin", "n".repeat(250));
-    let long_source = "n".repeat(256 - staging.to_string_lossy().len() - 1);
+    let long_source = "n".repeat(256);
     let refused: [(&[(&str, &str)], &str); 21] = [
         (&[("name", "")], "not a usable file name"),
         (&[("name", "..")], "not a usable file name"),
@@ -282,10 +282,10 @@ async fn an_upload_is_staged_under_a_generated_name_or_refused_with_a_message() 
         // 128 characters, 256 bytes: the limit counts bytes.
         (&[("name", "a.bin"), ("destination", &accented)], "destination path is 256 bytes long"),
         (&[("name", &long_name), ("directory", "/d")], "destination path is 257 bytes long"),
-        // The source path that is sent is the name in the uplink directory of the GDS.
+        // The source that is sent is the name of the file.
         (
             &[("name", &long_source), ("destination", "a.bin")],
-            "is 256 bytes long in UTF-8; the file packet carries at most 255",
+            "source path is 256 bytes long in UTF-8; the file packet carries at most 255",
         ),
     ];
     for (query, message) in refused {
@@ -300,6 +300,11 @@ async fn an_upload_is_staged_under_a_generated_name_or_refused_with_a_message() 
     let (status, answer) = server.upload(&[("name", "a.bin"), ("destination", &limit)], b"x").await;
     assert_eq!((status, answer["destination"].as_str()), (200, Some(limit.as_str())));
     assert!(answer["notice"].is_string(), "{answer}");
+    // The source of the start packet is the name alone, wherever the GDS keeps its copy: 255 bytes are sent.
+    let longest = "n".repeat(255);
+    assert!(staging.to_string_lossy().len() > 1);
+    let (status, answer) = server.upload(&[("name", &longest), ("destination", "longest.bin")], b"x").await;
+    assert_eq!((status, answer["source"].as_str()), (200, Some(longest.as_str())), "{answer}");
     let (_, plain) = server.upload(&[("name", "n9 with space.txt"), ("directory", "")], b"x").await;
     assert_eq!((plain["destination"].as_str(), &plain["notice"]), (Some("n9 with space.txt"), &Value::Null));
     assert!(server.sent().is_empty(), "a paused queue sent a packet");

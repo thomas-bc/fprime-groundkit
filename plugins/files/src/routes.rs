@@ -54,7 +54,7 @@ fn queue_json(ctx: &Context, shared: &Shared, state: &State) -> Value {
         "paused": state.paused,
         "link": ctx.status.link().as_str(),
         "last_received": ctx.status.last_received().map(groundkit_core::Timestamp::to_iso),
-        // Where uploads are staged: the source path of each transfer starts with it.
+        // Where the copies of the uploads are kept until they are sent.
         "directory": shared.options(ctx).ok().and_then(|options| options.uplink_dir().ok()),
         // Seconds between two packets of an upload that names none.
         "cooldown": shared.options(ctx).ok().map(|options| options.cooldown.as_secs_f64()),
@@ -80,8 +80,8 @@ struct Upload {
     /// Without a destination: the directory on the spacecraft the base name is joined to (`uplink_destination`).
     directory: Option<String>,
     /// The file storage directory an operator named for this uplink (`--file-storage-directory` of
-    /// `file-uplink`): the source path of the start packet is then `<store>/fprime-uplink/<name>`, as
-    /// `fprime-cli` sends it. Nothing is written there.
+    /// `file-uplink`): the source of the start packet is then `<store>/fprime-uplink/<name>`, as
+    /// `fprime-cli` sends it, and the name of the file without it. Nothing is written there.
     store: Option<String>,
     /// Data packets to send, numbered from 1 and separated by commas; every packet when absent or empty.
     packets: Option<String>,
@@ -93,24 +93,18 @@ struct Upload {
 
 impl Upload {
     /// The transfer this request asks for, without its identifier and its size, or what is wrong with the
-    /// request. `directory` is where uploads are staged; `fits` refuses a chunk size whose data packet
-    /// the framing does not carry.
-    fn validated(
-        &self,
-        options: &Options,
-        directory: &std::path::Path,
-        fits: impl Fn(usize) -> Result<(), String>,
-    ) -> Result<Transfer, String> {
+    /// request. `fits` refuses a chunk size whose data packet the framing does not carry.
+    fn validated(&self, options: &Options, fits: impl Fn(usize) -> Result<(), String>) -> Result<Transfer, String> {
         // The operator's name is the name on the spacecraft only: the copy on this machine is named by the
         // identifier of the transfer, so that no text of the request reaches the file system of the GDS host.
         let name = crate::upload_name(&self.name)?.to_string();
         let destination = crate::uplink_destination(self.destination.as_deref(), self.directory.as_deref(), &name)?;
         crate::flight_path("destination", &destination)?;
-        // The source path of the start packet: the name in the uplink directory
-        // of the GDS (or of `store`), whatever directory of the operator's machine the file was read from.
+        // The source of the start packet is the name of the file (or its path under `store`): no path of the GDS
+        // host goes to the flight software, and what the packet carries does not depend on where the logs are.
         let source = match &self.store {
             Some(store) => crate::source_path(&format!("{store}/fprime-uplink/{name}")),
-            None => crate::source_path(&format!("{}/{name}", directory.display())),
+            None => name.clone(),
         };
         crate::flight_path("source", &source)?;
         // Sorted, each number once; an empty list is the whole file.
@@ -250,7 +244,7 @@ async fn staged(
             &ctx.dictionary,
         )
     };
-    let mut transfer = upload.validated(&options, &directory, fits).map_err(invalid)?;
+    let mut transfer = upload.validated(&options, fits).map_err(invalid)?;
     // A list of packets that names one the file does not have: with the size the request announces, and
     // again with the size that arrived.
     let chunk = transfer.chunk.unwrap_or(options.chunk);
@@ -465,7 +459,6 @@ mod tests {
         let mut config = groundkit_core::PluginConfig::default();
         config.set("directory", "/store");
         let options = crate::Options::read(&config, &None).unwrap();
-        let directory = options.uplink_dir().unwrap();
         let fits = |chunk: usize| if chunk > 1000 { Err(format!("chunk size {chunk}")) } else { Ok(()) };
         let request = |change: fn(&mut Upload)| {
             let mut upload = Upload {
@@ -478,10 +471,10 @@ mod tests {
                 cooldown: None,
             };
             change(&mut upload);
-            upload.validated(&options, &directory, fits)
+            upload.validated(&options, fits)
         };
         let whole = request(|_| {}).unwrap();
-        assert_eq!((whole.name.as_str(), whole.source.as_str()), ("a.bin", "/store/uplink/a.bin"));
+        assert_eq!((whole.name.as_str(), whole.source.as_str()), ("a.bin", "a.bin"));
         assert_eq!((whole.destination.as_str(), whole.state.as_str()), ("/flight/a.bin", "queued"));
         assert_eq!((whole.packets, whole.chunk, whole.cooldown), (None, None, None));
         let chosen = request(|upload| {

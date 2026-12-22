@@ -137,8 +137,8 @@ class Client:
                cooldown: Optional[float] = None) -> Json:
         """Queue a file for uplink (files plugin); the queue entry is returned.
 
-        The start packet carries the name of the file in the uplink directory of the GDS as its source
-        path, as with the Python GDS; the directory of `path` is not sent. A file of the same
+        The start packet carries the name of the file as its source (the Python GDS sends the path it
+        read the file from); the directory of `path` is not sent. A file of the same
         name still in the queue is not waited for: the GDS queues this one behind it. `wait` is not read.
         Without a destination nothing is sent and `ValueError` is raised, as `fprime-gk file-uplink` refuses it.
         `cooldown` is the seconds between two packets of this file, at most 60; the one of the GDS when None.

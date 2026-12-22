@@ -409,6 +409,10 @@ First version.
 - File uplink: the pause between two packets is 0.05 s as given (`--files-cooldown`), short of the queue of
   ten of `Ref`, and 60 s at most; an upload names its own with `cooldown` of `POST /files/uplink`, `--file-uplink-cooldown` of
   `fprime-gk file-uplink`, `cooldown=` of `Client.upload`, or `Seconds between packets` of the Uplink tab.
+- File uplink: the source of the start packet (of the Metadata PDU over CFDP) and `source` of the queue entry
+  are the name of the file; they were its path in the uplink directory of the GDS. A file name of up to
+  255 bytes is uplinked wherever `--logs` or `--files-directory` are, and no path of the GDS host goes to the
+  flight software. With `store` of `POST /files/uplink` the source stays `<store>/fprime-uplink/<name>`.
 - Files: a downlink of F Prime file packets that lost a packet is `failed`, also when the checksum agrees (a
   packet of zeros), and its file is kept and listed as `<name>.incomplete`. One in progress when the GDS stops
   ends as `failed`.

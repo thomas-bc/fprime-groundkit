@@ -157,7 +157,7 @@ fn unconfirmed(cfdp: bool, when: &str) -> String {
 /// A file to queue, as `fprime-gk file-uplink` was asked.
 #[derive(Debug, PartialEq)]
 struct Request {
-    /// Only the name goes to the GDS: the source path of the start packet is that name in its uplink directory.
+    /// Only the name goes to the GDS: it is the source of the start packet.
     name: String,
     content: Vec<u8>,
     /// The query of `POST /files/uplink`.

@@ -79,9 +79,9 @@ def test_files_queued_while_paused_are_sent_in_order_and_reach_ref_whole(gds):
         done = finished(gds, name)
         assert done["done"] == done["size"] == size, done
         assert digest(read(f"{gds.out}/{name}")) == digest(content(name, size)), name
-    # The source path of each start packet is <uplink directory>/<name>, in the order queued.
+    # The source of each start packet is the name of the file, not a path of the GDS host, in the order queued.
     starts = [p for p in file_packets(gds)[before:] if p[2] == 0]
-    assert [p[12:12 + p[11]].decode() for p in starts] == [f"{gds.store}/uplink/{name}" for name in names]
+    assert [p[12:12 + p[11]].decode() for p in starts] == names
 
 
 def test_the_python_client_waits_for_a_second_downlink_of_the_same_name(gds):

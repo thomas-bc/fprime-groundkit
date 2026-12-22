@@ -6,9 +6,12 @@ This page lists what a user of `fprime-gds` meets.
 
 Kept equal, and checked against the Python GDS by `scripts/check.sh compare`: the bytes sent to the flight
 software (frames, command packets, file packets), the binary files written (sequences, parameter databases),
-and the data decoded from the bytes received (events, channels, files, data products). One exception: a fraction of
-a second in a sequence is exact to the microsecond, where `fprime-seqgen` writes one microsecond less for about
-half of the values (`R00:00:01.2` gives 1.199999 s), so the two binaries of such a sequence differ.
+and the data decoded from the bytes received (events, channels, files, data products). Two exceptions:
+- A fraction of a second in a sequence is exact to the microsecond, where `fprime-seqgen` writes one microsecond
+  less for about half of the values (`R00:00:01.2` gives 1.199999 s), so the two binaries of such a sequence differ.
+- The start packet of a file uplink names the file alone as its source (`up.bin`), where the Python GDS sends
+  the path it read the file from (`<file storage>/fprime-uplink/up.bin`): no path of the GDS host is sent, and
+  the 255 bytes of that field are for the name alone.
 
 ## Starting it
 
