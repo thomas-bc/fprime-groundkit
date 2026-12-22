@@ -127,8 +127,9 @@ def test_the_status_bar_names_the_last_record_and_shows_nothing_of_a_gds_that_is
     """`Records` was the last sequence number, not a count; peer, storage and it stayed as if current."""
     bar = page.locator("#status")
     cursor = int(gds.client.status()["cursor"])
-    expect(bar).to_contain_text(re.compile(r"Last record\s+\d+"))
-    assert int(re.search(r"Last record\s+(\d+)", bar.inner_text()).group(1)) >= cursor
+    # The bar shows the answer of its last poll, which may be older than the one read here: it comes to it.
+    shown = lambda: re.search(r"Last record\s+(\d+)", bar.inner_text())  # noqa: E731
+    wait_for("the last record of the status bar", lambda: shown() and int(shown().group(1)) >= cursor)
     expect(bar).to_contain_text(re.compile(r"Storage\s+ok"))
     expect(bar).not_to_contain_text("Records")
     gds.stop()
