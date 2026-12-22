@@ -141,6 +141,9 @@ First version.
 - A sorted column has its numbers in the order of their values: negative numbers, decimals, exponents and
   `0x` identifiers were ordered as text. A held table counts the rows that arrive when its tab is full, and
   a table setting the browser holds in another type is no longer used.
+- `Follow latest` on a sorted table drops the sort and shows the newest rows; it showed the oldest ones
+  under a descending sort. A held table no longer filters and sorts its rows again for each row that
+  arrives: with 200,000 events sorted by time, the page was busy more than a second per event.
 - A table column of a plugin that throws for a row no longer ends its tab: the cell reads
   `(cannot be shown)`, the other rows stay, and the console of the browser has the error once.
 - CSV export: `-Infinity` is written as the table shows it; it had an apostrophe before it, as a text that a

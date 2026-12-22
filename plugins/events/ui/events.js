@@ -81,15 +81,22 @@ class EventsTab extends LitElement {
     this.severities = next;
   }
 
+  // The filter of the tab is made when it changes, not at each event: the table makes its view again for another one.
+  willUpdate(changed) {
+    if (!changed.has("severities") && !changed.has("component")) return;
+    const format = this.gds.format;
+    const every = this.severities.size === SEVERITIES.length && !this.component;
+    this.accept = every ? null
+      : (r) => this.severities.has(r.body.severity) && (!this.component || format.component(r.body.name) === this.component);
+  }
+
   render() {
     const format = this.gds.format;
     const components = [...new Set((this.gds.dictionary.events || []).map((e) => format.component(e.name)))].sort();
-    const every = this.severities.size === SEVERITIES.length && !this.component;
-    const accept = (r) => this.severities.has(r.body.severity) && (!this.component || format.component(r.body.name) === this.component);
     return html`
       <h2>Events</h2>
       <gds-table id="events-table" name="events" latest="last" .columns=${this.columns} .rows=${this.events} .version=${this.version}
-        .accept=${every ? null : accept} .rowClass=${(r) => `sev-${r.body.severity}`} .rowId=${(r) => r.seq}
+        .accept=${this.accept} .rowClass=${(r) => `sev-${r.body.severity}`} .rowId=${(r) => r.seq}
         .controls=${html`
           <label>Component
             <select id="events-component" @change=${(e) => { this.component = e.target.value; }}>

@@ -357,6 +357,47 @@ def test_a_held_table_whose_owner_removes_as_many_rows_as_it_adds_counts_the_row
     assert counts == ["Follow latest (0 new)", "Follow latest (3 new)", "Follow latest (5 new)"] * 2, counts
 
 
+def test_a_row_that_arrives_gives_a_held_table_no_filtering_and_no_sorting_to_do(page, gds):
+    """A sorted table is held: a row that arrives is counted, not shown. Without a filter of the tab, then with one."""
+    events_loaded(page)
+    ground = page.locator("#events-table th[data-col=ground]")
+    ground.click()
+    expect(ground).to_have_attribute("aria-sort", "ascending")
+    expect(page.locator("#events-follow")).to_have_text("Follow latest (0 new)")
+    # What takes the time of the page: a filter or a sort over the rows of the table.
+    page.evaluate("""() => {
+        window.passes = 0;
+        for (const name of ["filter", "sort"]) {
+            const real = Array.prototype[name];
+            Array.prototype[name] = function (...given) { if (this.length > 1000) window.passes += 1; return real.apply(this, given); };
+        } }""")
+    gds.link.sendall(event(gds.no_op["id"], MANY + 2))
+    expect(page.locator("#events-follow")).to_have_text("Follow latest (1 new)")
+    assert page.evaluate("window.passes") == 0
+    page.uncheck("#events-table input[data-severity=FATAL]")
+    page.wait_for_function("() => window.passes > 0")
+    page.evaluate("() => document.querySelector('#events-table').updateComplete.then(() => { window.passes = 0; })")
+    gds.link.sendall(event(gds.no_op["id"], MANY + 3))
+    expect(page.locator("#events-follow")).to_have_text("Follow latest (2 new)")
+    assert page.evaluate("window.passes") == 0
+
+
+def test_follow_latest_on_a_sorted_table_drops_the_sort_and_shows_the_newest_rows(page, gds):
+    """The newest rows are at the end of the table only in the order received."""
+    events_loaded(page)
+    total = event_count(gds)
+    time = page.locator("#events-table th[data-col=time]")
+    time.click()
+    time.click()
+    expect(time).to_have_attribute("aria-sort", "descending")
+    page.click("#events-follow")
+    expect(page.locator("#events-follow")).to_have_text("Following latest")
+    expect(time).to_have_attribute("aria-sort", "none")
+    gds.link.sendall(event(gds.no_op["id"], MANY + 4))
+    expect(page.locator("#events-position")).to_have_text(f"{total - 198}–{total + 1} of {total + 1}")
+    assert rows(page, "#events-table")[-1]["time"] == flight(MANY + 4)
+
+
 def test_advanced_lists_what_was_received_and_the_problems_which_clear_hides_for_good(page, gds):
     show(page, "advanced")
     total = event_count(gds)
