@@ -415,13 +415,42 @@ fn read_runs(conn: &Connection) -> Result<Vec<RunInfo>> {
     Ok(runs)
 }
 
+/// The member that stands for a stored `body` or `meta` no GDS wrote: the record is served, and says so.
+const STORAGE_ERROR: &str = "storage_error";
+const BODY_NOT_JSON: &str = "the stored body is not JSON";
+const META_NOT_OBJECT: &str = "the stored meta is not a JSON object";
+
+/// How many records are served with [`STORAGE_ERROR`].
+fn unreadable(conn: &Connection) -> Result<u64> {
+    let object = "CASE WHEN json_valid(meta) THEN json_type(meta) = 'object' ELSE 0 END";
+    let count = format!("SELECT count(*) FROM records WHERE NOT ifnull(json_valid(body), 0) OR NOT {object}");
+    conn.query_row(&count, [], |row| row.get::<_, i64>(0)).map(|n| n as u64).map_err(sql)
+}
+
+fn warn_unreadable(conn: &Connection, path: &Path) -> Result<()> {
+    // A replay opens its database twice, for the dictionary and for the records: one warning.
+    static WARNED: Mutex<Vec<(PathBuf, u64)>> = Mutex::new(Vec::new());
+    let records = unreadable(conn)?;
+    let warned = (path.to_path_buf(), records);
+    if records > 0 && !locked(&WARNED).contains(&warned) {
+        locked(&WARNED).push(warned);
+        tracing::warn!(
+            database = %path.display(),
+            records,
+            "records whose body is not JSON or whose meta is not a JSON object: each is served with `storage_error` in its place"
+        );
+    }
+    Ok(())
+}
+
 fn record_from(row: &rusqlite::Row<'_>) -> rusqlite::Result<Record> {
     let flight_time = match row.get::<_, Option<u32>>(6)? {
         Some(base) => Some(FlightTime { base, context: row.get(7)?, seconds: row.get(8)?, microseconds: row.get(9)? }),
         None => None,
     };
     let meta: String = row.get(11)?;
-    let meta: BTreeMap<String, Value> = serde_json::from_str(&meta).unwrap_or_default();
+    let meta = serde_json::from_str::<BTreeMap<String, Value>>(&meta)
+        .unwrap_or_else(|_| BTreeMap::from([(STORAGE_ERROR.to_string(), Value::from(META_NOT_OBJECT))]));
     let meta = meta.into_iter().filter_map(|(key, value)| match value {
         Value::String(text) => Some((key, MetaValue::Text(text))),
         other => other.as_u64().map(|n| (key, MetaValue::U64(n))),
@@ -438,7 +467,7 @@ fn record_from(row: &rusqlite::Row<'_>) -> rusqlite::Result<Record> {
         stored: true,
         raw: Bytes::from(row.get::<_, Vec<u8>>(10)?),
         meta: PacketMeta(meta.collect()),
-        body: serde_json::from_str(&body).unwrap_or(Value::Null),
+        body: serde_json::from_str(&body).unwrap_or_else(|_| serde_json::json!({ STORAGE_ERROR: BODY_NOT_JSON })),
     })
 }
 
@@ -481,12 +510,16 @@ impl Open {
         conn.busy_timeout(std::time::Duration::from_secs(5)).map_err(|e| at(&e))?;
         let (keep_runs, min_free_mb) = options(&cfg.options)?;
         tables_only(&conn, &path)?;
-        if conn.prepare("SELECT 1 FROM meta").is_ok() {
+        let written = conn.prepare("SELECT 1 FROM meta").is_ok();
+        if written {
             schema_version(&conn, &path)?;
             check_integrity(&conn, &path, unclean)?;
             migrate(&mut conn, &path, MIGRATIONS)?;
         }
         check_tables(&conn, &path, true)?;
+        if written {
+            warn_unreadable(&conn, &path)?;
+        }
         let tx = conn.transaction().map_err(sql)?;
         tx.execute_batch(SCHEMA).map_err(|e| at(&e))?;
         set_meta(&tx, "schema_version", SCHEMA_VERSION)?;
@@ -607,6 +640,7 @@ impl Open {
             }
             check_integrity(&reader, &path, true)?;
             check_tables(&reader, &path, false)?;
+            warn_unreadable(&reader, &path)?;
             read_runs(&reader)?.pop().ok_or_else(|| at(&"the database holds no run"))?
         };
         let open = Open {
@@ -1187,6 +1221,22 @@ mod tests {
         // Not `drop`, which would wait for a query that was not ended.
         runtime.shutdown_background();
         assert_eq!(outcome, (true, Some(true), vec![std::ffi::OsString::from("gds.db")]));
+    }
+
+    #[test]
+    fn the_records_served_as_a_storage_error_are_counted() {
+        let dir = tempfile::tempdir().unwrap();
+        let (path, open) = opened(&dir);
+        drop(open);
+        let conn = Connection::open(&path).unwrap();
+        assert_eq!(unreadable(&conn).unwrap(), 0);
+        let values =
+            [("{}", "{}"), ("null", "{\"a\": 1}"), ("not json", "{}"), ("", "{}"), ("1", "[]"), ("1", "x"), ("{", "5")];
+        for (seq, (body, meta)) in values.iter().enumerate() {
+            let insert = "INSERT INTO records (seq, run, ground_time, kind, raw, meta, body) VALUES (?1, 1, 0, 'k', x'', ?2, ?3)";
+            conn.execute(insert, params![seq as i64 + 1, meta, body]).unwrap();
+        }
+        assert_eq!(unreadable(&conn).unwrap(), 5);
     }
 
     #[test]

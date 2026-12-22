@@ -728,6 +728,9 @@ About the database:
   first by name (`not a GDS database: it holds no table, and what a GDS that was killed or still runs has
   stored is in <file>-wal, which is not beside it: copy the two files together`) and cannot tell the
   second. A GDS that stopped in order leaves one file.
+- A record whose stored body is not JSON, or whose stored meta is not a JSON object, is served with
+  `storage_error` in its place ([API](api.md#records)), and the log counts these records in one warning when
+  the database is opened.
 - A database of an earlier version of `fprime-gk` is copied to `<file>.bak`, then migrated; one of a later version
   is refused.
 - The status reports the size of the database and the free space of its disk, and warns below

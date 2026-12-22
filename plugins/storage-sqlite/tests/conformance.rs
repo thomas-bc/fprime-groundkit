@@ -65,6 +65,45 @@ async fn every_field_of_a_record_is_read_back_as_written() {
     assert_eq!(storage.query(&Query { limit: 10, ..Default::default() }).await.unwrap().records, [written]);
 }
 
+/// A `body` or a `meta` no GDS wrote is served as an error that names it, not as an empty value.
+#[tokio::test]
+async fn a_stored_body_that_is_not_json_or_meta_that_is_no_object_is_served_as_a_storage_error() {
+    let dir = tempfile::tempdir().unwrap();
+    let storage = make();
+    let run = storage.open(&config(&dir)).await.unwrap();
+    let written: Vec<Record> = (0..7).map(|n| record(run.first_seq + n, run.run)).collect();
+    storage.append(&written).await.unwrap();
+    storage.close().await.unwrap();
+    drop(storage);
+    let altered =
+        [("body", "not json"), ("body", ""), ("body", "{\"a\":"), ("meta", "[]"), ("meta", "x"), ("meta", "5")];
+    let conn = rusqlite::Connection::open(dir.path().join("gds.db")).unwrap();
+    for (n, (column, value)) in altered.iter().enumerate() {
+        let seq = (run.first_seq + n as u64) as i64;
+        conn.execute(&format!("UPDATE records SET {column} = ?1 WHERE seq = ?2"), rusqlite::params![value, seq])
+            .unwrap();
+    }
+    drop(conn);
+    for read_only in [true, false] {
+        let storage = make();
+        storage.open(&StorageConfig { read_only, ..config(&dir) }).await.unwrap();
+        let read = storage.query(&Query { run: Some(run.run), limit: 10, ..Default::default() }).await.unwrap().records;
+        for (n, (column, _)) in altered.iter().enumerate() {
+            let mut expected = written[n].clone();
+            match *column {
+                "body" => expected.body = serde_json::json!({"storage_error": "the stored body is not JSON"}),
+                _ => {
+                    let text = groundkit_core::MetaValue::Text("the stored meta is not a JSON object".into());
+                    expected.meta = groundkit_core::PacketMeta::default().with("storage_error", text);
+                }
+            }
+            assert_eq!(read[n], expected, "{altered:?}[{n}]");
+        }
+        assert_eq!(read[6], written[6]);
+        storage.close().await.unwrap();
+    }
+}
+
 /// STO-10: the lock is on the file, so another name of a database in use is refused as well.
 #[tokio::test]
 async fn a_database_in_use_is_refused_under_every_name_of_the_file() {
