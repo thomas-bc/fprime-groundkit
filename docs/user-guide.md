@@ -153,6 +153,11 @@ The word is four bytes, decimal or `0x` hexadecimal, and `0xDEADBEEF` unless giv
 only one taken: a frame under another word is discarded as bytes without a start word. A frame that differs in
 anything else (the length field, the checksum) is a framing layer of a project binary ([plugins.md](plugins.md)).
 
+The dictionary is the JSON dictionary F Prime builds from v3.5 on; the XML dictionary of an older version is
+not read. Flight software before v4.0 takes `--framing fprime`, and its packet type field is 4 bytes: the GDS
+uses that size when the `frameworkVersion` of the dictionary is a version 3 and the dictionary does not define
+`FwPacketDescriptorType`.
+
 A link that drops is tried again every second. The header of the page and
 `GET /api/v1/status` show its state and last error. The status also has the time data was last received
 (`link.last_received`), and `fprime-gk files queue` prints it beside the link state; the page does not show it.
@@ -500,7 +505,7 @@ receives.
 |---|---|
 | Frame | TM frame down, TC frame up (profile `ccsds`) |
 | Space Packet | APID 3, the one of file packets |
-| Packet type | `FwPacketDescriptorType`, value `FW_PACKET_FILE` (3): 2 bytes unless the dictionary says otherwise |
+| Packet type | `FwPacketDescriptorType`, value `FW_PACKET_FILE` (3): 2 bytes unless the dictionary says otherwise (4 for a dictionary of F Prime v3) |
 | CFDP PDU | Metadata, File Data or EOF |
 
 The Metadata PDU of a downlink of the 11 bytes of `few.bin`, as `Ref` sent it (`fixtures/cfdp/`). It writes
