@@ -312,6 +312,9 @@ and ends with its default export, which names that element: the last line of
   the reason in its place while a stored run is displayed. Otherwise read `gds.run` and use
   `gds.records.follow`, which reads the run shown. A kind that no plugin of the binary registers is left
   out of what is followed: a tab works in a composition without the plugin of a kind it also shows.
+  With `keep: n` beside `afterSeq: 0`, the followers of the same kinds share one reading of the run, of which
+  the page holds the last `n` records: a follower that starts later receives those first. The header and the
+  Events tab read the events so.
 - Call the API with `gds.api.get(path)` and `gds.api.post(path, body, query)`, not `fetch`: they name the
   live run to the server, so that a page left open across a restart does not act on the new run. `body` is
   sent as JSON, or as it is when it is a `Blob`, a `File`, an `ArrayBuffer` or a typed array.

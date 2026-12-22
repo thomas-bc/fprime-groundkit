@@ -30,6 +30,27 @@ def test_each_event_is_shown_once_as_the_record_api_has_it(page, gds):
     assert sorted(shown, key=int) == api, "the Events tab repeats or misses a record"
 
 
+def test_the_events_of_the_run_are_read_once_for_the_header_and_the_tab(page, gds):
+    """The header counts severities and the tab lists events: one reading of the history and one stream for both."""
+    run(gds, NO_OP)
+    asked, streams = [], []
+    page.on("request", lambda request: asked.append(request.url.split("/api/v1/")[-1]))
+    page.on("websocket", lambda socket: streams.append(socket.url.split("/api/v1/")[-1]))
+    page.reload()
+    page.wait_for_selector("body[data-ready=true]")
+    show(page, "events")
+    api = gds.records(EVENT)
+    page.wait_for_selector("events-tab[data-history=loaded]")
+    page.wait_for_function(f"() => document.querySelectorAll('#events-table tbody tr').length >= {len(api)}")
+    severities = [r["body"]["severity"] for r in api]
+    counted = page.locator("#counters span").all_text_contents()
+    assert counted[:2] == [f"WARNING HI: {severities.count('WARNING_HI')}", f"FATAL: {severities.count('FATAL')}"]
+    history = [url for url in asked if url.startswith("records?kind=fprime.event&after_seq=0&")]
+    assert len(history) == 1, f"the first page of the events was asked {len(history)} times: {asked}"
+    replayed = [url for url in streams if url.startswith("stream?kind=fprime.event&after_seq=")]
+    assert len(replayed) == 1, f"{len(replayed)} streams carry the events: {streams}"
+
+
 def test_pause_holds_the_table_resume_shows_what_arrived_and_the_filter_narrows_it(page, gds):
     run(gds, NO_OP_STRING, "held")
     show(page, "events")
