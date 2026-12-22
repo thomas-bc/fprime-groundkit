@@ -185,6 +185,30 @@ def test_a_build_that_fails_uplinks_nothing_though_the_same_text_was_built_befor
     assert not tab.locator("#sequence-run").is_enabled()
 
 
+def test_a_text_changed_during_a_build_leaves_no_binary_to_save(page, gds):
+    """Save Binary gave the binary of the text sent, not of the text shown: the answer came after the change."""
+    tab, written, write = editor(page, "changed.seq")
+    write(f"R00:00:00 {NO_OP}\n")
+    held = []
+    page.route("**/api/v1/sequences/compile", held.append)
+    with page.expect_request("**/api/v1/sequences/compile"):
+        tab.locator("#sequence-build").click()
+    write(f"R00:00:00 {NO_OP}\nR00:00:01 {NO_OP}\n")
+    held[0].continue_()
+    expect(tab.locator("#sequence-result")).to_have_value(re.compile(r"^Sequence is \d+ bytes"))
+    assert not tab.locator("#sequence-binary").is_enabled()
+    first = tab.locator("#sequence-result").input_value()
+    # A build of the text shown gives its binary.
+    page.unroute("**/api/v1/sequences/compile")
+    tab.locator("#sequence-build").click()
+    expect(tab.locator("#sequence-result")).not_to_have_value(first)
+    expect(tab.locator("#sequence-binary")).to_be_enabled()
+    with page.expect_download() as saved:
+        tab.locator("#sequence-binary").click()
+    with open(saved.value.path(), "rb") as binary:
+        assert binary.read().hex() == gds.client.post("sequences/compile", {"name": "changed.seq", "text": written()})["hex"]
+
+
 def test_an_uplink_that_is_refused_keeps_the_events_of_the_sequence_uplinked_before(page, gds):
     tab, written, write = editor(page, "kept.seq")
     write(TEXT)
