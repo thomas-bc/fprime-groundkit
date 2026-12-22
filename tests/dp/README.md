@@ -2,10 +2,10 @@
 
 | Where | What is compared | Ground truth |
 |---|---|---|
-| `cargo test -p groundkit-data-products` | `fixtures.rs` (library on every product and mode), `index.rs` (watched directory) | `fixtures/dp/expected` |
+| `cargo test -p groundkit-data-products` | `fixtures.rs` (library on every product and mode), `index.rs` (watched directory, limit of records) | `fixtures/dp/expected` |
 | `cargo test -p groundkit-data-products --test robustness` | `robustness.rs`: truncated, corrupted and random inputs never panic. Half a minute, so not in `cargo test`; `scripts/check.sh fast` runs it | none |
 | `test_dp_cli.py` | `fprime-gk dp` on every product in every recorded mode and on every case of `cli_cases.json`: exit code, decoded values, files written | `fixtures/dp/expected` |
-| `test_dp_server.py` | A running GDS with a watched directory: tab module, list, duplicate content, symbolic link, invalid product, export, missing and changed files | `fixtures/dp/expected` for the exported JSON |
+| `test_dp_server.py` | A running GDS with a watched directory: tab module, list, duplicate content, symbolic link, invalid product, export, missing and changed files, more products than one page of records, requests answered while products are decoded | `fixtures/dp/expected` for the exported JSON |
 
 The two pytest files run the stock binary and need no flight software.
 

@@ -34,6 +34,7 @@ INVALID = {
     "data-products-dir": ["", "/etc/passwd", "/etc/passwd/under"],
     "data-products-settle-ms": ["x", "-1", "1.5", ""],
     "data-products-max-bytes": ["x", "-1", "1.5", ""],
+    "data-products-max-records": ["x", "-1", "1.5", ""],
 }
 # Values that must stay accepted, so that the refusals above are not a refusal of everything.
 VALID = {
@@ -46,6 +47,7 @@ VALID = {
     "files-cooldown": "0", "files-timeout": "0.5", "files-max-upload-bytes": "0",
     "files-protocol": "cfdp", "files-cfdp-ground-entity": "0", "files-cfdp-flight-entity": "4294967295",
     "data-products-dir": "/tmp/groundkit-not-made/dp", "data-products-settle-ms": "0", "data-products-max-bytes": "0",
+    "data-products-max-records": "0",
 }
 
 

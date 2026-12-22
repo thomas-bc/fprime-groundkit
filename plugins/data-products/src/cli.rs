@@ -1,10 +1,10 @@
 //! `fprime-gk dp decode` and `fprime-gk dp validate`: the command line of `fprime-dp`, with the
 //! same output, messages and exit codes.
 
-use crate::decode::{decode, DecodeOptions, DpError, DEFAULT_MAX_BYTES};
+use crate::decode::{decode, DecodeOptions, DpError, DEFAULT_MAX_BYTES, DEFAULT_MAX_RECORDS};
 use crate::types::DpDictionary;
 use crate::validate::{validate, HeaderSize, Invalid, MIN_PRODUCT};
-use crate::{io_error, OPTION_MAX_BYTES, PLUGIN};
+use crate::{io_error, OPTION_MAX_BYTES, OPTION_MAX_RECORDS, PLUGIN};
 use groundkit_core::clap::{Arg, ArgAction, ArgMatches, Command};
 use groundkit_core::{CliEnv, Result, Subcommand};
 use std::collections::HashMap;
@@ -71,25 +71,32 @@ impl Subcommand for DpCommand {
     }
 
     fn honours(&self) -> &'static [&'static str] {
-        &["dictionary", "data-products-max-bytes"]
+        &["dictionary", "data-products-max-bytes", "data-products-max-records"]
     }
 
     fn run(&self, args: &ArgMatches, env: &CliEnv) -> Result<ExitCode> {
         let max_bytes = env.config.plugin(PLUGIN).parse_optional(OPTION_MAX_BYTES)?;
         let configured = env.config.dictionary.to_str().filter(|path| !path.is_empty());
+        let max_records = env.config.plugin(PLUGIN).parse_optional(OPTION_MAX_RECORDS)?;
         let outcome = match args.subcommand() {
             Some(("decode", args)) => {
                 let Some(dictionary) = text(args, "dictionary").or(configured) else {
                     groundkit_core::err!("fprime-gk: error: `fprime-gk dp decode` needs a dictionary: give --dictionary, or set `dictionary` in fprime-gk.toml");
                     return Ok(ExitCode::from(2));
                 };
-                run_decode(args, dictionary, max_bytes.unwrap_or(DEFAULT_MAX_BYTES))
+                let limits = DecodeOptions {
+                    decompress: !args.get_flag("disable-decompression"),
+                    max_bytes: max_bytes.unwrap_or(DEFAULT_MAX_BYTES),
+                    max_records: max_records.unwrap_or(DEFAULT_MAX_RECORDS),
+                };
+                run_decode(args, dictionary, limits)
             }
             Some(("validate", args)) => {
-                let given = args.value_source("data-products-max-bytes");
-                if given == Some(groundkit_core::clap::parser::ValueSource::CommandLine) {
-                    groundkit_core::err!("fprime-gk: error: --data-products-max-bytes is an option of `fprime-gk dp decode`; `fprime-gk dp validate` cannot honour it");
-                    return Ok(ExitCode::from(2));
+                for option in ["data-products-max-bytes", "data-products-max-records"] {
+                    if args.value_source(option) == Some(groundkit_core::clap::parser::ValueSource::CommandLine) {
+                        groundkit_core::err!("fprime-gk: error: --{option} is an option of `fprime-gk dp decode`; `fprime-gk dp validate` cannot honour it");
+                        return Ok(ExitCode::from(2));
+                    }
                 }
                 run_validate(args, configured)
             }
@@ -194,7 +201,7 @@ fn decode_file(
     }
 }
 
-fn run_decode(args: &ArgMatches, dictionary: &str, max_bytes: u64) -> std::result::Result<ExitCode, Stop> {
+fn run_decode(args: &ArgMatches, dictionary: &str, options: DecodeOptions) -> std::result::Result<ExitCode, Stop> {
     let (bin_file, bin_dir) = (text(args, "bin-file"), text(args, "bin-dir"));
     let dict = DpDictionary::load(dictionary).map_err(|e| Stop::Failure(format!("error: {e}")))?;
     let output = text(args, "output");
@@ -217,7 +224,6 @@ fn run_decode(args: &ArgMatches, dictionary: &str, max_bytes: u64) -> std::resul
         }
         (None, None) => unreachable!("clap requires one of the two"),
     };
-    let options = DecodeOptions { decompress: !args.get_flag("disable-decompression"), max_bytes };
     let mut failures = 0;
     let mut written: HashMap<PathBuf, &str> = HashMap::new();
     for bin_file in &bin_files {

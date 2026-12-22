@@ -1,9 +1,12 @@
 """The watched directory of data products through the API of a running GDS: listed once, decoded on
 demand, missing when gone. No flight software: the files are put in the directory."""
+import concurrent.futures
 import hashlib
 import json
 import os
 import shutil
+import struct
+import zlib
 
 import pytest
 
@@ -14,6 +17,23 @@ from lib.process import wait_for
 WHOLE, PACKED = DATA / "DpDemoUncompressed.fdp", DATA / "DpDemoCompressed.fdp"
 DAMAGED = bytearray(WHOLE.read_bytes())
 DAMAGED[-10] ^= 0xFF
+
+
+BOOLEAN = struct.pack(">I", 2579) + b"\x00"  # one record Ref.dpDemo.BooleanRecord
+
+
+def product(data, proc_types=0, seconds=10):
+    """A product of dictionary_ref.json (16-bit sizes, 32 bytes of user data) around `data`."""
+    header = struct.pack(">HIIHBIIB", 9, 2576, 1, 2, 0, seconds, 20, proc_types) + bytes(32)
+    header += struct.pack(">BH", 0, len(data))
+    header += struct.pack(">I", zlib.crc32(header))
+    return header + data + struct.pack(">I", zlib.crc32(data))
+
+
+def compressed_booleans(count):
+    """`count` boolean records in one zlib compression record: 1 KiB of file for 100,000 of them."""
+    payload = b"\x01" + zlib.compress(BOOLEAN * count, 9)
+    return product(struct.pack(">IH", 68157440, len(payload)) + payload, proc_types=1)
 
 
 def sha256(content):
@@ -145,3 +165,78 @@ def test_a_product_of_a_stored_run_is_decoded_before_the_live_run_indexed_it(gro
         assert second.fetch(f"/api/v1/data-products/{product}/raw")[1] == WHOLE.read_bytes()
     finally:
         second.stop()
+
+
+def watching(groundkit_bin, module_out, name, *options):
+    cwd = scratch(module_out, name)
+    watched = os.path.join(cwd, "watched")
+    os.makedirs(watched)
+    gds = Gds(groundkit_bin, cwd, "--data-products-dir", watched, "--data-products-settle-ms", "300", *options,
+              dictionary=DATA / "dictionary_ref.json")
+    gds.watched = watched
+    return gds
+
+
+def test_a_product_with_more_records_than_the_limit_is_listed_with_the_error(groundkit_bin, module_out):
+    gds = watching(groundkit_bin, module_out, "records", "--data-products-max-records", "1000")
+    try:
+        within, beyond = compressed_booleans(1000), compressed_booleans(1001)
+        for name, content in (("within.fdp", within), ("beyond.fdp", beyond)):
+            with open(f"{gds.watched}/{name}", "wb") as file:
+                file.write(content)
+        listed = wait_for("2 products", lambda: len(products(gds)) == 2 and products(gds))
+        assert listed[sha256(within)]["valid"] is True and listed[sha256(within)]["records"] == 1000
+        message = "Data product has more than 1000 records (--data-products-max-records)"
+        assert listed[sha256(beyond)]["valid"] is False and listed[sha256(beyond)]["error"] == message
+        assert gds.client.data_product(sha256(beyond))["error"] == {"code": "decode_failed", "message": message}
+        assert gds.fetch(f"/api/v1/data-products/{sha256(beyond)}/export")[0] == 422
+        # The records inside the compression record are not opened: it is one record.
+        assert len(gds.client.data_product(sha256(beyond), decompress=False)["decoded"]["Records"]) == 1
+    finally:
+        gds.stop()
+
+
+def test_other_requests_are_answered_while_products_are_decoded(groundkit_bin, module_out):
+    """More products are decoded at once than there are threads serving requests."""
+    gds = watching(groundkit_bin, module_out, "decoding")
+    try:
+        content = compressed_booleans(20_000)
+        with open(f"{gds.watched}/long.fdp", "wb") as file:
+            file.write(content)
+        wait_for("the product", lambda: products(gds))
+        clients = os.cpu_count() + 2
+
+        def detail(_):
+            return gds.fetch(f"/api/v1/data-products/{sha256(content)}")[0]
+
+        with concurrent.futures.ThreadPoolExecutor(clients) as pool:
+            pending = [pool.submit(detail, n) for n in range(clients)]
+            answered = 0
+            while not any(request.done() for request in pending):
+                assert gds.fetch("/api/v1/version")[0] == 200
+                answered += 1
+            assert [request.result() for request in pending] == [200] * clients
+        assert answered >= 5, f"{answered} other requests answered before the first of {clients} products was decoded"
+    finally:
+        gds.stop()
+
+
+def test_every_product_is_listed_beyond_one_page_of_records(groundkit_bin, module_out):
+    gds = watching(groundkit_bin, module_out, "many")
+    try:
+        count = 10_050  # a page of records is 10,000 at most
+        for n in range(count):
+            with open(f"{gds.watched}/Dp_2576_{n}_20.fdp", "wb") as file:
+                file.write(product(BOOLEAN, seconds=n))
+
+        def indexed():
+            first = gds.client.get("records/latest", kind="fprime.data_product", limit=10_000)
+            rest = gds.client.get("records/latest", kind="fprime.data_product", limit=10_000, after_seq=first["next"])
+            return len(first["records"]) + len(rest["records"])
+
+        wait_for("every product indexed", lambda: indexed() == count, timeout=120)
+        listed = products(gds)
+        assert len(listed) == count and len(gds.client.data_products()) == count
+        assert all(len(p["sources"]) == 1 for p in listed.values())
+    finally:
+        gds.stop()

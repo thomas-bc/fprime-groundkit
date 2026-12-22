@@ -12,6 +12,10 @@ pub const CHECKSUM_LEN: usize = 4;
 /// Largest product decoded, and largest decompressed data, unless configured (LNK-9).
 pub const DEFAULT_MAX_BYTES: u64 = 256 * 1024 * 1024;
 
+/// Most records decoded from one product, unless configured (LNK-9): a decoded record
+/// costs far more memory than its bytes, which the size limit does not bound.
+pub const DEFAULT_MAX_RECORDS: u64 = 100_000;
+
 /// Why a product was not decoded. `fprime-dp` reports the two classes differently.
 #[derive(Debug, Clone, PartialEq)]
 pub enum DpError {
@@ -100,7 +104,7 @@ struct Record<'a> {
 }
 
 impl Record<'_> {
-    fn to_json(&self) -> Value {
+    fn into_json(self) -> Value {
         let def = self.def;
         json!({
             "Record": {
@@ -119,13 +123,21 @@ impl Record<'_> {
 /// memory without consuming input.
 const MAX_EMPTY_ELEMENTS: u64 = 65_536;
 
-/// The records of `data`, which is nothing but records.
-fn read_records<'a>(dict: &'a DpDictionary, data: &[u8]) -> Result<Vec<Record<'a>>, DpError> {
+/// Each record of `data`, which is nothing but records, given to `each`; their number, `max_records` at most.
+fn read_records<'a>(
+    dict: &'a DpDictionary,
+    data: &[u8],
+    max_records: u64,
+    mut each: impl FnMut(Record<'a>),
+) -> Result<u64, DpError> {
     let id_type =
         dict.dict.types.get("FwDpIdType").ok_or_else(|| unexpected("the dictionary has no type FwDpIdType".into()))?;
     let mut reader = Reader::new(data);
-    let mut records = Vec::new();
+    let mut count = 0;
     while reader.remaining() > 0 {
+        if count >= max_records {
+            return Err(too_many_records(max_records));
+        }
         let id = read(dict, id_type, &mut reader)?
             .as_u64()
             .ok_or_else(|| unexpected("FwDpIdType is not an unsigned integer".into()))?;
@@ -148,9 +160,10 @@ fn read_records<'a>(dict: &'a DpDictionary, data: &[u8]) -> Result<Vec<Record<'a
         } else {
             read(dict, &def.ty, &mut reader).map_err(|e| unexpected(format!("{}: {e}", def.name)))?
         };
-        records.push(Record { def, value });
+        each(Record { def, value });
+        count += 1;
     }
-    Ok(records)
+    Ok(count)
 }
 
 /// A record of the compression processor: its name ends with `dpCompressProc`, one character, `CompressionRecord`.
@@ -204,6 +217,10 @@ pub fn over_limit(max_bytes: u64) -> DpError {
     DpError::Product(format!("Data product is over the size limit of {max_bytes} bytes"))
 }
 
+pub fn too_many_records(max_records: u64) -> DpError {
+    DpError::Product(format!("Data product has more than {max_records} records (--data-products-max-records)"))
+}
+
 /// A decoded product: the document `fprime-dp decode` writes.
 #[derive(Debug, Clone)]
 pub struct Decoded {
@@ -224,17 +241,24 @@ pub struct DecodeOptions {
     /// Decode the records inside compression records (off with `-z`).
     pub decompress: bool,
     pub max_bytes: u64,
+    /// Most records of one product, compressed or not.
+    pub max_records: u64,
 }
 
 impl Default for DecodeOptions {
     fn default() -> Self {
-        DecodeOptions { decompress: true, max_bytes: DEFAULT_MAX_BYTES }
+        DecodeOptions { decompress: true, max_bytes: DEFAULT_MAX_BYTES, max_records: DEFAULT_MAX_RECORDS }
     }
 }
 
-/// Decode a whole product: header, records, both checksums; compressed records are opened unless
-/// `options.decompress` is off.
-pub fn decode(dict: &DpDictionary, data: &[u8], options: DecodeOptions) -> Result<Decoded, DpError> {
+/// The header and the records of a product, after both checksums, and the number of records.
+/// Without `keep` the records are counted and dropped, so the cost is that of the largest one.
+fn read_product<'a>(
+    dict: &'a DpDictionary,
+    data: &[u8],
+    options: DecodeOptions,
+    keep: bool,
+) -> Result<(Header, Vec<Record<'a>>, u64), DpError> {
     if data.len() as u64 > options.max_bytes {
         return Err(over_limit(options.max_bytes));
     }
@@ -252,13 +276,35 @@ pub fn decode(dict: &DpDictionary, data: &[u8], options: DecodeOptions) -> Resul
     if stored != computed {
         return Err(crc_error("Data", stored, computed));
     }
-    let mut records = read_records(dict, body)?;
-    let inner;
+    // The leading compression records are kept in any case: they hold the records to read next.
+    let (mut records, mut packed) = (Vec::new(), options.decompress);
+    let mut count = read_records(dict, body, options.max_records, |record| {
+        packed = packed && is_compression_record(&record);
+        if keep || packed {
+            records.push(record);
+        }
+    })?;
     if options.decompress && records.first().is_some_and(is_compression_record) {
-        if let Some(data) = decompress(dict, &records, options.max_bytes)? {
-            inner = data;
-            records = read_records(dict, &inner)?;
+        if let Some(inner) = decompress(dict, &records, options.max_bytes)?.filter(|_| packed) {
+            records.clear();
+            count = read_records(dict, &inner, options.max_records, |record| {
+                if keep {
+                    records.push(record);
+                }
+            })?;
         }
     }
-    Ok(Decoded { header, records: records.iter().map(Record::to_json).collect() })
+    Ok((header, records, count))
+}
+
+/// Decode a whole product: header, records, both checksums; compressed records are opened unless
+/// `options.decompress` is off.
+pub fn decode(dict: &DpDictionary, data: &[u8], options: DecodeOptions) -> Result<Decoded, DpError> {
+    let (header, records, _) = read_product(dict, data, options, true)?;
+    Ok(Decoded { header, records: records.into_iter().map(Record::into_json).collect() })
+}
+
+/// The number of records `decode` gives for this product, or its error, without holding the records.
+pub fn count_records(dict: &DpDictionary, data: &[u8], options: DecodeOptions) -> Result<u64, DpError> {
+    read_product(dict, data, options, false).map(|(_, _, count)| count)
 }

@@ -73,6 +73,11 @@ First version.
   run included: a file uplink is not stopped by an old `FATAL` event.
 - `WS /api/v1/stream`: a stream with `kind` is sent the `gds.storage_gap` published after it went live, and a
   stream opened with `after_seq` during a commit slower than 2 s is sent the records of that commit before `live`.
+- `--data-products-max-records` (100,000 by default): a data product with more records is listed with an
+  error and is not decoded, by the GDS and by `fprime-gk dp decode`. A product of a few kilobytes could
+  take gigabytes of memory.
+- `GET /api/v1/data-products` lists every product of the run; it listed 10,000 at most.
+- Decoding a data product for one client no longer delays the answers to the others.
 - The time base and the time context of a flight time are kept up to 32 bits (`FwTimeBaseStoreType`,
   `FwTimeContextStoreType`); a value beyond 32 bits is a decode error, and a data product with such a value
   is listed as not valid, with that error.

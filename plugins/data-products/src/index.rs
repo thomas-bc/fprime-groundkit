@@ -2,10 +2,10 @@
 //! records of kind `fprime.data_product`, one entity per content hash, and are read
 //! again and decoded on demand by the routes.
 
-use crate::decode::{decode, read_header, DecodeOptions, DpError};
+use crate::decode::{count_records, decode, read_header, DecodeOptions, DpError};
 use crate::types::DpDictionary;
 use crate::validate::{validate, HeaderSize, Invalid};
-use crate::{OPTION_DIR, OPTION_MAX_BYTES, OPTION_SETTLE_MS};
+use crate::{OPTION_DIR, OPTION_MAX_BYTES, OPTION_MAX_RECORDS, OPTION_SETTLE_MS};
 use groundkit_core::axum::extract::{Path as UrlPath, Query as UrlQuery, State};
 use groundkit_core::axum::http::{header, StatusCode};
 use groundkit_core::axum::response::{IntoResponse, Response};
@@ -81,6 +81,8 @@ pub struct Options {
     /// A file is indexed once its size has not changed for this long (DP-6).
     pub settle: Duration,
     pub max_bytes: u64,
+    /// A product with more records is listed with an error and is not decoded.
+    pub max_records: u64,
 }
 
 impl Options {
@@ -93,23 +95,40 @@ impl Options {
             dir: dir.filter(|dir| !dir.is_empty()).map(PathBuf::from),
             settle: Duration::from_millis(config.parse(OPTION_SETTLE_MS)?),
             max_bytes: config.parse(OPTION_MAX_BYTES)?,
+            max_records: config.parse(OPTION_MAX_RECORDS)?,
         })
+    }
+
+    fn decode_options(&self, decompress: bool) -> DecodeOptions {
+        DecodeOptions { decompress, max_bytes: self.max_bytes, max_records: self.max_records }
     }
 }
 
-/// SHA-256 of a file, read in pieces so a file over the size limit is never held in memory.
-fn hash_file(path: &Path) -> std::io::Result<(String, u64)> {
+/// SHA-256 and size of a file, and its content unless it is over `max_bytes`: such a file is
+/// hashed in pieces and never held in memory. One read, so the hash names the content returned.
+fn read_file(path: &Path, max_bytes: u64) -> std::io::Result<(String, u64, Option<Vec<u8>>)> {
     let mut file = std::fs::File::open(path)?;
-    let (mut hasher, mut size, mut buffer) = (Sha256::new(), 0u64, vec![0u8; 64 * 1024]);
-    loop {
-        let n = file.read(&mut buffer)?;
-        if n == 0 {
-            let hex = hasher.finalize().iter().map(|byte| format!("{byte:02x}")).collect();
-            return Ok((hex, size));
-        }
-        hasher.update(&buffer[..n]);
-        size += n as u64;
+    let (mut hasher, mut size, mut data) = (Sha256::new(), 0u64, None);
+    if file.metadata()?.len() <= max_bytes {
+        // One byte more shows a file that grew past the limit since.
+        let mut content = Vec::new();
+        (&mut file).take(max_bytes.saturating_add(1)).read_to_end(&mut content)?;
+        hasher.update(&content);
+        size = content.len() as u64;
+        data = (size <= max_bytes).then_some(content);
     }
+    if data.is_none() {
+        let mut buffer = vec![0u8; 64 * 1024];
+        loop {
+            let n = file.read(&mut buffer)?;
+            if n == 0 {
+                break;
+            }
+            hasher.update(&buffer[..n]);
+            size += n as u64;
+        }
+    }
+    Ok((groundkit_core::hex(&hasher.finalize()), size, data))
 }
 
 /// What the index keeps of a product: header fields and the first validation failure.
@@ -123,20 +142,14 @@ struct Summary {
 }
 
 /// Validate a product (DP-5): header, container, checksums, then every record.
-fn summarize(dict: &DpDictionary, path: &Path, size: u64, max_bytes: u64) -> Summary {
+/// `data` is the content, or nothing when its `size` is over the size limit.
+fn summarize(dict: &DpDictionary, size: u64, data: Option<&[u8]>, options: DecodeOptions) -> Summary {
     let mut summary = Summary { size, fields: json!({}), flight_time: None, container_id: None, error: None };
-    if size > max_bytes {
-        summary.error = Some(crate::decode::over_limit(max_bytes).to_string());
+    let Some(data) = data else {
+        summary.error = Some(crate::decode::over_limit(options.max_bytes).to_string());
         return summary;
-    }
-    let data = match std::fs::read(path) {
-        Ok(data) => data,
-        Err(e) => {
-            summary.error = Some(format!("Unreadable: {e}"));
-            return summary;
-        }
     };
-    let header = match read_header(dict, &data) {
+    let header = match read_header(dict, data) {
         Ok(header) => header,
         Err(e) => {
             summary.error = Some(format!("Truncated or unreadable header: {e}"));
@@ -167,10 +180,10 @@ fn summarize(dict: &DpDictionary, path: &Path, size: u64, max_bytes: u64) -> Sum
         seconds: seconds as u32,
         microseconds: microseconds as u32,
     });
-    let checksums = validate(&data, HeaderSize::Dictionary(header.size)).result;
-    let decoded = decode(dict, &data, DecodeOptions { decompress: true, max_bytes });
-    summary.fields["records"] = json!(decoded.as_ref().ok().map(|d| d.records.len()));
-    summary.error = match (header.checksum_error(), container, checksums, decoded) {
+    let checksums = validate(data, HeaderSize::Dictionary(header.size)).result;
+    let records = count_records(dict, data, options);
+    summary.fields["records"] = json!(records.as_ref().ok());
+    summary.error = match (header.checksum_error(), container, checksums, records) {
         (Some(e), ..) => Some(e.to_string()),
         _ if time.is_err() => time.err(),
         (None, None, ..) => Some(format!("Unknown container: id {} is not in the dictionary", header.id)),
@@ -257,16 +270,16 @@ impl Index {
             if current || now.duration_since(seen.since) < self.options.settle {
                 continue;
             }
-            // The file may be replaced while it is read: only its hash names what was read.
-            let Ok((hash, hashed_size)) = hash_file(&dir.join(path)) else { continue };
+            // The file may be replaced at any time: it is read once, and its hash names what was read.
+            let decode_options = self.options.decode_options(true);
+            let Ok((hash, hashed_size, data)) = read_file(&dir.join(path), decode_options.max_bytes) else { continue };
             let previous = seen.indexed.replace((size, modified, hash.clone()));
             if let Some(product) = previous.and_then(|(_, _, old)| self.products.get_mut(&old)) {
                 product.paths.remove(path);
             }
             let name = path.rsplit('/').next().unwrap_or(path).to_string();
-            let max_bytes = self.options.max_bytes;
             let product = self.products.entry(hash).or_insert_with(|| Product {
-                summary: summarize(dict, &dir.join(path), hashed_size, max_bytes),
+                summary: summarize(dict, hashed_size, data.as_deref(), decode_options),
                 paths: BTreeSet::new(),
                 name: name.clone(),
                 published: None,
@@ -381,8 +394,22 @@ type ApiResult<T> = std::result::Result<T, ApiError>;
 
 /// `GET /api/v1/data-products`: every product of this run, as last indexed.
 async fn list(State(ctx): State<Context>) -> ApiResult<Json<Value>> {
-    let page = ctx.records.latest(Query { kinds: vec![KIND.into()], limit: 10_000, ..Default::default() }).await?;
-    let products: Vec<&Value> = page.records.iter().map(|record| &record.body).collect();
+    // Every page is read. A product indexed again between two pages is in both: the later one is kept.
+    let (mut latest, mut after_seq) = (HashMap::new(), None);
+    loop {
+        let query = Query { kinds: vec![KIND.into()], after_seq, limit: 10_000, ..Default::default() };
+        let page = ctx.records.latest(query).await?;
+        for record in page.records {
+            latest.insert(record.entity.clone(), record);
+        }
+        after_seq = page.next;
+        if after_seq.is_none() {
+            break;
+        }
+    }
+    let mut records: Vec<_> = latest.into_values().collect();
+    records.sort_by_key(|record| record.seq);
+    let products: Vec<&Value> = records.iter().map(|record| &record.body).collect();
     let directory = Options::from_config(&ctx.config)?.dir.map(|dir| dir.display().to_string());
     Ok(Json(json!({"directory": directory, "products": products})))
 }
@@ -434,7 +461,7 @@ fn content(options: &Options, body: &Value) -> ApiResult<Vec<u8>> {
 fn options_of(ctx: &Context, query: &HashMap<String, String>) -> ApiResult<(Options, DecodeOptions)> {
     let options = Options::from_config(&ctx.config)?;
     let decompress = query.get("decompress").is_none_or(|value| value != "false");
-    let decode_options = DecodeOptions { decompress, max_bytes: options.max_bytes };
+    let decode_options = options.decode_options(decompress);
     Ok((options, decode_options))
 }
 
@@ -449,6 +476,12 @@ fn decoded(
     Ok(decode(&dict, &data, decode_options))
 }
 
+/// `work` on a thread for blocking work: reading, hashing and decoding a product would hold a
+/// thread that serves every other request.
+async fn blocking<T: Send + 'static>(work: impl FnOnce() -> ApiResult<T> + Send + 'static) -> ApiResult<T> {
+    tokio::task::spawn_blocking(work).await.map_err(|e| groundkit_core::Error::Io(e.into()))?
+}
+
 /// `GET /api/v1/data-products/<hash>`: the index entry with its decoded header and
 /// records, or the reason it does not decode. Values are encoded per API-4.
 async fn detail(
@@ -457,13 +490,16 @@ async fn detail(
     UrlQuery(query): UrlQuery<HashMap<String, String>>,
 ) -> ApiResult<Json<Value>> {
     let body = entry(&ctx, &hash).await?;
-    let (decoded, error) = match decoded(&ctx, &body, &query) {
-        Ok(Ok(decoded)) => (crate::json::for_api(&decoded.to_json()), Value::Null),
-        Ok(Err(e)) => (Value::Null, json!({"code": "decode_failed", "message": e.to_string()})),
-        Err(e) if e.code == "missing" => (Value::Null, json!({"code": e.code, "message": e.message})),
-        Err(e) => return Err(e),
-    };
-    Ok(Json(json!({"product": body, "decoded": decoded, "error": error})))
+    blocking(move || {
+        let (decoded, error) = match decoded(&ctx, &body, &query) {
+            Ok(Ok(decoded)) => (crate::json::for_api(&decoded.to_json()), Value::Null),
+            Ok(Err(e)) => (Value::Null, json!({"code": "decode_failed", "message": e.to_string()})),
+            Err(e) if e.code == "missing" => (Value::Null, json!({"code": e.code, "message": e.message})),
+            Err(e) => return Err(e),
+        };
+        Ok(Json(json!({"product": body, "decoded": decoded, "error": error})))
+    })
+    .await
 }
 
 /// `GET /api/v1/data-products/<hash>/export`: the JSON file `fprime-gk dp decode` writes
@@ -474,17 +510,23 @@ async fn export(
     UrlQuery(query): UrlQuery<HashMap<String, String>>,
 ) -> ApiResult<Response> {
     let body = entry(&ctx, &hash).await?;
-    let decoded = decoded(&ctx, &body, &query)?
-        .map_err(|e| ApiError::new(StatusCode::UNPROCESSABLE_ENTITY, "decode_failed", e.to_string()))?;
-    let text = groundkit_core::serde_json::to_string_pretty(&decoded.to_json()).unwrap_or_default();
-    Ok(attachment(&body, Some("json"), "application/json", text.into_bytes()))
+    blocking(move || {
+        let decoded = decoded(&ctx, &body, &query)?
+            .map_err(|e| ApiError::new(StatusCode::UNPROCESSABLE_ENTITY, "decode_failed", e.to_string()))?;
+        let text = groundkit_core::serde_json::to_string_pretty(&decoded.to_json()).unwrap_or_default();
+        Ok(attachment(&body, Some("json"), "application/json", text.into_bytes()))
+    })
+    .await
 }
 
 /// `GET /api/v1/data-products/<hash>/raw`: the file of this product, as it was indexed.
 async fn raw(State(ctx): State<Context>, UrlPath(hash): UrlPath<String>) -> ApiResult<Response> {
     let body = entry(&ctx, &hash).await?;
-    let data = content(&Options::from_config(&ctx.config)?, &body)?;
-    Ok(attachment(&body, None, "application/octet-stream", data))
+    blocking(move || {
+        let data = content(&Options::from_config(&ctx.config)?, &body)?;
+        Ok(attachment(&body, None, "application/octet-stream", data))
+    })
+    .await
 }
 
 /// `content` as a file to save, named after the product, with `extension` in place of its own.

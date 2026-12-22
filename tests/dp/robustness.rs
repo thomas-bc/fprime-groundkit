@@ -56,7 +56,7 @@ fn exercise(dict: &DpDictionary, data: &[u8]) -> bool {
     }
     let _ = decode(dict, data, DecodeOptions { decompress: false, ..Default::default() });
     // A small limit also bounds what a damaged compressed product may inflate to.
-    decode(dict, data, DecodeOptions { decompress: true, max_bytes: 1 << 20 }).is_ok()
+    decode(dict, data, DecodeOptions { decompress: true, max_bytes: 1 << 20, ..Default::default() }).is_ok()
 }
 
 #[test]
@@ -181,7 +181,8 @@ fn the_index_never_panics_on_damaged_files() {
             std::fs::write(dir.join(format!("{name}-{copy}.fdp")), damaged).unwrap();
         }
     }
-    let options = Options { dir: Some(dir.clone()), settle: std::time::Duration::ZERO, max_bytes: 1 << 20 };
+    let options =
+        Options { dir: Some(dir.clone()), settle: std::time::Duration::ZERO, max_bytes: 1 << 20, max_records: 100_000 };
     let records = Index::new(options).scan(&dictionary("dictionary_ref.json"), std::time::Instant::now());
     assert!(!records.is_empty());
     assert!(records.iter().all(|record| record.body["valid"] == false && record.body["error"].is_string()));

@@ -299,7 +299,7 @@ A `Clear` button empties the table of this browser; the records stay in the GDS.
 | Logs | The records as lines of text: one log per record kind, and `gds`, the records the GDS writes about itself (decode errors, discarded bytes, plugin faults). The process log of `fprime-gk` is not here: it goes to the terminal. |
 | Dashboard | A page of widgets laid out by a definition file: [dashboard.md](dashboard.md). |
 | Advanced | Link and storage state with the link switch; the count of each record kind; the problems (discarded bytes, packets no decoder matches, decode errors, plugin faults, storage gaps) with the reason and the bytes; versions, plugins and runs. |
-| Data Products | The data products found in the directory of `--data-products-dir`; a product opens decoded, and downloads as the file or as JSON. |
+| Data Products | The data products found in the directory of `--data-products-dir`; a product opens decoded, and downloads as the file or as JSON. A product over `--data-products-max-bytes` (256 MiB) or with more records than `--data-products-max-records` (100,000) is listed with that error and is not decoded. |
 
 ## Subcommands
 

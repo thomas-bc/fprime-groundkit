@@ -27,6 +27,7 @@ pub const PLUGIN: &str = "data-products";
 pub const OPTION_DIR: &str = "dir";
 pub const OPTION_SETTLE_MS: &str = "settle-ms";
 pub const OPTION_MAX_BYTES: &str = "max-bytes";
+pub const OPTION_MAX_RECORDS: &str = "max-records";
 
 const FILES: &[(&str, &[u8])] = &[("data-products.js", include_bytes!("../ui/data-products.js"))];
 
@@ -42,6 +43,7 @@ impl Plugin for DataProductsPlugin {
                 option(OPTION_DIR, "Directory watched for data product files (*.fdp)", None),
                 option(OPTION_SETTLE_MS, "Time a file must keep its size before it is indexed, in ms", Some("2000")),
                 option(OPTION_MAX_BYTES, "Largest data product read, in bytes", Some("268435456")),
+                option(OPTION_MAX_RECORDS, "Most records decoded from one data product", Some("100000")),
             ],
             ..Default::default()
         }
