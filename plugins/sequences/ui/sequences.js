@@ -114,12 +114,16 @@ class SequencesTab extends LitElement {
 
   // The errors of `text`, as the marks of the editor; they are listed under it too.
   async check(text) {
+    // Answers can come in another order than the texts were written: only that of the last check started is listed.
+    const check = (this.checks = (this.checks || 0) + 1);
+    let problems;
     try {
-      this.problems = (await this.gds.api.post("/sequences/check", { text })).diagnostics;
+      problems = (await this.gds.api.post("/sequences/check", { text })).diagnostics;
     } catch (e) {
-      this.problems = [{ line: 1, column: 1, message: e.message }];
+      problems = [{ line: 1, column: 1, message: e.message }];
     }
-    return this.problems.map((p) => {
+    if (check === this.checks) this.problems = problems;
+    return problems.map((p) => {
       const line = Math.min(p.line, this.editor.lineCount()) - 1;
       const length = this.editor.getLine(line).length;
       const from = Math.min(p.column - 1, Math.max(length - 1, 0));
@@ -171,19 +175,20 @@ class SequencesTab extends LitElement {
     const name = this.name();
     if (!name) return null;
     this.active = true;
+    let made = null; // not `this.built`: after a build that failed it still holds the binary of the one before
     try {
       // The messages name the sequence by the path of its staged copy, as the Python GDS does.
       const queue = await this.gds.api.get("/files/uplink").catch(() => ({}));
       const path = queue.directory ? `${queue.directory}/${name}` : name;
       const built = await this.gds.api.post("/sequences/compile", { name: path, text: this.editor.getValue() });
       const bytes = Uint8Array.from(built.hex.match(/../g) || [], (pair) => parseInt(pair, 16));
-      this.built = { name: name.replace(/\.seq$/, ".bin"), bytes };
+      this.built = made = { name: name.replace(/\.seq$/, ".bin"), bytes };
       this.output = built.output;
     } catch (e) {
       this.output = e.message;
     }
     this.active = false;
-    return this.built;
+    return made;
   }
 
   async uplink() {
@@ -193,12 +198,14 @@ class SequencesTab extends LitElement {
     try {
       const directory = this.field("sequence-directory").value.trim() || "/seq";
       const destination = directory.replace(/\/$/, "") + "/" + built.name;
+      const cursor = this.gds.status.current.cursor;
+      await this.gds.api.post("/files/uplink", built.bytes, { name: built.name, destination });
+      // Only now: an uplink that is refused leaves the events of the sequence that Run still names.
       if (this.stop) this.stop();
       this.events = [];
-      this.stop = this.gds.records.follow({ kinds: ["fprime.event"], afterSeq: this.gds.status.current.cursor }, (records) => {
+      this.stop = this.gds.records.follow({ kinds: ["fprime.event"], afterSeq: cursor }, (records) => {
         this.events = [...this.events, ...records.filter((r) => r.body.display_text.includes(destination))];
       });
-      await this.gds.api.post("/files/uplink", built.bytes, { name: built.name, destination });
       this.output += `Uplinking to ${destination}. Please confirm uplink EVRs before running.\n`;
       this.uplinked = destination;
     } catch (e) {
