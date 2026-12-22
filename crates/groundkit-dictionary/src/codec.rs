@@ -195,7 +195,7 @@ impl Dictionary {
             }
             Type::Enum { name, rep, constants } => {
                 let raw = int_from_json(&self.decode(rep, r)?).unwrap_or_default();
-                match constants.iter().find(|(_, v)| *v as i128 == raw) {
+                match constants.iter().find(|(_, v)| *v == raw) {
                     Some((constant, _)) => Ok(json!(constant)),
                     None => fail(format!("{raw} is not a constant of enum {name}")),
                 }

@@ -18,7 +18,8 @@ pub enum Type {
     Enum {
         name: String,
         rep: Box<Type>,
-        constants: Vec<(String, i64)>,
+        /// `i128` holds every constant of an `I64` and of a `U64` representation.
+        constants: Vec<(String, i128)>,
     },
     Array {
         name: String,

@@ -125,6 +125,17 @@ fn invalid_bytes_are_rejected() {
 }
 
 #[test]
+fn a_u64_enum_constant_above_the_largest_i64_loads_and_round_trips() {
+    let mut json: Value = serde_json::from_str(DICT).unwrap();
+    json["typeDefinitions"][3]["representationType"] =
+        json!({"name": "U64", "kind": "integer", "size": 64, "signed": false});
+    json["typeDefinitions"][3]["enumeratedConstants"][1]["value"] = json!(u64::MAX);
+    let d = Dictionary::parse("small.json", &json.to_string()).unwrap();
+    round_trip(&d, &d.types["T.Color"], json!("GREEN"), &[0xFF; 8]);
+    round_trip(&d, &d.types["T.Color"], json!("RED"), &[0, 0, 0, 0, 0, 0, 0, 0]);
+}
+
+#[test]
 fn a_string_cut_inside_a_character_is_shown_lossy() {
     // Flight software cuts a string at its size: `aé` cut after the first byte of `é`.
     let value = dict().decode(&Type::String { max: 8 }, &mut Reader::new(&[0, 2, b'a', 0xC3])).unwrap();

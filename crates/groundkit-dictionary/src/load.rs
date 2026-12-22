@@ -311,8 +311,9 @@ impl<'a> Resolver<'a> {
                 let constants = list(def, "enumeratedConstants")?
                     .iter()
                     .map(|c| {
-                        let value = c["value"].as_i64().ok_or("enum constant without value")?;
-                        Ok((str_field(c, "name")?.to_string(), value))
+                        let value = &c["value"];
+                        let value = value.as_i64().map(i128::from).or_else(|| value.as_u64().map(i128::from));
+                        Ok((str_field(c, "name")?.to_string(), value.ok_or("enum constant without value")?))
                     })
                     .collect::<Result<_, String>>()?;
                 Ok(Type::Enum { name: name.to_string(), rep: Box::new(rep), constants })
