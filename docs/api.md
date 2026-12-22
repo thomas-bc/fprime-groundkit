@@ -1,0 +1,178 @@
+# HTTP and WebSocket API, version 1
+
+A running `fprime-gk` serves its API under `/api/v1`, on the address of `--bind` (default `127.0.0.1:5000`). The
+page, the command-line tools and the Python client use nothing else. Bodies are JSON. There is no sign-in:
+whoever reaches the address can read the data and send commands.
+
+```
+curl http://127.0.0.1:5000/api/v1/version
+```
+
+A request is served when its `Host` is `localhost`, a loopback address, the address of `--bind` (any address
+when that is `0.0.0.0` or `::`) or a name given to `--allow-host`; any other answers 403, as does a request
+whose `Origin` is not that host: a page of another site cannot read or command the GDS through the browser of
+an operator. A program that is no browser sends no `Origin` and needs nothing.
+
+`GET /api` (outside `/api/v1`) answers `{"versions": [1]}`: the API versions this server serves.
+
+## Records
+
+Everything the GDS receives, sends or reports is a record:
+
+```json
+{
+  "seq": "2",
+  "run": 1,
+  "ground_time": "2026-12-19T00:23:17.281851Z",
+  "kind": "fprime.event",
+  "flight_time": {"base": 2, "context": 0, "seconds": 1797639796, "microseconds": 278203},
+  "id": 83898374,
+  "entity": null,
+  "stored": true,
+  "raw": "BQAwBgACAGslznQABD67AAAAAAAAAAAB",
+  "meta": {"ccsds.apid": "2", "ccsds.scid": "68", "ccsds.seq_count": "0", "ccsds.vcid": "1"},
+  "body": {
+    "name": "FileHandling.prmDb.PrmFileReadError",
+    "severity": "WARNING_HI",
+    "args": {"stage": "OPEN", "record": 0, "error": 1},
+    "display_text": "Parameter file read failed in stage OPEN with record 0 and error 1"
+  }
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `seq` | Sequence number, given in order of acceptance and never reused, across runs of one database. A string: it is 64 bits |
+| `run` | The run that recorded it |
+| `ground_time` | When the GDS accepted it, UTC |
+| `kind` | What it is; `GET /api/v1/kinds` lists the kinds with their description and their fields |
+| `flight_time` | The time tag of the flight software, or `null` |
+| `id` | Identifier within the kind (event, channel, opcode), or `null` |
+| `entity` | What several records of one kind are about (one command send, one file transfer), or `null` |
+| `stored` | `false` on a record delivered before storage had answered for it: storage had failed, or its commit took more than 2 s. Such a record is in storage only if that commit ended well later; the `gds.storage_gap` record that follows names what is not |
+| `raw` | The bytes it was decoded from, base64 |
+| `meta` | What the framing layers reported about its packet |
+| `body` | The content, defined by the kind |
+
+In a body, an integer of 64 bits is a string, a float that is not finite is `"NaN"`, `"Infinity"` or
+`"-Infinity"`, an enumeration is the name of its constant, an array is a list and a structure an object.
+
+The kinds of the stock binary: `fprime.event`, `fprime.channel`, `fprime.command`, `fprime.file.packet`,
+`fprime.file.uplink`, `fprime.file.downlink`, `fprime.file.problem`, `fprime.data_product`, `raw.sent`,
+`raw.discarded`, `gds.status`, `gds.decode_error`, `gds.unknown_packet`, `gds.plugin_fault`, `gds.storage_gap`,
+`gds.storage_recovered`.
+
+## Core routes
+
+| Route | Answer |
+|---|---|
+| `GET /version` | Versions of the API (`api`, and `revision`, raised with each addition to this version), the GDS, the dictionary and each plugin |
+| `GET /status` | Link (`state`, `peer`, `error`), storage (`state`, `gap`, `unstored`, `size_bytes`, `free_bytes`, `low_space`), `warnings`, `counters`, the state of each plugin, `run`, `cursor` |
+| `GET /dictionary?run=` | The dictionary of the run, as the file given to `--dictionary` |
+| `GET /runs` | The runs of the database: number, start, versions, plugins, first sequence number |
+| `GET /kinds` | The record kinds: `id`, `description`, `fields` (what `filter` accepts), `text_fields` (what `text` searches) |
+| `GET /records` | A page of records in sequence order: `{"records": [...], "next": "<seq>"}` |
+| `GET /records/latest` | The newest record of each `id` of the kinds asked for (the current value of every channel) |
+| `GET /cursor` | The last sequence number given, and the run |
+| `GET /stream` | WebSocket: stored records, then live ones |
+| `POST /raw` | Body `{"data": "<base64>"}`: send the bytes as one packet. Answers `{"sent": <bytes>, "seq": "<seq>"}` |
+| `POST /link` | Body `{"enabled": false}` closes the link and keeps it closed; `true` opens it again |
+
+### Query parameters of `/records` and `/records/latest`
+
+| Parameter | Meaning |
+|---|---|
+| `kind` | One or several kinds, repeated or separated by commas |
+| `id` | One or several identifiers |
+| `run` | A run number, or `all`; the live run by default |
+| `after_seq`, `before_seq` | Records after, or before, this sequence number |
+| `from`, `to` | Ground time: the `ground_time` of a record (ISO 8601) or microseconds since 1970; `from` inclusive, `to` exclusive |
+| `text` | Records whose text fields contain this |
+| `filter` | `<field>:<op>:<value>` on a field the kind declares; `op` is `eq`, `ne`, `lt`, `le`, `gt`, `ge`, `contains`, `in` (one of a comma-separated list) or `prefix` (text that starts with the value). Repeatable |
+| `limit` | Records in the page: 1,000 by default, at most 10,000 |
+
+```
+curl "http://127.0.0.1:5000/api/v1/records?kind=fprime.event&filter=severity:eq:WARNING_HI&limit=1"
+```
+
+`next` is the cursor of the following page: pass it as `after_seq`. A filter that matches few records reads a
+bounded number of rows a page, so a page can be short, or empty, and still have a `next`; the history ends
+when `next` is absent. A parameter that does not exist, or a value that does not parse, is a 400.
+
+### The stream
+
+`GET /api/v1/stream?kind=&after_seq=` is upgraded to a WebSocket. The server sends text messages and reads
+none:
+
+| Message | When |
+|---|---|
+| `{"type": "record", "record": {...}}` | Each record of the kinds asked for (all kinds without `kind`) |
+| `{"type": "live", "seq": "<seq>"}` | Once, when the stored records after `after_seq` have all been sent; every later record is new. `seq` is the last one sent, `"0"` for none |
+| `{"type": "lagged", "last_seq": "<seq>"}` | The client read too slowly; the connection is then closed |
+
+Without `after_seq` only new records are sent. After `lagged`, or any cut, connect again with
+`after_seq=<the last seq received>`: nothing is lost and nothing comes twice. A request from a browser must
+come from the page of the same server. At most 128 streams are open at once: one more answers 503
+`too_many_streams`, so that streams never take the connections of the other requests. Each refusal is counted
+(`streams_refused`) and is a warning of the status; a page whose stream is refused says so.
+
+A request of which a further part of the body takes more than 30 s to arrive is ended with 400 `bad_request`;
+a header that does not arrive in that time closes the connection.
+
+## Routes of the stock plugins
+
+| Route | Does |
+|---|---|
+| `POST /commands` | Body `{"name": "<component>.<command>", "args": [...]}`; `args` may be an object by argument name. Answers `{"seq", "entity"}` of the `fprime.command` record. With `?dry_run=true` nothing is sent and the answer is `{"dry_run": true, "packet": "<base64>", "command": {...}}` |
+| `GET /commands/definitions`, `/events/definitions`, `/channels/definitions` | Name, identifier and arguments of each definition |
+| `GET /files/uplink` | The uplink queue: `paused`, `link`, `directory`, `files` |
+| `POST /files/uplink?name=&destination=` | Queue a file; the body is its content. Also `directory`, `packets`, `chunk`, `cooldown`. 429 `queue_full` when 100 files or 1 GiB wait to be sent or are arriving, checked before the body is read (against its `Content-Length`) and while it arrives; the body is written to disk as it arrives |
+| `POST /files/uplink/pause`, `/resume`, `/cancel-packet`, `/<id>/cancel` | Act on the queue |
+| `GET /files/downlink` | The downlinks of the run and the files received whole, whatever their name. A file that is being received is not among them, and one that failed or was canceled is removed |
+| `GET /files/downlink/<name>` | A downlinked file |
+| `POST /sequences/check`, `/sequences/compile` | The errors of a sequence text; its binary |
+| `GET /logs` | The text logs there are |
+| `GET /logs/<name>?after_seq=&limit=&format=` | Lines of one log: `{"lines": [{"seq", "text"}], "next"}` |
+| `GET /data-products` | The data products indexed in this run |
+| `GET /data-products/<hash>`, `/<hash>/export`, `/<hash>/raw` | One product: decoded, as the JSON of `fprime-gk dp decode`, as its file |
+
+The outcome of a command is not in the answer to `POST /commands`: it arrives as later records of the same
+`entity`. A project binary adds its own routes under `/api/v1/<prefix>` ([plugins.md](plugins.md#a-route)).
+
+## Errors
+
+A request that fails answers with its HTTP status and
+
+```json
+{"error": {"code": "invalid", "message": "unknown command Nope"}}
+```
+
+| Status | `code` | When |
+|---|---|---|
+| 400 | `bad_request` | A parameter or a body that cannot be read |
+| 403 | `forbidden` | A `Host` that is not this server, or a request sent by a page of another site |
+| 429 | `queue_full` | An upload while 100 files or 1 GiB wait to be sent |
+| 507 | `no_directory` | A file route on a GDS without `--logs` and `--files-directory` |
+| 404 | `not_found`, `unknown_kind`, `unknown_product`, `missing` | No such run, log, file, product, or request kind |
+| 405 | `method_not_allowed` | A route that exists, asked with a method it does not have |
+| 409 | `conflict` | An uplink that cannot be canceled or resumed in its state |
+| 409 | `run_changed` | The request names, in the header `x-groundkit-run`, a run that is not the live one: the GDS was restarted since the client read it. The header is optional |
+| 413 | `too_large`, `payload_too_large` | An upload or a body beyond the limit |
+| 415 | `unsupported_media_type` | A body that is not `application/json` where JSON is expected |
+| 422 | `invalid`, `decode_failed` | A request the dictionary refuses (unknown command, wrong argument); a data product that cannot be decoded |
+| 502 | `send_failed` | The link refused the bytes |
+| 503 | `link_down` | Nothing is connected |
+| 503 | `too_many_streams` | `GET /stream` while 128 streams are open |
+| 500 | `internal` | A fault of the GDS; the handler that failed is reported as a problem |
+
+`message` is a sentence for a person. Programs read `code`.
+
+## Compatibility
+
+Routes, parameters and fields are added, not changed or removed, within version 1. A client ignores the
+fields and the message types it does not know.
+
+## Python client
+
+[`python/fprime_groundkit`](../python/fprime_groundkit) wraps this API with the standard library alone: `Client` has one
+method per route, `TestApi` is the integration-test API built on it. See [python-client.md](python-client.md).

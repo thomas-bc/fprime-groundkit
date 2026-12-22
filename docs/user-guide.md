@@ -1,0 +1,371 @@
+# User guide
+
+`fprime-gk` is one program. `fprime-gk run` is the GDS: it holds the link to the flight software, stores what it
+receives, and serves a web page and an HTTP API. The other subcommands are tools: some talk to a running GDS,
+some work on files alone. `fprime-gk --help` and `fprime-gk <subcommand> --help` list every option.
+
+Coming from the Python `fprime-gds`: [comparison.md](comparison.md) says what is the same, what differs and
+what is missing; [migrating-from-fprime-gds.md](migrating-from-fprime-gds.md) maps each option and tool.
+
+## Installing
+
+There is no packaged release: `fprime-gk` is built from source, with Rust 1.89 or newer and a C compiler.
+
+```sh
+cargo build --locked --release          # in the checkout; gives target/release/fprime-gk
+ln -s "$PWD/target/release/fprime-gk" ~/.local/bin/fprime-gk      # or copy it to any directory of PATH
+pip install ./python                    # optional: the Python client; './python[test]' adds pytest
+```
+
+The binary holds the page and every tool. It needs no Python and no other file at run time.
+
+## Starting the GDS
+
+```
+fprime-gk run --deployment <directory> --open
+```
+
+starts the GDS, then the flight application, then the page in the browser. `<directory>` is the build artefact
+directory of a deployment (`build-artifacts/<platform>/<name>`, holding `dict/` and `bin/`), or a directory
+whose `build-artifacts` holds exactly one deployment. The dictionary is the `*Dictionary.json` of `dict/`, the
+application the one file of `bin/`.
+
+| Option | Effect |
+|---|---|
+| `--deployment <directory>` | Dictionary and application of a deployment that was built |
+| `--dictionary <file>` | This dictionary; with `--deployment`, instead of the one of the deployment |
+| `--app <path>` | Start this application, with or without `--deployment` |
+| `--no-app` | With `--deployment`: use its dictionary only; the application is started by hand |
+| `--open` | Open the page in the browser |
+| `--bind <address>` | Address of the page and the API (default `127.0.0.1:5000`) |
+| `--allow-host <names>` | Names the page and the API are reached by, besides `localhost` and the address of `--bind`, separated by commas |
+| `--no-page` | Serve the API alone |
+| `--comm <adapter>` | `tcp-server` (default), `tcp-client`, `udp`, `uart` |
+| `--framing <profile>` | `ccsds` (default: Space Packets in TM and TC frames), `ccsds-space-packet`, `fprime` |
+| `--storage <name>` | `sqlite` (default) or `memory` |
+| `--logs <directory>` | Where the run directories go (default `logs`) |
+| `--database <file>` | One database kept across runs, instead of one per run directory |
+| `--replay <database>` | Serve the runs of a database, without a link |
+| `--config <file>` | Configuration file (default `fprime-gk.toml` when present) |
+
+`fprime-gk check` takes the same options, except those that start something (`--deployment`, `--app`, `--no-app`,
+`--open`, `--replay`). It prints what would start (dictionary, adapter, framing, storage, server address,
+plugins and their options, record kinds, plugin routes, tabs, subcommands) and starts nothing.
+
+### The flight application
+
+With `--deployment` or `--app` the application is started once the link listens, with
+`-a <host> -p <port>` of `--comm-tcp-address` when the adapter is `tcp-server`, and with no argument otherwise.
+What it prints is in `app.log` of the run directory. If it ends, the GDS says so in its log and keeps running.
+Ctrl-C stops the link, stores what was accepted, then asks the application to end and kills it after 2 s.
+
+Without them, start the flight software by hand: with the defaults the GDS listens on `127.0.0.1:50000`.
+
+```
+fprime-gk run --dictionary build-artifacts/Linux/Ref/dict/RefTopologyDictionary.json
+build-artifacts/Linux/Ref/bin/Ref -a 127.0.0.1 -p 50000
+```
+
+### The link
+
+| Adapter | Options | Default |
+|---|---|---|
+| `tcp-server`, `tcp-client` | `--comm-tcp-address` | `127.0.0.1:50000` |
+| `udp` | `--comm-udp-address` (flight side), `--comm-udp-recv-address`, `--comm-udp-recv-port` | `127.0.0.1:50000`, `127.0.0.1`, `50001` |
+| `uart` | `--comm-uart-device`, `--comm-uart-baud` | `/dev/ttyACM0`, `9600` |
+
+The defaults take flight software on this machine only. For flight software on another machine, name the
+address of an interface, or `0.0.0.0` for all of them: whoever reaches that port can send bytes the GDS decodes
+and read the commands it sends. The GDS says so in its log and in the warnings of its status for every such address. The same holds for `--bind`: there is no sign-in, so whoever reaches the page
+can command the flight software.
+
+The framing profile must be the one of the flight software. The stock `Ref` uses CCSDS, the default. The
+frame sizes and identifiers are options: `--framing-ccsds-scid`, `--framing-ccsds-vcid`,
+`--framing-ccsds-frame-size`, `--framing-fprime-flight-frame-size`.
+
+A link that drops is tried again every second. The header of the page and
+`GET /api/v1/status` show its state and last error.
+
+### The configuration file
+
+Every option can be set in a TOML file, `fprime-gk.toml` in the current directory or the one named by `--config`.
+The command line wins over the file. A key that does not exist is refused by name.
+
+```toml
+dictionary = "build-artifacts/Linux/Ref/dict/RefTopologyDictionary.json"
+comm = "tcp-server"
+framing = "ccsds"
+bind = "127.0.0.1:5000"
+logs = "logs"
+disabled_plugins = ["charts"]          # by the names `fprime-gk check` prints
+
+[plugins.comm-tcp]                     # --comm-tcp-address
+address = "127.0.0.1:50000"
+
+[plugins.files]                        # --files-chunk-size
+chunk-size = 512
+
+[tab_order]                            # lowest first; the others keep their place
+events = 5
+```
+
+`disabled_plugins`, `framing_layers` (an explicit list of framing layers, outermost first, instead of a
+profile) and `[tab_order]` exist in the file only.
+
+## The page
+
+One page, by default `http://127.0.0.1:5000`. Each tab is a plugin.
+
+### Header
+
+- **Run selector.** `Run N (live)` is what the GDS receives now. An older run of the database can be chosen:
+  the page then shows the records and the dictionary of that run, read only. Nothing new arrives and nothing
+  can be sent. Uplink, Downlink, Charts, Logs and Sequences work on the live GDS only; in a stored run each says
+  so in place of its content.
+- **GDS** and **Link** badges: whether the page reaches the GDS, and the state of the flight link (`connected`,
+  `disconnected`, `disabled`) with its last error as a tooltip. The round light is green while records arrive.
+- **Counters** of the warning and fatal events received.
+- **Status bar**, at the foot: the peer of the link, the storage state, the run, the number of records, the bytes
+  and packets received, the decode problems, and the versions of the dictionary.
+- **Theme** switch, light or dark, remembered by the browser, and a button that opens the page in a new window.
+
+### Tables
+
+Every table is the same component:
+
+- **Filter**: words separated by spaces must all be in the row, case ignored; `a -or- b` takes either.
+- **Sort**: click a column title, or press Enter on it; again for the other direction, a third time for the
+  order received.
+- **Pages** of 50, 200 or 1000 rows with `First`, `<`, `>`, `Last`.
+- **Follow latest**: when set, the table stays on the newest rows. When cleared, the rows shown are held and
+  the button counts what arrived since.
+- **Columns**: which columns are shown, remembered by the browser.
+- **Export CSV**: the rows the filters keep, with the columns shown.
+
+A `Clear` button empties the table of this browser; the records stay in the GDS.
+
+### Tabs
+
+| Tab | What it does |
+|---|---|
+| Commanding | Choose a command from a list that a search box narrows; each argument has the input of its type (a select for an enumeration or a boolean, one input per member of an array or a structure) and a tooltip with its type. A value the type refuses is marked and nothing is sent. The history lists every command sent by any client, with its outcome; a row is sent again with `Resend` or put back in the form with `Load`. |
+| Events | The events received, coloured by severity, filtered by severity and component. |
+| Channels | The latest sample of each channel, filtered by component. `Age` is how long ago it was received; a sample older than a minute is marked `stale`. `Show the last sample received`, ticked by default, shows every sample as it arrives; not ticked, a sample with an earlier flight time than the one shown is left out. An array or a structure opens into its members. A sample beyond a limit of the dictionary has the colour of the limit. |
+| Uplink | Add files, choose the destination folder, `Begin Uplink`. The queue can be paused and resumed, a file canceled or removed. A file is `finished` when the flight software confirms it. |
+| Downlink | The files the flight software sent, with their progress; a finished file is downloaded from its row. |
+| Sequences | An editor for command sequences with completion of command names and arguments. Errors are listed with line and column as the text is written. `Uplink` builds the binary and uplinks it; `Run` sends the command that runs the sequence uplinked last. `Load` and `Save` read and write a file of the workstation. |
+| Dictionaries | The commands, events, channels, parameters and other definitions of the dictionary of the run shown. |
+| Charts | Channels plotted over time. Alt and the wheel zoom, Alt and a drag zoom on a selection, Shift and a drag pan; `Help` in the tab lists the keys and the time modes. `Save` and `Load` keep a set of charts in a file; a chart exports its samples as CSV and its picture as PNG. |
+| Logs | The records as lines of text: one log per record kind, and `gds`, the records the GDS writes about itself (decode errors, discarded bytes, plugin faults). The process log of `fprime-gk` is not here: it goes to the terminal. |
+| Dashboard | A page of widgets laid out by a definition file: [dashboard.md](dashboard.md). |
+| Advanced | Link and storage state with the link switch; the count of each record kind; the problems (discarded bytes, packets no decoder matches, decode errors, plugin faults, storage gaps) with the reason and the bytes; versions, plugins and runs. |
+| Data Products | The data products found in the directory of `--data-products-dir`; a product opens decoded, and downloads as the file or as JSON. |
+
+## Subcommands
+
+### On a running GDS
+
+These reach the GDS at `--url` (default: the address of `--bind`).
+
+| Subcommand | Does |
+|---|---|
+| `fprime-gk events`, `fprime-gk channels` | Print events or channel samples as they arrive. `--history` starts with what is stored, `--timeout` waits for one item, `--ids`, `--components` and `--search` filter, `--json` prints records, `--list` prints the definitions. |
+| `fprime-gk commands` | List the commands of the dictionary. |
+| `fprime-gk command-send <name> --arguments ...` | Send a command. Refusals (unknown name, wrong argument, link down) are one line and a non-zero exit code. `--dry-run` prints the packet and sends nothing. |
+| `fprime-gk send-raw` | Send the bytes of `--hex-string` or `--bin-path` as one packet. |
+| `fprime-gk file-uplink <file> [destination]` | Uplink a file and wait until the flight software confirms it. |
+| `fprime-gk files` | `upload`, `queue`, `pause`, `resume`, `cancel`, `list`, `download`: the uplink queue and the downlinked files. |
+| `fprime-gk repl` | An interactive prompt: [repl.md](repl.md). |
+| `fprime-gk tui` | The same prompt on a screen of three panes: [tui.md](tui.md). |
+
+```
+fprime-gk command-send CdhCore.cmdDisp.CMD_NO_OP
+fprime-gk command-send CdhCore.cmdDisp.CMD_NO_OP_STRING --arguments "hello"
+fprime-gk events --history --no-follow
+fprime-gk channels --timeout 10 --search CommandsDispatched
+```
+
+### On files
+
+| Subcommand | Does |
+|---|---|
+| `fprime-gk seqgen <sequence> [output]` | Build the binary of a command sequence. |
+| `fprime-gk prm-write dat <json>`, `fprime-gk prm-write seq <json>` | Write parameter values as a parameter database file or as a sequence that sets them. |
+| `fprime-gk prm-decode <dat>` | Decode a parameter database file (`--format json`, `text` or `csv`). |
+| `fprime-gk dp decode`, `fprime-gk dp validate` | Decode a data product file to JSON; check its header and checksums. |
+| `fprime-gk merge-dictionary <first> <second>` | Merge two dictionaries into one. |
+
+Those that need the dictionary take `--dictionary` (`-d` for `prm-write`, `prm-decode` and `dp`, as in the
+Python tools).
+
+A sequence, built on the ground, uplinked and run by `Ref` (`CS_RUN` reads the file where the flight software
+runs, so the destination is a path it can write):
+
+```sh
+cat > demo.seq <<'END'
+; two commands, one second apart
+R00:00:00 CdhCore.cmdDisp.CMD_NO_OP
+R00:00:01 CdhCore.cmdDisp.CMD_NO_OP_STRING "from a sequence"
+END
+fprime-gk seqgen demo.seq --dictionary RefTopologyDictionary.json        # writes demo.bin
+fprime-gk file-uplink demo.bin demo-fsw.bin
+fprime-gk command-send Ref.cmdSeq.CS_RUN --arguments demo-fsw.bin BLOCK
+```
+
+Parameters, from values to a database file and back:
+
+```sh
+echo '{"Ref.wasmSeq": {"HOST_FUNCTION_TIMEOUT_SECS": 30.0}}' > prm.json
+fprime-gk prm-write dat prm.json -d RefTopologyDictionary.json           # writes prm.dat
+fprime-gk prm-write seq prm.json -d RefTopologyDictionary.json           # writes prm.seq, the commands that set them
+fprime-gk prm-decode prm.dat -d RefTopologyDictionary.json -f text -o prm.txt
+```
+
+A data product file, checked and decoded:
+
+```sh
+fprime-gk dp validate -b product.fdp -d RefTopologyDictionary.json
+fprime-gk dp decode -b product.fdp -d RefTopologyDictionary.json -o product.json
+fprime-gk dp decode -B files/downlink -d RefTopologyDictionary.json      # every *.fdp of a directory
+```
+
+Two dictionaries into one (`--name`, `--prefix`, `--prefer-primary`, `--no-namespace` and `--namespace-all`
+decide the names; `--help` lists them):
+
+```sh
+fprime-gk merge-dictionary First.json Second.json --output Merged.json
+```
+
+## A data product of Ref, end to end
+
+`Ref` writes a data product to its own disk and sends it down as a file. The Data Products tab lists the
+products of one directory, so that directory is made the one that receives downlinked files:
+
+```sh
+fprime-gk run --deployment <directory of Ref> --files-directory files --data-products-dir files/downlink
+```
+
+Then, from the Commanding tab or from another terminal:
+
+```sh
+fprime-gk command-send DataProducts.dpCat.BUILD_CATALOG
+fprime-gk command-send Ref.dpDemo.Dp --arguments IMMEDIATE 10 PROC_TYPE_NONE
+fprime-gk command-send DataProducts.dpCat.START_XMIT_CATALOG --arguments NO_WAIT False
+```
+
+1. `BUILD_CATALOG` has the catalog look at the products on board. Wait for the event
+   `dpCat.CatalogBuildComplete`.
+2. `Ref.dpDemo.Dp` writes one product with priority 10. Wait for the event `dpCat.DpFileAdded`, which names
+   its file.
+3. `START_XMIT_CATALOG` sends the products of the catalog down. The Downlink tab shows the transfer, and when
+   it is finished the file is in `files/downlink/` and the product is in the Data Products tab, decoded.
+
+## Storage, runs and replay
+
+Each start of `fprime-gk run` is a run. Records are stored as they are received, before anything is shown, each with
+a sequence number.
+
+- By default each run has its own database, `gds.db` in its run directory.
+- `--database <file>` keeps one database across runs. The run selector of the page then offers the earlier
+  runs, and `--storage-sqlite-keep-runs <n>` deletes, at start, the runs before the last `n`.
+- `--storage memory` keeps the records in memory only (`--storage-memory-max-records`).
+- `fprime-gk run --replay <database>` serves the runs of a database with no link and without writing to it, with
+  the dictionary stored with its last run. The page and the API work as on a stored run.
+
+About the database:
+
+- Every commit is synchronised to the disk: what the status counts as stored survives a kill of the process
+  and a power loss.
+- The file is checked when it is opened. A damaged file is refused by name and left as it is.
+- A database of an earlier version of `fprime-gk` is copied to `<file>.bak`, then migrated; one of a later version
+  is refused.
+- The status reports the size of the database and the free space of its disk, and warns below
+  `--storage-sqlite-min-free-mb`.
+- A record waits for storage at most 2 s. After that storage is `failed` in the status and records are shown
+  live, marked as not stored. When a commit succeeds again the state is `ok` and the gap is itself a record,
+  listed under Problems in the Advanced tab.
+
+## Logs and files of a run
+
+With `--logs <directory>` (default `logs`) every run has its own directory, `<logs>/<start time>/`:
+
+| File | Content |
+|---|---|
+| `gds.db` | The records, unless `--database` names another file |
+| `raw.log` | The bytes received from and sent to the link |
+| `app.log` | The output of the application started with `--app` or `--deployment` |
+| `files/downlink/` | Downlinked files |
+| `files/uplink/` | Copies of the files uploaded through the page or the API |
+
+`--files-directory <directory>` keeps the files of every run in one place instead. A downlink is
+written under `files/downlink/.partial/` until it is finished; one that fails or is canceled is removed. At most 100 files or 1 GiB wait in the uplink
+queue; an upload beyond that is refused.
+
+The GDS writes its own log to the terminal. The text logs of events, channels and commands are not files: they
+are made from the stored records of the live run by the Logs tab and `GET /api/v1/logs/<name>`.
+
+## Scripting and integration tests
+
+Everything the page does goes through the HTTP and WebSocket API ([api.md](api.md)). `fprime_groundkit` is that API
+in Python, with the standard library alone; it talks to a GDS that is already running.
+
+```python
+from fprime_groundkit import Client
+
+gds = Client("http://127.0.0.1:5000")
+print(gds.status()["link"]["state"])
+gds.send_command("CdhCore.cmdDisp.CMD_NO_OP")
+for record in gds.records(kind="fprime.event", limit=3):
+    print(record["body"]["display_text"])
+```
+
+Integration tests take the fixture `fprime_test_api`, as with the Python GDS, and are run against a GDS that
+is up (`fprime-gk run --deployment ...` in another terminal or started by the test job):
+
+```python
+def test_noop(fprime_test_api):
+    fprime_test_api.send_and_assert_command("CdhCore.cmdDisp.CMD_NO_OP", max_delay=5)
+    fprime_test_api.assert_event("CdhCore.cmdDisp.NoOpReceived", timeout=5)
+```
+
+```sh
+pip install './python[test]'
+pytest --groundkit-url http://127.0.0.1:5000 --dictionary RefTopologyDictionary.json
+```
+
+Where the Python GDS is installed too, add `-p no:fprime_test_api` so that the fixture of `fprime_groundkit` is the
+one used. [python-client.md](python-client.md) lists every method of the test API as supported, different or
+dropped.
+
+## A project binary
+
+A project that needs its own framing, adapter, decoder, tab or subcommand builds its own GDS: the stock
+plugins, minus those it does not want, plus its own. Nothing is loaded at run time.
+
+```toml
+# Cargo.toml of the project
+[dependencies]
+fprime-gk = { path = "../fprime-gds/crates/groundkit" }
+```
+
+```rust
+// src/main.rs
+fn main() -> std::process::ExitCode {
+    groundkit::Gds::builder()
+        .with_defaults()        // every stock plugin
+        .without("charts")      // by the name `fprime-gk check` prints
+        .with(MyPlugin)         // a type that implements groundkit::core::prelude::Plugin
+        .run()
+}
+```
+
+The binary has the command line of `fprime-gk`, with the options and subcommands of its plugins, and
+`<binary> check` prints what it is made of. [`examples/custom-gds`](../examples/custom-gds) is a complete
+project (a framing layer, a decoder, a tab, a route, a subcommand):
+
+```sh
+cargo run --release -p custom-gds --bin custom-gds -- check --dictionary RefTopologyDictionary.json
+```
+
+[plugins.md](plugins.md) explains how each kind of plugin is written. Without a build, a stock plugin is
+left out with `disabled_plugins` and the tabs are ordered with `[tab_order]` of the configuration file.

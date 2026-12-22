@@ -1,0 +1,74 @@
+//! The routes of the commands plugin over a core on the test doubles.
+
+use groundkit_core::serde_json::{json, Value};
+use groundkit_core::testing::{FakeGds, LengthFraming};
+use groundkit_core::Dictionary;
+
+const DICTIONARY: &str = include_str!("../../../tests/data/dictionary.json");
+
+/// A core with the commands plugin, served on a free port: the GDS and the address of its routes.
+async fn serve() -> (FakeGds, String) {
+    let dictionary = Dictionary::parse("dictionary.json", DICTIONARY).unwrap();
+    let gds = FakeGds::start(&[&groundkit_commands::CommandsPlugin], dictionary).await.unwrap();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let api = format!("http://{}/api/v1/commands", listener.local_addr().unwrap());
+    let app = groundkit_shell::router(gds.core.clone());
+    tokio::spawn(async move { groundkit_core::axum::serve(listener, app).await });
+    (gds, api)
+}
+
+async fn post(url: &str, client: Option<&str>, body: Value) -> (u16, Value) {
+    let mut request = reqwest::Client::new().post(url).json(&body);
+    if let Some(client) = client {
+        request = request.header("x-groundkit-client", client);
+    }
+    let response = request.send().await.unwrap();
+    (response.status().as_u16(), response.json().await.unwrap())
+}
+
+#[tokio::test]
+async fn a_command_posted_is_sent_and_answered_with_the_number_of_its_record() {
+    let (gds, api) = serve().await;
+    let (status, answer) = post(&api, Some("operator"), json!({"name": "T.c.SET", "args": ["ON", 16, "hi"]})).await;
+    assert_eq!(status, 200, "{answer}");
+    let packet = vec![0, 0, 0, 0, 1, 1, 1, 0, 16, 0, 2, b'h', b'i'];
+    assert_eq!(gds.link.sent(), [LengthFraming::frame(&packet)]);
+    let records = gds.records(&["fprime.command"]).await;
+    assert_eq!(answer["seq"], records[0].seq.to_string());
+    // The record names who sent it: the client of the request, `api` when it does not say.
+    assert_eq!((&records[0].body["outcome"], &records[0].body["client"]), (&json!("sent"), &json!("operator")));
+    post(&api, None, json!({"name": "T.c.NO_OP"})).await;
+    assert_eq!(gds.records(&["fprime.command"]).await[1].body["client"], "api");
+}
+
+#[tokio::test]
+async fn a_dry_run_gives_the_packet_and_sends_nothing() {
+    let (gds, api) = serve().await;
+    let (status, answer) = post(&format!("{api}?dry_run=true"), None, json!({"name": "T.c.NO_OP"})).await;
+    assert_eq!((status, &answer["dry_run"], &answer["packet"]), (200, &json!(true), &json!("AAAAAAEA")));
+    assert_eq!(answer["command"]["name"], "T.c.NO_OP");
+    assert!(gds.link.sent().is_empty() && gds.records(&["fprime.command"]).await.is_empty());
+}
+
+#[tokio::test]
+async fn a_command_that_is_wrong_is_refused_with_its_reason_and_recorded() {
+    let (gds, api) = serve().await;
+    for (request, reason) in [
+        (json!({"name": "T.c.NOPE"}), "unknown command T.c.NOPE"),
+        (json!({"name": "T.c.NO_OP", "args": [1]}), "T.c.NO_OP takes 0 arguments, 1 given"),
+    ] {
+        let (status, answer) = post(&api, None, request).await;
+        assert_eq!((status, &answer["error"]["message"]), (422, &json!(reason)), "{answer}");
+    }
+    assert!(gds.link.sent().is_empty());
+    let records = gds.records(&["fprime.command"]).await;
+    assert!(records.len() == 2 && records.iter().all(|r| r.body["outcome"] == "rejected"));
+}
+
+#[tokio::test]
+async fn the_definitions_are_the_commands_of_the_dictionary() {
+    let (_gds, api) = serve().await;
+    let listed: Value = reqwest::get(format!("{api}/definitions")).await.unwrap().json().await.unwrap();
+    let set = listed.as_array().unwrap().iter().find(|c| c["name"] == "T.c.SET").expect("T.c.SET is listed");
+    assert_eq!((&set["opcode"], &set["args"]), (&json!(257), &json!(["mode", "level", "label"])));
+}

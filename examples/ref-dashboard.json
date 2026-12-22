@@ -1,0 +1,35 @@
+{
+  "title": "Ref overview",
+  "widgets": [
+    {"type": "text", "text": "A dashboard for the Ref deployment: load it with \"Load\" on the Dashboard tab."},
+    {"type": "row", "widgets": [
+      {"type": "box", "title": "Commanding", "widgets": [
+        {"type": "command", "command": "CdhCore.cmdDisp.CMD_NO_OP", "label": "No-op"},
+        {"type": "command", "command": "CdhCore.cmdDisp.CMD_NO_OP_STRING"},
+        {"type": "command", "command": "Ref.SG1.Settings", "label": "1 Hz sine", "args": [1, 1.0, 0.0, "SINE"]},
+        {"type": "command", "command": "Ref.SG1.Toggle", "label": "Start or stop SG1"}
+      ]},
+      {"type": "channels", "title": "Command dispatcher and signal generator", "channels": [
+        "CdhCore.cmdDisp.CommandsDispatched",
+        "CdhCore.cmdDisp.CommandErrors",
+        "Ref.SG1.Type",
+        "Ref.SG1.Output",
+        "Ref.SG1.Info"
+      ]}
+    ]},
+    {"type": "tabs", "tabs": [
+      {"title": "Events", "widgets": [
+        {"type": "events", "rows": 8}
+      ]},
+      {"title": "Warnings", "widgets": [
+        {"type": "events", "title": "Warnings and fatal events", "rows": 8, "severities": ["WARNING_LO", "WARNING_HI", "FATAL"]}
+      ]},
+      {"title": "Charts", "widgets": [
+        {"type": "row", "widgets": [
+          {"type": "chart", "channel": "Ref.SG1.Output", "window": 120},
+          {"type": "chart", "channel": "CdhCore.cmdDisp.CommandsDispatched", "title": "Commands dispatched"}
+        ]}
+      ]}
+    ]}
+  ]
+}

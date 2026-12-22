@@ -1,0 +1,357 @@
+use crate::{
+    spawn_supervised, Config, Error, Link, PipelineOptions, PluginConfig, Records, Registry, Result, Router, RunInfo,
+    Status, StatusHandle, Storage, StorageConfig, Timestamp, Uplink, VERSION,
+};
+use groundkit_dictionary::Dictionary;
+use sha2::{Digest, Sha256};
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::Duration;
+use tokio::sync::watch;
+use tokio::task::JoinHandle;
+
+/// How long `Core::stop` waits for the link and the handlers.
+const STOP_TASKS: Duration = Duration::from_secs(2);
+/// How long `Core::stop` waits for storage to flush and close.
+const STOP_STORAGE: Duration = Duration::from_secs(3);
+
+/// Tells plugin tasks to stop. Cheap to clone.
+#[derive(Clone)]
+pub struct ShutdownToken(watch::Receiver<bool>);
+
+impl ShutdownToken {
+    pub fn is_cancelled(&self) -> bool {
+        *self.0.borrow()
+    }
+
+    /// Completes when the GDS is stopping.
+    pub async fn cancelled(&mut self) {
+        // An error means the core is gone, which is a stop as well.
+        let _ = self.0.wait_for(|stop| *stop).await;
+    }
+}
+
+/// What a plugin receives when started.
+#[derive(Clone)]
+pub struct Context {
+    pub dictionary: Arc<Dictionary>,
+    pub records: Records,
+    pub uplink: Uplink,
+    pub status: StatusHandle,
+    pub config: PluginConfig,
+    /// The log directory of this run: where a plugin keeps the files it writes. `None` when the GDS
+    /// has no log directory or is read-only.
+    pub run_dir: Option<PathBuf>,
+    pub shutdown: ShutdownToken,
+}
+
+/// The running core, in the start order of docs/architecture.md, "Start, stop and faults".
+pub struct Core {
+    pub registry: Arc<Registry>,
+    pub config: Arc<Config>,
+    pub dictionary: Arc<Dictionary>,
+    pub records: Records,
+    pub uplink: Uplink,
+    pub link: Link,
+    pub status: Status,
+    pub run: RunInfo,
+    /// The log directory of this run (LNK-18); `None` without `logs` or when read-only.
+    pub run_dir: Option<PathBuf>,
+    router: Arc<Router>,
+    stop: watch::Sender<bool>,
+    /// The link task and the handler tasks, joined by `stop`.
+    tasks: std::sync::Mutex<Vec<JoinHandle<()>>>,
+}
+
+impl Core {
+    /// Open storage and begin a run, start the pipeline and the handlers. The link stays
+    /// down until `start_link`, which the caller runs last, after the server shell is up.
+    ///
+    /// With `config.read_only` no run begins, nothing is written and the link and the
+    /// handlers are never started: the core only serves what the storage holds (STO-12).
+    pub async fn start(registry: Registry, config: Config, dictionary: Dictionary) -> Result<Core> {
+        let Preflight { layers, decoders, encoders, handlers, .. } = preflight(&registry, &config, &dictionary)?;
+        let status = Status::default();
+        let dictionary = Arc::new(dictionary);
+        let plugins: Vec<String> = registry.manifests.iter().map(|m| m.name.to_string()).collect();
+        let run_dir = match (&config.logs, config.read_only) {
+            (Some(logs), false) => Some(create_run_dir(logs)?),
+            _ => None,
+        };
+
+        // Before storage begins a run: nothing after that can refuse the start.
+        let raw_log = match &run_dir {
+            Some(dir) => Some(std::fs::File::create(dir.join("raw.log")).map_err(Error::Io)?),
+            None => None,
+        };
+
+        let storage = named(&registry.storages, "storage", &config.storage)?.1.clone();
+        let run = storage.open(&storage_config(&registry, &config, Some(&dictionary), run_dir.clone())).await?;
+        if !config.read_only {
+            warn_if_dictionary_changed(storage.as_ref(), &run, &status).await;
+        }
+        let options = PipelineOptions {
+            commit_timeout: Duration::from_millis(config.commit_timeout_ms),
+            read_only: config.read_only,
+        };
+        let records = Records::start_with(storage, &run, &registry.kinds, status.clone(), options);
+        records.report_storage_info().await;
+
+        let link = Link::with_raw_log(layers, status.clone(), raw_log);
+        let uplink = Uplink::new(encoders, dictionary.clone(), link.clone(), records.clone(), run.run);
+
+        let core = Core {
+            router: Arc::new(Router::new(&decoders, &dictionary)),
+            registry: Arc::new(registry),
+            config: Arc::new(config),
+            dictionary,
+            records,
+            uplink,
+            link,
+            status,
+            run,
+            run_dir,
+            stop: watch::channel(false).0,
+            tasks: Default::default(),
+        };
+        if core.config.read_only {
+            core.link.set_enabled(false);
+            core.status.set_link(crate::LinkState::Disabled, None);
+            return Ok(core);
+        }
+        for name in &plugins {
+            core.status.handle(name).set_state("registered");
+        }
+        for (plugin, handler) in handlers {
+            let ctx = core.context(&plugin);
+            let stream = core.records.subscribe(handler.subscription(), None);
+            let task = spawn_supervised(&plugin, core.records.clone(), core.status.clone(), handler.run(ctx, stream));
+            core.keep(task);
+        }
+        Ok(core)
+    }
+
+    /// The context of one plugin: shared services with that plugin's options and status.
+    pub fn context(&self, plugin: &str) -> Context {
+        Context {
+            dictionary: self.dictionary.clone(),
+            records: self.records.clone(),
+            uplink: self.uplink.clone(),
+            status: self.status.handle(plugin),
+            // Checked at start, so this cannot fail for a registered plugin.
+            config: self.config.plugin_config(&self.registry, plugin).unwrap_or_default(),
+            run_dir: self.run_dir.clone(),
+            shutdown: ShutdownToken(self.stop.subscribe()),
+        }
+    }
+
+    /// Start the adapter: the last step of startup. An adapter that cannot be built (a
+    /// port in use, a bad address) is an error here; later failures are retried.
+    /// Returns what the adapter says of how a flight application on this machine reaches it
+    /// (`Adapter::app_arguments`).
+    pub fn start_link(&self) -> Result<Option<Vec<String>>> {
+        if self.config.read_only {
+            return Ok(None);
+        }
+        let (plugin, factory) = self.registry.adapters[&self.config.comm].clone();
+        let options = self.config.plugin_config(&self.registry, &plugin).unwrap_or_default();
+        let adapter = factory(&options)?;
+        let app_arguments = adapter.app_arguments();
+        if let Some(warning) = adapter.warning() {
+            tracing::warn!("{warning}");
+            self.status.warn(&warning);
+        }
+        let mut first = Some(adapter);
+        let task = self.link.start(
+            &plugin,
+            move || first.take().map_or_else(|| factory(&options), Ok),
+            self.router.clone(),
+            self.records.clone(),
+            self.dictionary.clone(),
+            ShutdownToken(self.stop.subscribe()),
+        );
+        self.keep(task);
+        Ok(app_arguments)
+    }
+
+    fn keep(&self, task: JoinHandle<()>) {
+        self.tasks.lock().unwrap_or_else(|e| e.into_inner()).push(task);
+    }
+
+    /// Stop the link and the plugin tasks and wait for them, so what they publish on
+    /// the way out is kept; then flush and close storage. All within 5 s (LNK-14):
+    /// tasks still running after 2 s are aborted, and an error says when storage did
+    /// not finish.
+    pub async fn stop(&self) -> Result<()> {
+        self.stop.send_replace(true);
+        let tasks: Vec<JoinHandle<()>> = std::mem::take(&mut *self.tasks.lock().unwrap_or_else(|e| e.into_inner()));
+        let aborts: Vec<_> = tasks.iter().map(JoinHandle::abort_handle).collect();
+        let joined = async {
+            for task in tasks {
+                let _ = task.await;
+            }
+        };
+        if tokio::time::timeout(STOP_TASKS, joined).await.is_err() {
+            tracing::warn!("plugin tasks still running after {} s are aborted", STOP_TASKS.as_secs());
+            aborts.iter().for_each(|task| task.abort());
+        }
+        let storage = self.registry.storages[&self.config.storage].1.clone();
+        let close = async {
+            self.records.stop().await;
+            storage.close().await
+        };
+        match tokio::time::timeout(STOP_STORAGE, close).await {
+            Ok(result) => result,
+            Err(_) => {
+                tracing::error!("storage did not close in time: records not yet written are lost");
+                Err(Error::storage("storage did not close in time: records not yet written are lost"))
+            }
+        }
+    }
+}
+
+/// The dictionary kept with the last run of the configured database: what a read-only
+/// GDS displays that run with when no dictionary is given (STO-5).
+pub async fn stored_dictionary(registry: &Registry, config: &Config) -> Result<Dictionary> {
+    let (storage, run) = open_read_only(registry, config).await?;
+    let json = storage.dictionary(run.run).await;
+    storage.close().await?;
+    let json = json?.ok_or_else(|| Error::Config(format!("run {} has no dictionary in the database", run.run)))?;
+    let text = String::from_utf8(json).map_err(|e| Error::Config(format!("dictionary of run {}: {e}", run.run)))?;
+    Dictionary::parse(&format!("run {}", run.run), &text).map_err(|e| Error::Config(e.to_string()))
+}
+
+/// Open the configured storage read-only, starting no run: the storage and its last
+/// run. For offline subcommands (`CliEnv::storage`) and a read-only GDS (STO-12). The
+/// caller closes the storage.
+pub async fn open_read_only(registry: &Registry, config: &Config) -> Result<(Arc<dyn Storage>, RunInfo)> {
+    let storage = named(&registry.storages, "storage", &config.storage)?.1.clone();
+    let config = Config { read_only: true, ..config.clone() };
+    let run = storage.open(&storage_config(registry, &config, None, None)).await?;
+    Ok((storage, run))
+}
+
+fn storage_config(
+    registry: &Registry,
+    config: &Config,
+    dictionary: Option<&Dictionary>,
+    run_dir: Option<PathBuf>,
+) -> StorageConfig {
+    let plugin = registry.storages.get(&config.storage).map(|(plugin, _)| plugin.as_str()).unwrap_or_default();
+    // Without a dictionary no run begins (read-only): the storage is told of none.
+    let dictionary_json = dictionary.map(|d| serde_json::to_vec(&d.json).unwrap_or_default()).unwrap_or_default();
+    StorageConfig {
+        options: config.plugin_config(registry, plugin).unwrap_or_default(),
+        kinds: registry.kinds.clone(),
+        gds_version: VERSION.to_string(),
+        dictionary_version: dictionary.map(|d| d.version().to_string()).unwrap_or_default(),
+        dictionary_hash: Sha256::digest(&dictionary_json).iter().map(|b| format!("{b:02x}")).collect(),
+        dictionary_json,
+        plugins: registry.manifests.iter().map(|m| m.name.to_string()).collect(),
+        database: config.database.clone(),
+        run_dir,
+        read_only: config.read_only,
+    }
+}
+
+/// `<logs>/<start time>`, made unique when two runs start in the same second.
+fn create_run_dir(logs: &std::path::Path) -> Result<PathBuf> {
+    std::fs::create_dir_all(logs).map_err(Error::Io)?;
+    let started = Timestamp::now().to_iso().replace(':', "-");
+    let name = started.split('.').next().unwrap_or_default().to_string();
+    for attempt in 1.. {
+        let dir = logs.join(if attempt == 1 { name.clone() } else { format!("{name}-{attempt}") });
+        match std::fs::create_dir(&dir) {
+            Ok(()) => return Ok(dir),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(e) => return Err(Error::Io(e)),
+        }
+    }
+    unreachable!()
+}
+
+/// A dictionary that differs from the previous run's is a warning, not a refusal (STO-5).
+async fn warn_if_dictionary_changed(storage: &dyn Storage, run: &RunInfo, status: &Status) {
+    let runs = storage.runs().await.unwrap_or_default();
+    let previous = runs.iter().filter(|r| r.run < run.run).max_by_key(|r| r.run);
+    if let Some(previous) = previous.filter(|p| p.dictionary_hash != run.dictionary_hash) {
+        let message = format!(
+            "the dictionary (version {}) differs from the dictionary of run {} (version {}): \
+             records of earlier runs are shown as decoded at the time",
+            run.dictionary_version, previous.run, previous.dictionary_version
+        );
+        tracing::warn!("{message}");
+        status.warn(&message);
+    }
+}
+
+/// What `fprime-gk run` builds before it opens storage, the server or the link.
+pub struct Preflight {
+    /// The framing layers, outermost first, by name and built.
+    pub layer_names: Vec<String>,
+    pub layers: Vec<crate::link::Layer>,
+    pub decoders: Vec<(String, Arc<dyn crate::Decoder>)>,
+    pub encoders: Vec<Arc<dyn crate::Encoder>>,
+    /// (owning plugin, handler); none for a read-only GDS, which runs none.
+    pub handlers: Vec<(String, Box<dyn crate::Handler>)>,
+}
+
+/// Everything that can be refused before anything is opened: `Core::start` and `fprime-gk check` both call it,
+/// so a configuration one refuses the other refuses.
+pub fn preflight(registry: &Registry, config: &Config, dictionary: &Dictionary) -> Result<Preflight> {
+    registry.check()?;
+    config.check_plugins(registry)?;
+    let decoders = registry.build_decoders(config)?;
+    let encoders = registry.build_encoders(config)?;
+    named(&registry.storages, "storage", &config.storage)?;
+    let layer_names = framing_layers(registry, config)?;
+    let mut layers = Vec::new();
+    for name in &layer_names {
+        let (plugin, factory) = named(&registry.framing_layers, "framing layer", name)?;
+        let layer = factory(&config.plugin_config(registry, plugin)?, dictionary);
+        layers.push(layer.map_err(|e| in_plugin(plugin, e))?);
+    }
+    named(&registry.adapters, "adapter", &config.comm)?;
+    let startup = crate::Startup {
+        dictionary,
+        max_packet: crate::link::max_packet(&layers),
+        packet_limit: crate::link::packet_limit(&layers),
+    };
+    for (plugin, check) in &registry.option_checks {
+        check(&config.plugin_config(registry, plugin)?, &startup).map_err(|e| in_plugin(plugin, e))?;
+    }
+    let mut handlers = Vec::new();
+    for (plugin, factory) in registry.handlers.iter().filter(|_| !config.read_only) {
+        let handler = factory(&config.plugin_config(registry, plugin)?).map_err(|e| in_plugin(plugin, e))?;
+        handlers.push((plugin.clone(), handler));
+    }
+    Ok(Preflight { layer_names, layers, decoders, encoders, handlers })
+}
+
+/// The plugin is named here, so a plugin's own message starts at the option.
+fn in_plugin(plugin: &str, e: Error) -> Error {
+    match e {
+        Error::Config(why) => Error::Config(format!("[plugins.{plugin}] {why}")),
+        other => other,
+    }
+}
+
+/// The names of the framing layers in use, outermost first.
+pub fn framing_layers(registry: &Registry, config: &Config) -> Result<Vec<String>> {
+    let names = match config.framing_layers.is_empty() {
+        true => named(&registry.framing_profiles, "framing profile", &config.framing)?.clone(),
+        false => config.framing_layers.clone(),
+    };
+    for name in &names {
+        named(&registry.framing_layers, "framing layer", name)?;
+    }
+    Ok(names)
+}
+
+/// The entry called `name`, or an error listing what is available.
+pub fn named<'a, T>(map: &'a std::collections::BTreeMap<String, T>, what: &str, name: &str) -> Result<&'a T> {
+    map.get(name).ok_or_else(|| {
+        let known: Vec<_> = map.keys().map(String::as_str).collect();
+        Error::Config(format!("unknown {what} \"{name}\"; available: {}", known.join(", ")))
+    })
+}

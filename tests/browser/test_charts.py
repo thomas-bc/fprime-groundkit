@@ -1,0 +1,270 @@
+"""The Charts tab against Ref: what it offers, a channel plotted as it arrives, the views, export and Load."""
+from datetime import datetime
+
+import pytest
+from playwright.sync_api import expect
+
+from lib.gds import CHANNEL
+from lib.process import steady, wait_for
+from pages import COUNTER, NO_OP, array_channel, show
+
+# The number of pixels of the first chart that are drawn.
+DRAWN = """() => { const c = document.querySelector("charts-tab canvas");
+    const d = c.getContext("2d").getImageData(0, 0, c.width, c.height).data;
+    let n = 0; for (let i = 3; i < d.length; i += 4) if (d[i]) n += 1; return n; }"""
+
+
+@pytest.fixture
+def charts(page):
+    show(page, "charts")
+    return page.locator("charts-tab")
+
+
+def samples(gds, name):
+    return [r for r in gds.records(CHANNEL) if r["body"]["name"] == name]
+
+
+def points(canvas):
+    return int(canvas.get_attribute("data-points") or 0)
+
+
+def test_the_numeric_channels_are_offered_in_identifier_order_and_array_elements_by_index(charts, gds):
+    offered = charts.locator(".chart-channel").first.locator("option").all_text_contents()[1:]
+    channels = sorted(gds.client.dictionary()["telemetryChannels"], key=lambda c: c["id"])
+    owner = lambda entry: max((c for c in channels if entry == c["name"] or entry.startswith(c["name"] + ".")),  # noqa: E731
+                              key=lambda c: len(c["name"]))["id"]
+    identifiers = [owner(entry) for entry in offered]
+    assert identifiers == sorted(identifiers), offered[:5]
+    numbers = {c["name"] for c in channels if c["type"]["kind"] in ("integer", "float")}
+    _, array = array_channel(gds)
+    assert numbers | {f"{array}.0", f"{array}.1"} <= set(offered), (numbers | {f"{array}.0", f"{array}.1"}) - set(offered)
+    # Text, enumerations and booleans have no entry.
+    others = {c["name"] for c in channels if c["type"]["kind"] == "string"}
+    assert others and not others & set(offered)
+
+
+def test_a_chart_plots_from_the_first_sample_after_it_was_chosen_and_changes_size(page, charts, gds):
+    # The counter has samples before the chart.
+    gds.send(NO_OP)
+    before = wait_for("a sample of the counter", lambda: samples(gds, COUNTER))
+    charts.locator(".chart-channel").first.select_option(COUNTER)
+    canvas = charts.locator("canvas")
+    expect(canvas).to_have_count(1)
+    assert points(canvas) == 0, f"{points(canvas)} points before any sample arrived"
+    gds.send(NO_OP)
+    wait_for("a point in the chart", lambda: points(canvas))
+    # The samples the GDS held when the channel was chosen are not drawn.
+    after = samples(gds, COUNTER)[len(before):]
+    assert float(canvas.get_attribute("data-first")) == float(after[0]["body"]["value"]), (canvas.get_attribute("data-first"), after[0])
+    # The range ends at the present of the drawing and holds the minute before it.
+    drawn = canvas.evaluate("(canvas) => ({ ...canvas.dataset })")
+    assert float(drawn["to"]) == float(drawn["now"]) and float(drawn["from"]) == float(drawn["now"]) - 60000, drawn
+    assert page.evaluate(DRAWN) > 100
+    # The chart box changes size when its bottom right corner is dragged, as the Help text says.
+    box = canvas.first.bounding_box()
+    page.mouse.move(box["x"] + box["width"] - 3, box["y"] + box["height"] - 3)
+    page.mouse.down()
+    page.mouse.move(box["x"] + box["width"] - 103, box["y"] + box["height"] + 77, steps=5)
+    page.mouse.up()
+    wait_for("the chart drawn in its new size", lambda: (
+        abs(canvas.first.bounding_box()["height"] - box["height"] - 80) < 12
+        and abs(canvas.first.bounding_box()["width"] - box["width"] + 100) < 12))
+
+
+@pytest.fixture
+def two_charts(page, charts, gds):
+    """The command counter in the first chart and an element of an array in the second, each with a point."""
+    _, array = array_channel(gds)
+    known = len(samples(gds, array))
+    charts.locator(".chart-channel").first.select_option(COUNTER)
+    canvas = charts.locator("canvas")
+    gds.send(NO_OP)
+    wait_for("a point in the chart", lambda: points(canvas.first))
+    charts.locator("#chart-add").click()
+    charts.locator(".chart-channel").nth(1).select_option(f"{array}.1")
+    expect(canvas).to_have_count(2)
+    wait_for("a point of the array element", lambda: points(canvas.nth(1)))
+    assert float(canvas.nth(1).get_attribute("data-first")) in [float(r["body"]["value"][1]) for r in samples(gds, array)[known - 1:]]
+    return canvas
+
+
+def test_zoom_pan_reset_lock_scale_pause_and_collapse(page, charts, two_charts):
+    """Zoom, pan, Reset Zoom, Lock Scale and collapse of the Python GDS page, each done with the pointer on two charts."""
+    canvas = two_charts
+    """Zoom, pan, Reset Zoom, Lock Scale and collapse of the Python GDS page, each done with the pointer on two charts."""
+    def view(index):
+        chart = canvas.nth(index)
+        # One drawing, read at once: its range and the present it was drawn for.
+        drawn = chart.evaluate("(canvas) => ({ ...canvas.dataset })")
+        low, high, bottom, top, now = (float(drawn[name]) for name in ("from", "to", "low", "high", "now"))
+        return {"from": low, "to": high, "width": high - low, "height": top - bottom, "low": bottom, "zoomed": drawn["zoomed"],
+                "behind": now - high}
+
+    def settled(what, condition):
+        wait_for(what, condition)
+        return view(0), view(1)
+
+    def at(index, across, down):
+        box = canvas.nth(index).bounding_box()
+        return box["x"] + box["width"] * across, box["y"] + box["height"] * down
+
+    def wheel(index, across, down, notches):
+        page.mouse.move(*at(index, across, down))
+        page.keyboard.down("Alt")
+        for _ in range(abs(notches)):
+            page.mouse.wheel(0, -100 if notches > 0 else 100)
+        page.keyboard.up("Alt")
+
+    def drag(index, key, start, end):
+        page.mouse.move(*at(index, *start))
+        page.keyboard.down(key)
+        page.mouse.down()
+        page.mouse.move(*at(index, *end), steps=6)
+        page.mouse.up()
+        page.keyboard.up(key)
+
+    near = lambda value, wanted, part=0.03: abs(value - wanted) <= part * abs(wanted)
+    canvas.nth(0).scroll_into_view_if_needed()
+    first, second = view(0), view(1)
+    assert near(first["width"], 60000) and near(second["width"], 60000) and first["zoomed"] == "false", (first, second)
+    # The wheel without ALT changes nothing.
+    page.mouse.move(*at(0, 0.5, 0.5))
+    page.mouse.wheel(0, -100)
+    page.mouse.wheel(0, 100)
+    assert view(0)["zoomed"] == "false"
+
+    wheel(0, 0.5, 0.5, 3)
+    zoomed, other = settled("the chart zoomed in by ALT and the wheel", lambda: near(view(0)["width"], 60000 * 0.9 ** 3))
+    assert near(zoomed["height"], first["height"] * 0.9 ** 3) and zoomed["zoomed"] == "true", (first, zoomed)
+    assert near(other["width"], 60000) and other["zoomed"] == "false", f"the other chart changed without Lock Scale: {other}"
+    wheel(0, 0.5, 0.5, -3)
+    out, _ = settled("the chart zoomed out again by ALT and the wheel", lambda: near(view(0)["width"], 60000 * 0.9 ** 3 * 1.1 ** 3))
+    assert near(out["height"], first["height"] * 0.9 ** 3 * 1.1 ** 3), (first, out)
+    wheel(0, 0.5, 0.97, 2)  # over the time axis
+    axis, _ = settled("the time range alone zoomed over the time axis", lambda: near(view(0)["width"], out["width"] * 0.81))
+    assert near(axis["height"], out["height"], 0.001), (out, axis)
+
+    charts.locator(".chart-reset").first.click()
+    again, _ = settled("the first view after Reset Zoom", lambda: view(0)["zoomed"] == "false" and near(view(0)["width"], 60000))
+    assert near(again["height"], first["height"], 0.001) and again["behind"] == 0, (first, again)
+
+    drag(0, "Shift", (0.4, 0.4), (0.6, 0.6))
+    moved, other = settled("the chart panned by SHIFT and a drag", lambda: view(0)["zoomed"] == "true")
+    behind = moved["behind"]
+    assert near(moved["width"], 60000) and 7000 < behind < 20000, f"a drag over a fifth of the chart moves the time range by {behind} ms"
+    assert near(moved["height"], first["height"], 0.001) and moved["low"] > first["low"], (first, moved)
+    assert other["zoomed"] == "false", other
+    # The panned range scrolls with the clock: a second later it is as far behind the present.
+    wait_for("the panned range to move on", lambda: view(0)["to"] >= moved["to"] + 1000)
+    assert near(view(0)["behind"], behind, 0.001), "the panned range no longer scrolls with the clock"
+    charts.locator(".chart-reset").first.click()
+    settled("the first view after Reset Zoom", lambda: view(0)["zoomed"] == "false")
+
+    drag(0, "Alt", (0.3, 0.3), (0.6, 0.7))
+    chosen, _ = settled("the chart zoomed into the selection", lambda: view(0)["zoomed"] == "true")
+    assert 0.25 * 60000 < chosen["width"] < 0.45 * 60000 and 0.3 * first["height"] < chosen["height"] < 0.65 * first["height"], (first, chosen)
+    expect(charts.locator(".chart-selection"), "the selection rectangle stayed").to_have_count(0)
+    charts.locator(".chart-reset").first.click()
+    settled("the first view after Reset Zoom", lambda: view(0)["zoomed"] == "false")
+
+    lock = charts.locator("#chart-lock")
+    assert lock.get_attribute("aria-pressed") == "false"
+    lock.click()
+    expect(lock).to_have_attribute("aria-pressed", "true")
+    wheel(1, 0.5, 0.5, 4)
+    one, two = settled("both charts on the time range zoomed in the second", lambda: near(view(1)["width"], 60000 * 0.9 ** 4) and near(view(0)["width"], 60000 * 0.9 ** 4))
+    assert abs(one["from"] - two["from"]) < 500 and abs(one["to"] - two["to"]) < 500, (one, two)
+    drag(0, "Shift", (0.4, 0.5), (0.6, 0.5))
+    one, two = settled("both charts on the time range panned in the first", lambda: view(1)["behind"] > 4000)
+    assert abs(one["from"] - two["from"]) < 500 and abs(one["to"] - two["to"]) < 500, (one, two)
+    pause = charts.locator(".chart-pause")
+    pause.first.click()
+    expect(pause.nth(1)).to_have_text("Resume")
+    # A paused chart stays where it is: its view is the same for a second (a running chart moves by a second).
+    steady(lambda: view(1)["to"], quiet=1.0)
+    pause.nth(1).click()
+    expect(pause.first).to_have_text("Pause")
+    charts.locator(".chart-reset").nth(1).click()
+    settled("the first view of both charts after Reset Zoom with Lock Scale", lambda: view(0)["zoomed"] == "false" and view(1)["zoomed"] == "false")
+    lock.click()
+    expect(lock).to_have_attribute("aria-pressed", "false")
+    wheel(1, 0.5, 0.5, 1)
+    one, two = settled("the second chart alone zoomed after Lock Scale is off", lambda: view(1)["zoomed"] == "true")
+    assert one["zoomed"] == "false" and near(one["width"], 60000), one
+    charts.locator(".chart-reset").nth(1).click()
+
+    collapse = charts.locator(".chart-collapse")
+    expect(charts.locator(".chart-title").first).to_have_text(COUNTER)
+    collapse.first.click()
+    expect(canvas.first).to_be_hidden()
+    expect(charts.locator(".chart-channel").first).to_be_hidden()
+    expect(collapse.first).to_have_text("Expand")
+    expect(canvas.nth(1)).to_be_visible()
+    points = int(canvas.first.get_attribute("data-points"))
+    collapse.first.click()
+    expect(canvas.first).to_be_visible()
+    assert int(canvas.first.get_attribute("data-points")) >= points > 0, "the samples of the collapsed chart are lost"
+    wait_for("the chart drawn again after Expand", lambda: page.evaluate(DRAWN) > 100)
+
+
+def test_a_paused_chart_keeps_the_newest_samples_up_to_a_count(page, charts, two_charts):
+    charts.locator(".chart-pause").first.click()
+    kept = page.evaluate("""(name) => {
+        const tab = document.querySelector("charts-tab");
+        const data = tab.data.get(tab.charts[0].id);
+        data.length = 0;
+        for (let n = 0; n <= 200000; n += 1) {
+            tab.accept({ ground_time: "2026-01-01T00:00:00Z", flight_time: { seconds: n, microseconds: 0 }, body: { name, value: n } });
+        }
+        return [data.length, data[0].y, data.at(-1).y]; }""", COUNTER)
+    charts.locator(".chart-pause").first.click()
+    assert kept == [200000, 1, 200000], kept
+
+
+def test_export_gives_the_points_as_csv_and_the_chart_as_png(page, charts, two_charts):
+    with page.expect_download() as download:
+        charts.locator(".chart-export-data").first.click()
+    lines = open(download.value.path()).read().splitlines()
+    plotted = page.evaluate('() => Chart.getChart(document.querySelector("charts-tab canvas")).data.datasets[0].data')
+    assert download.value.suggested_filename == f"{COUNTER}.csv" and lines[0] == "time,value", lines[:2]
+    assert len(plotted) >= 1 and [(datetime.fromisoformat(a.replace("Z", "+00:00")).timestamp() * 1000, float(b))
+                                  for a, b in (line.split(",") for line in lines[1:])] == [
+        (float(int(point["x"])), float(point["y"])) for point in plotted], (lines, plotted)
+    with page.expect_download() as download:
+        charts.locator(".chart-export-image").first.click()
+    assert download.value.suggested_filename == f"{COUNTER}.png"
+    assert open(download.value.path(), "rb").read(8) == b"\x89PNG\r\n\x1a\n"
+
+
+def test_load_gives_a_chart_per_known_channel_of_the_file_and_names_the_others(page, charts, two_charts, gds):
+    canvas = two_charts
+    _, array = array_channel(gds)
+    charts.locator(".chart-remove").first.click()
+    expect(canvas).to_have_count(1)
+    expect(charts.locator(".chart-channel").first).to_have_value(f"{array}.1")
+    channels = gds.client.dictionary()["telemetryChannels"]
+    enumerations = {t["qualifiedName"] for t in gds.client.dictionary()["typeDefinitions"] if t["kind"] == "enum"}
+    number = next(c["name"] for c in channels if c["type"]["kind"] in ("integer", "float") and c["name"] != COUNTER)
+    choice = next(c["name"] for c in channels if c["type"]["name"] in enumerations)
+    text = next(c["name"] for c in channels if c["type"]["kind"] == "string")
+    # One chart per known name of the file, each selection list showing the channel its chart plots.
+    listed = [number, COUNTER, "Not.a.Channel", choice, text]
+    with open(f"{gds.out}/charts.txt", "w") as file:
+        file.write("\n".join(listed) + "\n")
+    charts.locator("#chart-load").set_input_files(f"{gds.out}/charts.txt")
+    expect(canvas).to_have_count(3)
+    shown = lambda: page.evaluate('() => [...document.querySelectorAll("charts-tab .chart-channel")].map((s) => s.selectedOptions[0].textContent)')
+    gds.send(NO_OP)
+    wait_for("a point in the loaded chart of the counter", lambda: int(canvas.nth(2).get_attribute("data-points") or 0))
+    counted = [float(r["body"]["value"]) for r in gds.records(CHANNEL) if r["body"]["name"] == COUNTER]
+    assert float(canvas.nth(2).get_attribute("data-first")) in counted, "the loaded chart of the counter plots another channel"
+    assert shown() == [f"{array}.1", *listed[:2]], f"selection lists after Load: {shown()}"
+    expect(charts.locator(".chart-title"), "titles and selection lists differ after Load").to_have_text(shown())
+    assert page.evaluate('() => [...document.querySelectorAll("charts-tab canvas")].map((c) => Chart.getChart(c).data.datasets[0].label)') == shown()
+    expect(charts.locator("#chart-unknown")).to_have_text("Not loaded, no such channel in the dictionary: Not.a.Channel")
+    expect(charts.locator("#chart-uncharted")).to_have_text(
+        f"Not loaded, a channel that is not a number cannot be charted: {choice}, {text}")
+    for _ in range(2):
+        charts.locator(".chart-remove").last.click()
+    expect(canvas).to_have_count(1)
+    assert shown() == [f"{array}.1"], f"selection list after two charts are removed: {shown()}"

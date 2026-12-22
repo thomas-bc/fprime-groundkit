@@ -1,0 +1,22 @@
+[package]
+name = "groundkit-files"
+description = "F Prime file uplink and downlink: file packets, the uplink queue, routes, tabs and `fprime-gk files`"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+groundkit-core = { workspace = true }
+groundkit-client = { workspace = true }
+serde = { workspace = true }
+tokio = { workspace = true, features = ["fs"] }
+futures-util = { workspace = true }
+
+[dev-dependencies]
+groundkit-shell = { workspace = true }
+reqwest = { workspace = true }

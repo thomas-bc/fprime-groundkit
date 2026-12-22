@@ -1,0 +1,55 @@
+[package]
+name = "groundkit"
+description = "F Prime GroundKit: Gds::builder for project binaries and the stock `fprime-gk` binary"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "fprime-gk"
+path = "src/main.rs"
+
+[lints]
+workspace = true
+
+[features]
+default = ["repl"]
+# `fprime-gk repl` and `fprime-gk tui`: about 50 packages a project that has no use for a terminal prompt can leave out
+# (`default-features = false`).
+repl = ["dep:groundkit-repl"]
+
+[dependencies]
+groundkit-core = { workspace = true }
+groundkit-shell = { workspace = true }
+groundkit-channels = { workspace = true }
+groundkit-commands = { workspace = true }
+groundkit-comm-tcp = { workspace = true }
+groundkit-comm-uart = { workspace = true }
+groundkit-comm-udp = { workspace = true }
+groundkit-events = { workspace = true }
+groundkit-online = { workspace = true }
+groundkit-repl = { workspace = true, optional = true }
+groundkit-files = { workspace = true }
+groundkit-sequences = { workspace = true }
+groundkit-params = { workspace = true }
+groundkit-dictionary-tab = { workspace = true }
+groundkit-logs = { workspace = true }
+groundkit-charts = { workspace = true }
+groundkit-dashboard = { workspace = true }
+groundkit-advanced = { workspace = true }
+groundkit-framing-ccsds = { workspace = true }
+groundkit-data-products = { workspace = true }
+groundkit-framing-fprime = { workspace = true }
+groundkit-storage-memory = { workspace = true }
+groundkit-storage-sqlite = { workspace = true }
+clap = { workspace = true }
+open = { workspace = true }
+rustix = { workspace = true, features = ["process"] }
+tokio = { workspace = true, features = ["process"] }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+
+[dev-dependencies]
+proptest = { workspace = true }

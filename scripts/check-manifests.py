@@ -1,0 +1,55 @@
+#!/usr/bin/env python3
+"""The rules every Cargo.toml of the workspace keeps; `scripts/check.sh fast` runs this.
+
+Usage: check-manifests.py      (from the root of the repository; prints each broken rule, exit 1)
+"""
+import re
+import sys
+import tomllib
+from pathlib import Path
+
+root = tomllib.loads(Path("Cargo.toml").read_text())["workspace"]
+shared = root["dependencies"]
+plugins = {tomllib.loads(path.read_text())["package"]["name"] for path in Path("plugins").glob("*/Cargo.toml")}
+broken = []
+
+if root["lints"]["rust"].get("unsafe_code") != "forbid":
+    broken.append("Cargo.toml: [workspace.lints.rust] does not forbid unsafe_code")
+if root["package"].get("publish") is not False:
+    broken.append("Cargo.toml: [workspace.package] does not say publish = false")
+
+for path in sorted(Path(".").glob("*/*/Cargo.toml")):
+    if path.parts[0] not in ("crates", "plugins", "examples"):
+        continue
+    crate = path.parent
+    manifest = tomllib.loads(path.read_text())
+    package = manifest["package"]
+    if manifest.get("lints") != {"workspace": True}:
+        broken.append(f"{path}: does not take the lints of the workspace (unsafe_code = forbid)")
+    # Not on crates.io, and never under a name that is someone else's crate there.
+    if package.get("publish") != {"workspace": True}:
+        broken.append(f"{path}: does not say publish.workspace = true")
+    if crate.parts[0] != "examples" and not package["name"].startswith("groundkit"):
+        broken.append(f"{path}: the name of the package does not start with groundkit")
+
+    tests = [crate / test["path"] for test in manifest.get("test", []) if "path" in test]
+    sources = {
+        "dependencies": list((crate / "src").rglob("*.rs")),
+        "dev-dependencies": [*crate.rglob("*.rs"), *tests],
+        "build-dependencies": [crate / "build.rs"],
+    }
+    for section, files in sources.items():
+        code = "\n".join(file.read_text() for file in files if file.exists())
+        for name, entry in manifest.get(section, {}).items():
+            # MNT-5: a dependency is a line of the workspace Cargo.toml; a crate chooses only its features.
+            if not (isinstance(entry, dict) and entry.get("workspace") is True and name in shared):
+                broken.append(f"{path}: {name} is not taken from [workspace.dependencies] with workspace = true")
+            # MNT-1: plugins depend on the core crates only, never on another plugin.
+            if crate.parts[0] == "plugins" and section == "dependencies" and name in plugins:
+                broken.append(f"{path}: a plugin depends on the plugin {name}")
+            if not re.search(rf"\b{name.replace('-', '_')}\b", code):
+                broken.append(f"{path}: {name} is in [{section}] and the code never names it")
+    if "target" in manifest:
+        broken.append(f"{path}: dependencies under [target.*] are not checked by this script")
+
+sys.exit("\n".join(broken) if broken else 0)

@@ -1,0 +1,412 @@
+//! The command line: `run`, `check` and the subcommands of the plugins (docs/user-guide.md).
+
+use crate::launch::{App, Deployment};
+use crate::GdsBuilder;
+use clap::{Arg, ArgAction, ArgMatches, Command};
+use groundkit_core::{ApiClient, CliEnv, Config, Core, Dictionary, Error, Registry, Result};
+use std::ffi::OsString;
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+use std::sync::Arc;
+
+/// Used when no `--config` is given and the file exists (CLI-1).
+const DEFAULT_CONFIG: &str = "fprime-gk.toml";
+
+/// Core options that take a value: (name, help). Each is also a key of the
+/// configuration file. With `config` and `read-only` they are `groundkit_core::CORE_OPTIONS`,
+/// global arguments accepted before or after any subcommand.
+const OPTIONS: [(&str, &str); 8] = [
+    ("dictionary", "Path of the F Prime JSON dictionary"),
+    ("comm", "Communication adapter"),
+    ("framing", "Framing profile"),
+    ("storage", "Storage"),
+    ("database", "Database file of the storage [default: one per log directory]"),
+    ("logs", "Directory that receives one log directory per run"),
+    ("allow-host", "Names the server is reached by besides localhost and its address, separated by commas"),
+    ("bind", "Address of the HTTP server"),
+];
+
+/// The argument of option `name` of `plugin`: `--<plugin>-<name>`.
+fn option_name(plugin: &str, name: &str) -> String {
+    format!("{plugin}-{name}")
+}
+
+/// The error of the command line with the control characters of the arguments written out: the error
+/// of the same command line with each argument made visible first, since the message of clap has line
+/// ends of its own that an argument must not add to.
+fn shown_arguments(registry: &Registry, given: &[OsString], error: clap::Error) -> clap::Error {
+    if !error.use_stderr() {
+        return error;
+    }
+    let shown = |arg: &OsString| OsString::from(groundkit_core::visible(&arg.to_string_lossy()).into_owned());
+    let args: Vec<OsString> = given.iter().map(shown).collect();
+    match command(registry).try_get_matches_from(args) {
+        Err(again) => again,
+        // Not the same refusal once visible: the first line of the message alone, on one line.
+        _ => {
+            let text = error.to_string();
+            let line = groundkit_core::visible(text.lines().next().unwrap_or_default()).into_owned();
+            command(registry).error(error.kind(), line.trim_start_matches("error: "))
+        }
+    }
+}
+
+/// The standard error for the log lines: one line per write, its control characters written out.
+#[derive(Clone, Copy)]
+struct VisibleStderr;
+
+impl std::io::Write for VisibleStderr {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        let text = String::from_utf8_lossy(buf);
+        let (line, end) = match text.strip_suffix('\n') {
+            Some(line) => (line, "\n"),
+            None => (&*text, ""),
+        };
+        std::io::stderr().write_all(format!("{}{end}", groundkit_core::visible(line)).as_bytes())?;
+        Ok(buf.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        std::io::stderr().flush()
+    }
+}
+
+pub fn run(builder: &GdsBuilder, args: Vec<OsString>) -> Result<ExitCode> {
+    // Registration comes first: a conflict stops every command, and the plugins'
+    // options and subcommands are part of the command line.
+    let registry = builder.registry(&[])?;
+    let given = args.clone();
+    let matches = match command(&registry).try_get_matches_from(args) {
+        Ok(matches) => matches,
+        Err(e) => {
+            let e = shown_arguments(&registry, &given, e);
+            let _ = e.print();
+            return Ok(if e.use_stderr() { ExitCode::from(2) } else { ExitCode::SUCCESS });
+        }
+    };
+    let (name, sub) = matches.subcommand().expect("a subcommand is required");
+    if let Some(subcommand) = registry.subcommands.iter().find(|s| s.command().get_name() == name) {
+        if let Some(option) = not_honoured(&registry, &matches, subcommand.honours()) {
+            groundkit_core::err!(
+                "fprime-gk: error: --{option} is an option of `fprime-gk run`; `fprime-gk {name}` cannot honour it"
+            );
+            return Ok(ExitCode::from(2));
+        }
+    }
+    let mut config = config(&matches, &registry)?;
+    let replay = if name == "run" { sub.get_one::<String>("replay") } else { None };
+    if let Some(database) = replay {
+        config.database = Some(database.into());
+        config.read_only = true;
+    }
+    let registry = match config.disabled_plugins.is_empty() {
+        true => registry,
+        false => builder.registry(&config.disabled_plugins)?,
+    };
+    config.check_plugins(&registry)?;
+    match name {
+        "run" => {
+            let mut app = sub.get_one::<String>("app").map(PathBuf::from);
+            if let Some(directory) = sub.get_one::<String>("deployment") {
+                let deployment = Deployment::find(Path::new(directory))?;
+                if config.dictionary == Path::new("") {
+                    config.dictionary = deployment.dictionary;
+                }
+                if !sub.get_flag("no-app") {
+                    app.get_or_insert(deployment.app);
+                }
+            }
+            serve(registry, config, app, sub.get_flag("open"))
+        }
+        "check" => check(&registry, &config),
+        _ => {
+            let subcommand = registry.subcommands.iter().find(|s| s.command().get_name() == name);
+            let dictionary = || Ok(Arc::new(load_dictionary(&config)?));
+            let client = || Ok(ApiClient { base_url: format!("http://{}{}", config.bind, groundkit_core::API_PATH) });
+            let storage = || {
+                let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().map_err(Error::Io)?;
+                runtime.block_on(groundkit_core::open_read_only(&registry, &config))
+            };
+            let env = CliEnv {
+                config: &config,
+                registry: &registry,
+                dictionary: &dictionary,
+                client: &client,
+                storage: &storage,
+            };
+            subcommand.expect("clap accepted the subcommand").run(sub, &env)
+        }
+    }
+}
+
+/// The names of the options of the core and of the plugins, `config` apart: what configures `fprime-gk run`.
+fn run_options(registry: &Registry) -> Vec<String> {
+    let mut names: Vec<String> =
+        ["read-only", "no-page"].iter().chain(OPTIONS.iter().map(|(name, _)| name)).map(|n| n.to_string()).collect();
+    for manifest in &registry.manifests {
+        names.extend(manifest.options.iter().map(|spec| option_name(manifest.name, spec.name)));
+    }
+    names
+}
+
+/// The first option of `fprime-gk run` given on the command line that the subcommand does not honour.
+fn not_honoured(registry: &Registry, matches: &ArgMatches, honoured: &[&str]) -> Option<String> {
+    use clap::parser::ValueSource;
+    let mut levels = vec![matches];
+    while let Some((_, sub)) = levels.last().and_then(|m| m.subcommand()) {
+        levels.push(sub);
+    }
+    run_options(registry).into_iter().filter(|name| !honoured.contains(&name.as_str())).find(|name| {
+        levels.iter().any(|m| {
+            matches!(m.try_contains_id(name), Ok(true)) && m.value_source(name) == Some(ValueSource::CommandLine)
+        })
+    })
+}
+
+fn command(registry: &Registry) -> Command {
+    let global = |name: &str, help: String| Arg::new(name.to_string()).long(name.to_string()).help(help).global(true);
+    let mut command = Command::new("fprime-gk")
+        .about("F Prime GroundKit: a ground data system for F Prime")
+        .version(groundkit_core::VERSION)
+        .subcommand_required(true)
+        .arg_required_else_help(true)
+        // Of an option given twice the last value counts.
+        .args_override_self(true)
+        .arg(global("config", "Configuration file [default: fprime-gk.toml when present]".into()))
+        .arg(
+            global("read-only", "Open the database without writing to it; the link is not started".into())
+                .action(ArgAction::SetTrue),
+        )
+        .arg(global("no-page", "Serve the API alone, without the page".into()).action(ArgAction::SetTrue))
+        .args(OPTIONS.iter().map(|(name, help)| global(name, help.to_string())))
+        .subcommand(
+            Command::new("run")
+                .about("Start the GDS")
+                .arg(Arg::new("replay").long("replay").value_name("DATABASE").help(
+                    "Serve the runs of a database file without a link and without writing to it; \
+                     the dictionary is the one stored with its last run",
+                ))
+                .arg(Arg::new("deployment").long("deployment").value_name("DIRECTORY").conflicts_with("replay").help(
+                    "Build artefact directory of a deployment (or the directory holding build-artifacts): \
+                     its dictionary is used and its application is started, unless --dictionary or --app name others",
+                ))
+                .arg(Arg::new("app").long("app").value_name("PATH").conflicts_with("replay").help(
+                    "Flight application to start once the link listens, and to stop with the GDS; \
+                     its output goes to app.log in the log directory of the run",
+                ))
+                .arg(
+                    Arg::new("no-app")
+                        .long("no-app")
+                        .action(ArgAction::SetTrue)
+                        .conflicts_with("app")
+                        .help("With --deployment: use its dictionary only"),
+                )
+                .arg(Arg::new("open").long("open").action(ArgAction::SetTrue).help("Open the page in the browser")),
+        )
+        .subcommand(Command::new("check").about("Load configuration, dictionary and plugins; print what would start"));
+    for manifest in &registry.manifests {
+        for spec in &manifest.options {
+            let help = match spec.default {
+                Some(default) => format!("{} [default: {default}]", spec.help),
+                None => spec.help.to_string(),
+            };
+            command = command.arg(global(&option_name(manifest.name, spec.name), help));
+        }
+    }
+    let run_options = run_options(registry);
+    for subcommand in &registry.subcommands {
+        let refused: Vec<&String> =
+            run_options.iter().filter(|n| !subcommand.honours().contains(&n.as_str())).collect();
+        command = command.subcommand(without(subcommand.command(), &refused));
+    }
+    command
+}
+
+/// The subcommand with the options of `fprime-gk run` it does not honour left out of its help, at every level.
+/// They are still read, to be refused by name (`not_honoured`).
+fn without(command: Command, refused: &[&String]) -> Command {
+    let own: Vec<String> = command.get_arguments().map(|a| a.get_id().to_string()).collect();
+    let flags = ["read-only", "no-page"];
+    let hidden = refused.iter().filter(|name| !own.contains(name)).map(|name| {
+        let arg = Arg::new(name.to_string()).long(name.to_string()).hide(true);
+        if flags.contains(&name.as_str()) {
+            arg.action(ArgAction::SetTrue)
+        } else {
+            arg
+        }
+    });
+    let command = command.args(hidden.collect::<Vec<_>>());
+    let nested: Vec<String> = command.get_subcommands().map(|c| c.get_name().to_string()).collect();
+    nested.iter().fold(command, |command, name| command.mut_subcommand(name, |c| without(c, refused)))
+}
+
+/// The configuration file, then the command-line options over it.
+fn config(matches: &ArgMatches, registry: &Registry) -> Result<Config> {
+    let path = match matches.get_one::<String>("config") {
+        Some(path) => Some(PathBuf::from(path)),
+        None => Some(PathBuf::from(DEFAULT_CONFIG)).filter(|p| p.exists()),
+    };
+    let mut config = match &path {
+        Some(path) => {
+            groundkit_core::err!("configuration: {}", path.display());
+            Config::load(path)?
+        }
+        None => Config::default(),
+    };
+    let given = |name: &str| matches.get_one::<String>(name).cloned();
+    if let Some(dictionary) = given("dictionary") {
+        config.dictionary = dictionary.into();
+    }
+    if let Some(database) = given("database") {
+        config.database = Some(database.into());
+    }
+    if let Some(logs) = given("logs") {
+        config.logs = Some(logs.into());
+    }
+    if matches.get_flag("read-only") {
+        config.read_only = true;
+    }
+    if matches.get_flag("no-page") {
+        config.no_page = true;
+    }
+    for (name, target) in [
+        ("comm", &mut config.comm),
+        ("framing", &mut config.framing),
+        ("storage", &mut config.storage),
+        ("bind", &mut config.bind),
+    ] {
+        if let Some(value) = given(name) {
+            *target = value;
+        }
+    }
+    if let Some(names) = given("allow-host") {
+        config.allowed_hosts = names.split(',').map(|name| name.trim().to_string()).collect();
+    }
+    for manifest in &registry.manifests {
+        for spec in &manifest.options {
+            if let Some(value) = given(&option_name(manifest.name, spec.name)) {
+                config.plugins.entry(manifest.name.to_string()).or_default().set(spec.name, &value);
+            }
+        }
+    }
+    Ok(config)
+}
+
+fn load_dictionary(config: &Config) -> Result<Dictionary> {
+    if config.dictionary == Path::new("") {
+        return Err(Error::Config("no dictionary: give --dictionary or set `dictionary` in the configuration".into()));
+    }
+    Dictionary::load(&config.dictionary).map_err(|e| Error::Config(e.to_string()))
+}
+
+/// `fprime-gk check`: everything `run` does before it opens storage, the server or the link.
+fn check(registry: &Registry, config: &Config) -> Result<ExitCode> {
+    let dictionary = load_dictionary(config)?;
+    // What `run` does, by the function `run` calls, so a configuration `run` refuses does not pass here.
+    let groundkit_core::Preflight { layer_names: layers, decoders, .. } =
+        groundkit_core::preflight(registry, config, &dictionary)?;
+
+    groundkit_core::out!("dictionary: {} (version {})", config.dictionary.display(), dictionary.version());
+    let (commands, events, channels) = (dictionary.commands.len(), dictionary.events.len(), dictionary.channels.len());
+    groundkit_core::out!("  {commands} commands, {events} events, {channels} channels");
+    groundkit_core::out!("adapter: {}", config.comm);
+    groundkit_core::out!("framing: {}", layers.join(" > "));
+    groundkit_core::out!("storage: {}", config.storage);
+    groundkit_core::out!("server: http://{}{}", config.bind, if config.no_page { " (API only, no page)" } else { "" });
+    groundkit_core::out!("plugins:");
+    for manifest in &registry.manifests {
+        groundkit_core::out!("  {} {}", manifest.name, manifest.version);
+        for spec in &manifest.options {
+            let value = match config.plugin_config(registry, manifest.name)?.get(spec.name) {
+                Some(_) if spec.secret => "<set>".to_string(),
+                Some(value) => value,
+                None => "<unset>".to_string(),
+            };
+            groundkit_core::out!("    --{} = {value}", option_name(manifest.name, spec.name));
+        }
+    }
+    let kinds: Vec<_> = registry.kinds.iter().map(|k| k.id.as_str()).collect();
+    groundkit_core::out!("record kinds: {}", kinds.join(", "));
+    groundkit_core::out!("decoders: {}", decoders.len());
+    let routes: Vec<_> = registry.routes.iter().map(|(_, r)| format!("/api/v1/{}", r.prefix)).collect();
+    groundkit_core::out!("plugin routes: {}", routes.join(", "));
+    let tabs: Vec<_> = registry.tabs.iter().map(|t| t.tab_id).collect();
+    groundkit_core::out!("tabs: {}", tabs.join(", "));
+    let subcommands: Vec<_> = registry.subcommands.iter().map(|s| s.command().get_name().to_string()).collect();
+    groundkit_core::out!("subcommands: {}", subcommands.join(", "));
+    groundkit_core::out!("check passed: nothing was started");
+    Ok(ExitCode::SUCCESS)
+}
+
+/// `fprime-gk run`: the start order of docs/architecture.md, then serve until interrupted.
+fn serve(registry: Registry, config: Config, app: Option<PathBuf>, open: bool) -> Result<ExitCode> {
+    // No colours: the lines hold no escape sequence, of the program or of the data.
+    tracing_subscriber::fmt().with_ansi(false).with_writer(|| VisibleStderr).init();
+    let runtime = tokio::runtime::Runtime::new().map_err(Error::Io)?;
+    runtime.block_on(async {
+        // An old database is shown with the dictionary it was recorded with (STO-5).
+        let dictionary = match config.read_only && config.dictionary == Path::new("") {
+            true => groundkit_core::stored_dictionary(&registry, &config).await?,
+            false => load_dictionary(&config)?,
+        };
+        // Before the run directory and the storage exist: a refused address leaves nothing behind.
+        let listener = groundkit_shell::bind(&config.bind).await?;
+        let core = Arc::new(Core::start(registry, config, dictionary).await?);
+        let what = if core.config.no_page { " (API only, no page)" } else { "" };
+        let address = listener.local_addr().map_err(Error::Io)?;
+        groundkit_core::err!("listening on http://{address}{what}");
+        if let Some(warning) =
+            groundkit_core::options::exposure_warning("--bind", address, "anyone who reaches it can command the spacecraft")
+        {
+            groundkit_core::err!("warning: {warning}");
+            core.status.warn(&warning);
+        }
+        let url = format!("http://{}", listener.local_addr().map_err(Error::Io)?);
+        let app_arguments = core.start_link()?;
+        // The link listens: the application finds it at its first attempt.
+        let app = match app {
+            Some(path) => {
+                // The adapter says how the application reaches it; one that cannot leaves that to the application.
+                let arguments = app_arguments.unwrap_or_else(|| {
+                    let comm = &core.config.comm;
+                    groundkit_core::err!("warning: --comm {comm} does not say how the application reaches it: the application is started without arguments");
+                    Vec::new()
+                });
+                match App::start(&path, &arguments, core.run_dir.as_deref()) {
+                    Ok(app) => Some(app),
+                    Err(e) => {
+                        core.stop().await?;
+                        return Err(e);
+                    }
+                }
+            }
+            None => None,
+        };
+        if open {
+            crate::launch::open_browser(&url);
+        }
+        let served = groundkit_shell::serve(core.clone(), listener, groundkit_shell::Limits::default(), interrupted()).await;
+        // The link first, so the records of the last packets are kept; then the application.
+        let stopped = core.stop().await;
+        if let Some(app) = app {
+            app.stop().await;
+        }
+        stopped?;
+        served.map(|()| ExitCode::SUCCESS)
+    })
+}
+
+/// Completes on Ctrl-C or, on Unix, SIGTERM.
+async fn interrupted() {
+    #[cfg(unix)]
+    {
+        use tokio::signal::unix::{signal, SignalKind};
+        if let Ok(mut terminate) = signal(SignalKind::terminate()) {
+            tokio::select! {
+                () = groundkit_core::interrupt() => {}
+                _ = terminate.recv() => {}
+            }
+            return;
+        }
+    }
+    groundkit_core::interrupt().await;
+}

@@ -1,0 +1,9 @@
+Licences of the Rust crates compiled into fprime-gk
+{{#each licenses}}
+
+================================================================================
+{{name}} ({{id}}), used by:
+{{#each used_by}}  {{crate.name}}{{#if crate.repository}} ({{crate.repository}}){{/if}}
+{{/each}}
+{{{text}}}
+{{/each}}

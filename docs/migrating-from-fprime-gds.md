@@ -1,0 +1,124 @@
+# Coming from fprime-gds
+
+`fprime-gk` does the work of `fprime-gds` and its tools (`fprime-cli`, `fprime-seqgen`, `fprime-prm-write`,
+`fprime-prm-decode`, `fprime-merge-dictionary`, `fprime-dp`) for the same flight software. It is not a copy.
+This page lists what a user of `fprime-gds` meets.
+
+Kept equal, and checked against the Python GDS by `scripts/check.sh compare`: the bytes sent to the flight
+software (frames, command packets, file packets), the binary files written (sequences, parameter databases),
+and the data decoded from the bytes received (events, channels, files, data products).
+
+## Starting it
+
+One process, `fprime-gk run`, holds the link, the storage, the API and the page. There is no ZeroMQ bus and no
+separate communication process.
+
+| `fprime-gds` | `fprime-gk run` |
+|---|---|
+| `-d`, `--deployment` | `--deployment` |
+| `--dictionary` | `--dictionary` |
+| `--app`, `-n`, `--no-app` | `--app`, `--no-app` |
+| `--gui-addr`, `--gui-port` | `--bind <address:port>` |
+| `-g none` | `--no-page` |
+| without `--skip-browser-open` | `--open`; the browser is not opened otherwise |
+| `--communication-selection ip`, `--ip-address`, `--ip-port` | `--comm tcp-server` (default), `--comm-tcp-address <address:port>` |
+| `--ip-client` | `--comm tcp-client` |
+| `--communication-selection uart`, `--uart-device`, `--uart-baud` | `--comm uart`, `--comm-uart-device`, `--comm-uart-baud` |
+| `--communication-selection udp`, `--udp-address`, `--udp-send-port`, `--udp-recv-port` | `--comm udp`, `--comm-udp-address <address:port>`, `--comm-udp-recv-port` |
+| `--framing-selection` | `--framing ccsds` (default), `ccsds-space-packet`, `fprime` |
+| `--scid`, `--vcid`, `--frame-size` | `--framing-ccsds-scid`, `--framing-ccsds-vcid`, `--framing-ccsds-frame-size` |
+| `-l`, `--logs` | `--logs` |
+| `--file-storage-directory` | `--files-directory` |
+| `--file-uplink-cooldown`, `--file-uplink-chunk-size` | `--files-cooldown`, `--files-chunk-size` |
+| `-c`, `--config` | `--config`, a TOML file ([user-guide.md](user-guide.md#the-configuration-file)) |
+
+The link listens on `127.0.0.1:50000` and the page on `127.0.0.1:5000`: both take this machine only unless
+another address is named. The link of `fprime-gds` listens on every interface (`0.0.0.0`).
+
+Options that do not exist, with the reason:
+
+- `--no-zmq`, `--zmq-transport`, `--tts-port`, `--tts-addr`, `--data-transport-selection`: there is no bus.
+- `--log-directly`, `--log-prefix`, `--disable-data-logging`, `--log-to-stdout`, `--log-level-gds`: every run
+  has one directory, records are always stored, and the GDS logs to the terminal.
+- `--no-clear-history`: the history is stored and every client reads it from where it wants.
+- `--packet-spec`, `--packet-set-name`: packets are read from the JSON dictionary.
+- `--keepalive-interval`: the GDS writes only frames to the link. `fprime-gds` writes a keep-alive text to
+  find out that a peer has left; `fprime-gk` finds it by reading the socket.
+- `--asm`, `--uart-skip-port-check`, `--no-reuse-address`, `--application-arguments`, `--hash-file`,
+  `--output-unframed-data`, the `udp-fast` and `tcp-fast` options, the YAMCS options: not built.
+
+## Tools
+
+| Python | `fprime-gk` |
+|---|---|
+| `fprime-cli command-send`, `events`, `channels`, `file-uplink`, `send-raw` | `fprime-gk command-send`, `events`, `channels`, `file-uplink`, `send-raw`, with `--url` of the running GDS |
+| `fprime-seqgen` | `fprime-gk seqgen` |
+| `fprime-prm-write`, `fprime-prm-decode` | `fprime-gk prm-write`, `fprime-gk prm-decode` |
+| `fprime-merge-dictionary` | `fprime-gk merge-dictionary` |
+| `fprime-dp decode`, `validate` | `fprime-gk dp decode`, `fprime-gk dp validate` |
+| none | `fprime-gk commands`, `fprime-gk repl` ([repl.md](repl.md)), `fprime-gk tui` ([tui.md](tui.md)), `fprime-gk files`, `fprime-gk check` |
+
+Stricter than the Python tools:
+
+- A command with the wrong number of arguments, a string longer than its type, a float beyond `F32`, or a
+  number with a fraction for an integer is refused and nothing is sent. `command-send` with the link down is an
+  error.
+- A sequence with a day the year does not have, a float beyond a double, or two values run together is refused.
+- `dp decode` checks the data checksum before it reads the records.
+
+Output that differs:
+
+- Messages, usage texts and exit codes are those of `fprime-gk`. A refusal is one line, not a traceback.
+- Times are UTC.
+- `events --json` and `channels --json` print the record of the API ([api.md](api.md#records)); the severity
+  of an event is its name (`ACTIVITY_HI`).
+- Arrays and structures are written as JSON (`["ONE","BLUE"]`, `{"x":1}`) wherever a value is shown.
+- `dp decode` writes values: a scalar is its value, an array a list, a structure an object, where `fprime-dp`
+  wraps each in a description of its type. Type names are FPP names (`U32`).
+- `prm-decode` writes the values in the shape `prm-write` reads.
+- `prm-write seq --save` puts a time tag on each `_PRM_SAVE` line, so the sequence compiles (the Python tool
+  leaves these lines without one).
+- `seqgen` errors are `<file>:<line>:<column>: syntax error: unexpected ...`.
+
+## The page
+
+The same tabs: Commanding, Events, Channels, Uplink, Downlink, Sequences, Dictionaries, Logs, Charts,
+Dashboard, Advanced. What differs:
+
+- Records are stored: a page that is loaded again, or a second window, shows the whole history. Nothing is
+  polled: records arrive on a WebSocket.
+- A run selector shows any stored run, read only.
+- One table component on every tab: filter, sort, pages, column choice, CSV export.
+- A command the GDS refuses has a history row with the outcome `rejected` and the reason.
+- A file uplink is `finished` when the flight software confirms the file, not when the last packet left.
+- Event text is shown as text: HTML in a string is never interpreted.
+- A Data Products tab lists and decodes the products of a directory.
+- Advanced counts what was received of each record kind and lists the decode problems with their reason.
+- Channels marks a sample older than a minute as stale. `channels_display_last_received` of Advanced is the
+  checkbox `Show the last sample received` of Channels.
+- Logs has one log per record kind.
+- The Dashboard reads a JSON definition ([dashboard.md](dashboard.md)), not the XML and Vue templates of
+  `fprime-gds`: a definition file holds no code.
+- Dropped settings of Advanced, which tune the polling of the Python page: the polling intervals,
+  `event_buffer_size`, `command_buffer_size`, `response_object_limit`, `compact_commanding`.
+
+## Files and logs
+
+| `fprime-gds` | `fprime-gk` |
+|---|---|
+| `<logs>/<date>/` with `event.log`, `channel.log`, `command.log`, `recv.bin`, `send.bin` | `<logs>/<start time>/` with `gds.db` (every record), `raw.log` (bytes of the link), `app.log` (output of the application) |
+| Text logs as files | Made from the records: the Logs tab, `GET /api/v1/logs/<name>?format=text` |
+| `<file storage>/fprime-downlink/`, `fprime-uplink/` | `<run directory>/files/downlink/`, `files/uplink/`, or under `--files-directory` |
+
+## Integration tests
+
+Tests written for `IntegrationTestAPI` (fixture `fprime_test_api`) run through `fprime_groundkit`, which reads a
+running `fprime-gk` over its API and needs neither the Rust build nor the Python GDS.
+[python-client.md](python-client.md) lists every method as supported, different or dropped, and the suites
+that were run unchanged.
+
+## Customizing
+
+`fprime-gds` loads Python plugins at start. `fprime-gk` plugins are Rust crates compiled into a project binary:
+[plugins.md](plugins.md). A project that only needs another framing or another adapter writes that one plugin
+and keeps the rest.

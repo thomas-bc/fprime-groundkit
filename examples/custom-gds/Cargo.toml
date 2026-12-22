@@ -1,0 +1,18 @@
+[package]
+name = "custom-gds"
+description = "Example of a project GDS: the stock plugins, minus one, plus the project's own"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+groundkit = { workspace = true }
+groundkit-framing-ccsds = { workspace = true }
+
+[dev-dependencies]
+tokio = { workspace = true }

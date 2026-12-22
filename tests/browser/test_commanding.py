@@ -1,0 +1,320 @@
+"""The Commanding tab against Ref: the form and its typed inputs, the Command String, the history, the command list."""
+import base64
+import struct
+
+from playwright.sync_api import expect
+
+from lib.gds import COMMAND
+from lib.process import wait_for
+from pages import HTML, NO_OP, NO_OP_STRING, TEST_CMD, choose, dispatched_since, events_named, flown, rows, run, settled, show
+
+
+def last_command(gds):
+    return gds.records(COMMAND)[-1]
+
+
+def typed(page, gds, values):
+    """Type each text into its input, send, and return what the inputs show and the packet sent (None when refused)."""
+    before = last_command(gds)["seq"]
+    for key, text in values.items():
+        page.fill(f'[data-arg="{key}"]', "")
+        page.locator(f'[data-arg="{key}"]').press_sequentially(text)
+    shown = {key: page.input_value(f'[data-arg="{key}"]') for key in values}
+    page.click("#command-send")
+    expect(page.locator("#command-message")).to_be_visible()
+    if "error-text" in (page.get_attribute("#command-message", "class") or ""):
+        return shown, None
+    wait_for("the command", lambda: last_command(gds)["seq"] != before, 10)
+    return shown, base64.b64decode(last_command(gds)["raw"])
+
+
+def send_test_command(page):
+    """`CMD_TEST_CMD_1, 5, 1.5, 7` written in the Command String and sent: a history row and a filled form."""
+    page.fill("#command-string", f"{TEST_CMD}, 5, 1.5, 7")
+    page.press("#command-string", "Tab")
+    expect(page.locator("#command-select")).to_have_value(TEST_CMD)
+    page.click("#command-send")
+    expect(page.locator("#command-message")).to_contain_text("CMD_TEST_CMD_1 sent")
+
+
+def test_a_wrong_value_is_refused_in_the_page_or_by_the_gds(page, gds):
+    choose(page, TEST_CMD)
+    page.fill("[data-arg=arg1]", "not a number")
+    page.fill("[data-arg=arg2]", "2.5")
+    page.fill("[data-arg=arg3]", "300")
+    sent = len(flown(gds))
+    page.click("#command-send")
+    expect(page.locator("#command-message.error-text")).to_contain_text("CMD_TEST_CMD_1 was not sent: argument arg1")
+    assert len(flown(gds)) == sent, "an invalid command was sent"
+    # The GDS checks the values: the page shows its answer, and marks an input left empty.
+    cases = [("arg1", "-5", None), ("arg1", "0", None), ("arg1", "", "an argument has no value"),
+             ("arg1", "2147483648", "out of range for I32"), ("arg1", "abc", "not an integer"),
+             ("arg3", "0b101", None), ("arg3", "0o17", None), ("arg3", "0x10", None), ("arg3", "255", None),
+             ("arg3", "256", "out of range for U8"), ("arg3", "-1", "out of range for U8")]
+    assert page.get_attribute("[data-arg=arg2]", "type") == "number", "a float is a number input"
+    for name, text, message in cases:
+        for key, good in (("arg1", "1"), ("arg2", "-2.5"), ("arg3", "1")):
+            page.fill(f"[data-arg={key}]", text if key == name else good)
+        sent = len(flown(gds))
+        page.click("#command-send")
+        if message is None:
+            expect(page.locator("#command-message")).to_contain_text("CMD_TEST_CMD_1 sent")
+            wait_for(f"the record of {name}={text!r}", lambda: len(flown(gds)) == sent + 1, 10)
+        else:
+            expect(page.locator("#command-message.error-text")).to_contain_text(message)
+            assert ("invalid" in page.get_attribute(f"[data-arg={name}]", "class")) == (text == ""), (name, text)
+            assert len(flown(gds)) == sent, f"{name}={text!r} was sent"
+
+
+def test_numbers_typed_key_by_key_are_sent_with_the_bytes_of_the_value(page, gds):
+    """Every form of number the Python GDS page takes; what is compared is the packet sent."""
+    choose(page, TEST_CMD)
+    floats = [("1e3", 1000.0), ("1E3", 1000.0), ("-2.5e-3", -0.0025), ("1e-2", 0.01), (".5", 0.5), ("-.5", -0.5),
+              ("-0", -0.0), ("3.25", 3.25), ("-17", -17.0), ("1.5e+2", 150.0)]
+    for text, value in floats:
+        shown, raw = typed(page, gds, {"arg1": "1", "arg2": text, "arg3": "5"})
+        assert shown["arg2"] == text, f"{text!r} typed, the field shows {shown['arg2']!r}"
+        assert raw is not None and raw.endswith(struct.pack(">ifB", 1, value, 5)), (text, raw and raw.hex())
+    integers = [("arg3", "0b101", 5), ("arg3", "0B11", 3), ("arg3", "0o17", 15), ("arg3", "0O7", 7), ("arg3", "0x10", 16),
+                ("arg3", "0XfF", 255), ("arg3", "200", 200), ("arg1", "-2147483648", -2147483648), ("arg1", "17", 17)]
+    for name, text, value in integers:
+        shown, raw = typed(page, gds, {"arg1": "1", "arg2": "2", "arg3": "5", name: text})
+        expected = {"arg1": 1, "arg3": 5, name: value}
+        assert raw is not None and raw.endswith(struct.pack(">ifB", expected["arg1"], 2.0, expected["arg3"])), \
+            (name, text, raw and raw.hex())
+    # A text that is not a number, in a float field: the field stays empty and nothing is sent.
+    for text in ("abc", "e", "1e", "--1", "-Infinity", "1e400", "NaN", "-inf"):
+        # A valid command first: the message of the text before is gone.
+        assert typed(page, gds, {"arg1": "1", "arg2": "2", "arg3": "5"})[1] is not None
+        shown, raw = typed(page, gds, {"arg1": "1", "arg2": text, "arg3": "5"})
+        assert raw is None, f"{text!r} was sent as {raw.hex()}"
+    choose(page, "Ref.typeDemo.SEND_SCALARS")
+    members = {"i8": "-8", "i16": "-16", "i32": "-32", "i64": "-64", "u8": "0x8", "u16": "0b10000", "u32": "0o40",
+               "u64": "64", "f32": "2.5e1", "f64": "-2.5e-3"}
+    shown, raw = typed(page, gds, {f"scalar_input.{name}": text for name, text in members.items()})
+    assert raw is not None and raw.endswith(struct.pack(">bhiqBHIQfd", -8, -16, -32, -64, 8, 16, 32, 64, 25.0, -0.0025)), \
+        raw and raw.hex()
+    # A member out of range: its own message, and the sentence the Python page writes under the struct.
+    shown, raw = typed(page, gds, {f"scalar_input.{name}": text for name, text in {**members, "u64": "18446744073709551616"}.items()})
+    assert raw is None, raw and raw.hex()
+    assert "u64" in page.text_content("#command-message"), page.text_content("#command-message")
+    shown, raw = typed(page, gds, {"scalar_input.u64": "64", "scalar_input.i8": "200", "scalar_input.f32": "x"})
+    assert raw is None, raw and raw.hex()
+
+
+def test_a_boolean_nobody_touched_is_not_sent_and_an_array_keeps_its_elements(page, gds):
+    # The frames the Python GDS page sent to Ref for the same steps; the command packet is inside.
+    untouched = "20440425001000c0000018000005002003000000000000000a6e6f66696c652e62696efff9be"
+    kept = "2044041a001000c020000d00001000500300000000000000017513"
+    choose(page, "FileHandling.fileManager.RemoveFile")
+    assert page.input_value("[data-arg=ignoreErrors]") == "", "a Boolean nobody touched has a value"
+    shown, raw = typed(page, gds, {"fileName": "nofile.bin"})
+    assert raw is None, "RemoveFile was sent with a Boolean nobody chose"
+    page.select_option("[data-arg=ignoreErrors]", "true")
+    assert page.input_value("#command-string") == 'FileHandling.fileManager.RemoveFile, "nofile.bin", true'
+    shown, raw = typed(page, gds, {"fileName": "nofile.bin"})
+    assert raw is not None and raw.hex() in untouched, raw and raw.hex()
+    for text, elements in (("Ref.typeDemo.CHOICES, [ONE]", (0, 0)), ("Ref.typeDemo.CHOICES, [ONE, TWO]", (0, 1)),
+                           ("Ref.typeDemo.CHOICES, [ONE]", (0, 1))):
+        page.fill("#command-string", text)
+        page.press("#command-string", "Tab")
+        shown, raw = typed(page, gds, {})
+        assert raw is not None and raw.endswith(struct.pack(">ii", *elements)), (text, raw and raw.hex())
+    assert raw.hex() in kept, raw.hex()
+
+
+def test_the_tooltip_of_an_argument_is_its_type_and_description_and_an_enum_is_a_list(page, gds):
+    choose(page, "CdhCore.events.SET_EVENT_FILTER")
+    # The tooltip of an argument: its type, then what the dictionary says of it.
+    described = {c["name"]: c for c in gds.client.dictionary()["commands"]}["CdhCore.events.SET_EVENT_FILTER"]["formalParams"][0]
+    tip = page.get_attribute("select[data-arg=filterLevel]", "title")
+    assert tip == f"{described['type']['name']}: {described['annotation']}", tip
+    choose(page, NO_OP_STRING)
+    assert page.get_attribute("[data-arg=arg1]", "title").startswith("string (at most 40 bytes): "), page.get_attribute("[data-arg=arg1]", "title")
+    choose(page, "CdhCore.events.SET_EVENT_FILTER")
+    options = page.eval_on_selector("select[data-arg=filterLevel]", "(s) => [...s.options].map((o) => o.value)")
+    assert "WARNING_HI" in options and "ACTIVITY_LO" in options, options
+    page.select_option("select[data-arg=filterLevel]", "ACTIVITY_LO")
+    page.select_option("select[data-arg=filterEnabled]", "ENABLED")
+    page.click("#command-send")
+    expect(page.locator("#command-message")).to_contain_text("SET_EVENT_FILTER sent")
+
+
+def test_a_string_longer_than_its_type_is_refused_and_an_empty_one_is_sent(page, gds):
+    choose(page, NO_OP_STRING)
+    page.fill("[data-arg=arg1]", "x" * 60)
+    sent = len(flown(gds))
+    page.click("#command-send")
+    expect(page.locator("#command-message.error-text")).to_contain_text("exceeds maximum 40")
+    assert len(flown(gds)) == sent, "a string of 60 characters was sent"
+    page.fill("[data-arg=arg1]", "")
+    page.click("#command-send")
+    expect(page.locator("#command-message")).to_contain_text("CMD_NO_OP_STRING sent")
+    wait_for("the empty string in the history", lambda: rows(page, "#command-history")[0]["string"] == f'{NO_OP_STRING}, ""', 10)
+    assert rows(page, "#command-history")[0]["string"] == f'{NO_OP_STRING}, ""'
+
+
+def test_the_history_keeps_the_newest_commands_up_to_a_count(page, gds):
+    run(gds, NO_OP)
+    expect(page.locator("#command-history tbody tr").first).to_be_visible()
+    kept = page.evaluate("""() => {
+        const tab = document.querySelector("commands-tab");
+        const last = tab.history[0];
+        // In pages, as the record API gives them.
+        for (let n = 0; n <= 200000; n += 1000) tab.sent(Array.from({ length: 1000 }, (_, i) => ({ ...last, seq: `more-${n + i}` })));
+        return [tab.history.length, tab.history[0].seq, tab.history.at(-1).seq]; }""")
+    assert kept == [200000, "more-200999", "more-1000"], kept
+
+
+def test_markup_in_a_string_is_shown_as_text_and_a_history_row_loads_and_resends(page, gds):
+    choose(page, NO_OP_STRING)
+    page.fill("[data-arg=arg1]", HTML)
+    page.click("#command-send")
+    expect(page.locator("#command-message")).to_contain_text("CMD_NO_OP_STRING sent")
+    # The row comes with the record of the command, after the answer to the request.
+    expect(page.locator("#command-history tbody tr:first-child td[data-col=string]")).to_have_text(f'{NO_OP_STRING}, "{HTML}"')
+    history = rows(page, "#command-history")
+    show(page, "events")
+    page.wait_for_function("""() => [...document.querySelectorAll('#events-table td[data-col=name]')]
+        .some((cell) => cell.textContent.endsWith('NoOpStringReceived'))""")
+    # The event of the empty string sent above may be the last one for a moment.
+    wait_for(
+        "the event of the string that contains HTML",
+        lambda: events_named(page, "NoOpStringReceived")[-1]["text"] == f"Received a NO-OP string={HTML}",
+        10,
+    )
+    show(page, "logs")
+    page.select_option("#logs-select", "fprime.event")
+    expect(page.locator("#logs-text")).to_contain_text(HTML)
+    injected = page.evaluate("""() => [window.injected === undefined,
+        document.querySelectorAll('#tab img, #tab b, #tab script').length]""")
+    assert injected == [True, 0], injected
+
+    # Load and resend from the command history.
+    show(page, "commands")
+    page.click("#command-history tbody tr:first-child button[data-action=load]")
+    assert page.input_value("[data-arg=arg1]") == HTML
+    page.click("#command-history tbody tr:first-child button[data-action=resend]")
+    page.wait_for_function(f"() => document.querySelectorAll('#command-history tbody tr').length === {len(history) + 1}")
+
+
+def test_a_command_the_gds_refuses_has_a_history_row(page, gds):
+    """A float beyond F32: a row with its name and its arguments, as the Python page."""
+    refused = TEST_CMD
+    page.fill("#command-string", f"{refused}, 1, 2.5, 1")
+    page.press("#command-string", "Tab")
+    page.fill("[data-arg=arg2]", "1e39")
+    page.wait_for_function("() => document.querySelector('commands-tab').dataset.history === 'loaded'")
+    sent = len(rows(page, "#command-history"))
+    page.click("#command-send")
+    wait_for("the refused command in the history", lambda: len(rows(page, "#command-history")) == sent + 1, 10)
+    row = rows(page, "#command-history")[0]
+    assert row["string"] == f"{refused}, 1, 1e+39, 1" and row["outcome"].startswith("rejected"), row
+
+
+def nothing_else_reached_ref(gds, start, sent):
+    """Ref dispatched nothing since `start` but the marker command sent now, which is the one new record."""
+    settled(gds)
+    assert len(dispatched_since(gds, start)) == 1 and len(flown(gds)) == sent + 1, (dispatched_since(gds, start), sent)
+
+
+def test_a_command_string_that_is_no_command_sends_nothing_and_says_why(page, gds):
+    """After a command was loaded and sent: the send button sends nothing (no command record in the GDS, no
+    command dispatched by Ref), and the page says so."""
+    send_test_command(page)
+    start, sent = settled(gds), len(flown(gds))
+    for text in ("", "   ", 'CdhCore.cmdDisp.CMD_NO_OP_STRING, "unfinished', "CdhCore.cmdDisp.CMD_TEST_CMD_1, 5, , 7",
+                 "Nope.cmd.DOES_NOT_EXIST", "CdhCore.cmdDisp.CMD_NO_OP_STRING", "FileHandling.fileManager.RemoveFile, a"):
+        choose(page, TEST_CMD)
+        for key, value in (("arg1", "5"), ("arg2", "1.5"), ("arg3", "7")):
+            page.fill(f"[data-arg={key}]", value)
+        page.fill("#command-string", text)
+        page.press("#command-string", "Tab")
+        assert page.locator("#command-send").count() == 1, f"{text!r}: no send button"
+        page.click("#command-send")
+        expect(page.locator("#command-message.error-text, #command-string-error, #command-unknown").first).to_be_visible()
+        assert len(flown(gds)) == sent, f"{text!r} then the send button: a command went out"
+    nothing_else_reached_ref(gds, start, sent)
+
+
+def test_a_command_string_with_one_argument_too_many_is_refused_with_its_message(page, gds):
+    """Refused as on the command line; nothing is sent and the line stays as typed (the Python page sends the
+    command without the last argument)."""
+    start, sent = settled(gds), len(flown(gds))
+    for name, line, takes in (
+            (NO_OP, "CdhCore.cmdDisp.CMD_NO_OP, 5", 0),
+            ("CdhCore.cmdDisp.CMD_NO_OP_STRING", 'CdhCore.cmdDisp.CMD_NO_OP_STRING, "a", 5', 1),
+            (TEST_CMD, "CdhCore.cmdDisp.CMD_TEST_CMD_1, 5, 1.5, 7, 8", 3),
+            ("Ref.typeDemo.CHOICES", 'Ref.typeDemo.CHOICES, ["ONE", "TWO"], 5', 1),
+            ("Ref.typeDemo.CHOICE_PAIR", 'Ref.typeDemo.CHOICE_PAIR, {"firstChoice": "ONE", "secondChoice": "TWO"}, 5', 1)):
+        for enter in (True, False):
+            choose(page, name)
+            page.fill("#command-string", line)
+            page.press("#command-string", "Enter" if enter else "Tab")
+            expect(page.locator("#command-string-error")).to_have_text(f"{name} takes {takes} arguments, {takes + 1} given")
+            assert page.input_value("#command-string") == line
+            page.click("#command-send")
+            expect(page.locator("#command-message.error-text, #command-string-error").first).to_be_visible()
+            assert len(flown(gds)) == sent, f"{line!r} then the send button: a command went out"
+    nothing_else_reached_ref(gds, start, sent)
+
+
+def test_a_history_row_loaded_is_selected_in_the_list_and_a_boolean_is_a_list(page, gds):
+    send_test_command(page)
+    choose(page, NO_OP)
+    page.click("#command-history tbody tr:has-text('CMD_TEST_CMD_1') button[data-action=load] >> nth=0")
+    assert page.input_value("#command-select") == TEST_CMD, "the list does not show the row loaded"
+    assert page.eval_on_selector_all("#command-form select[data-arg] option", "(all) => all.length") == 0
+    choose(page, "FileHandling.fileManager.RemoveFile")
+    options = page.eval_on_selector_all("#command-form select[data-arg] option", "(all) => all.map((o) => o.textContent)")
+    # An empty entry is first as long as nobody chose.
+    assert [option for option in options if option] == ["True", "False"], options
+
+
+def test_the_command_search_reads_names_only_and_is_cleared_by_a_history_row(page, gds):
+    send_test_command(page)
+    page.fill("#command-filter", "0x1000000")
+    assert page.inner_text("#command-none") == "Sorry, no matching options.", "an opcode is searched"
+    box = page.locator("#command-none").bounding_box()
+    assert page.is_visible("#command-none") and box["width"] > 50 and box["height"] > 8, f"the text is not on screen: {box}"
+    assert page.evaluate("""(b) => document.elementFromPoint(b.x + 5, b.y + b.height / 2).closest('#command-none') !== null""", box), \
+        "the text is covered"
+    page.screenshot(path=f"{gds.out}/no-matching-options.png")
+    assert page.eval_on_selector_all("#command-select option", "(all) => all.length") == 0
+    page.fill("#command-filter", "zzz")
+    page.click("#command-history tbody tr:has-text('CMD_TEST_CMD_1') button[data-action=load] >> nth=0")
+    assert page.input_value("#command-filter") == "", "the search text stays after a history row is loaded"
+    assert page.input_value("#command-select") == TEST_CMD, "nothing is selected after the load"
+    page.fill("#command-filter", "no_op_str")
+    assert page.eval_on_selector_all("#command-select option", "(all) => all.map((o) => o.value)") == ["CdhCore.cmdDisp.CMD_NO_OP_STRING"]
+    page.fill("#command-filter", "")
+
+
+def test_an_empty_input_is_marked_when_another_is_out_of_range(page, gds):
+    """One U8 left empty and one holding 300: nothing is sent and the empty input is marked."""
+    choose(page, "Ref.typeDemo.CHOICES_WITH_FRIENDS")
+    fields = page.locator("#command-form [data-arg]")
+    kinds = fields.evaluate_all("(all) => all.map((e) => e.tagName)")
+    numbers = [i for i, kind in enumerate(kinds) if kind == "INPUT"]
+    assert len(numbers) == 2, kinds
+    fields.nth(numbers[1]).fill("300")
+    page.click("#command-send")
+    expect(page.locator("#command-message.error-text")).to_contain_text("an argument has no value")
+    marked = fields.evaluate_all("(all) => all.map((e) => e.classList.contains('invalid'))")
+    assert [i for i, mark in enumerate(marked) if mark] == [numbers[0]], marked
+
+
+def test_show_parameter_commands_lists_or_hides_them(page, gds):
+    """Ticked at start; without it the _PRM_SET and _PRM_SAVE commands leave the list, but for the one selected."""
+    listed = lambda: page.eval_on_selector_all("#command-select option", "(all) => all.map((o) => o.value)")
+    parameter = lambda names: [n for n in names if n.endswith("_PRM_SET") or n.endswith("_PRM_SAVE")]
+    assert page.is_checked("#show-parameter-commands")
+    everything = listed()
+    assert len(parameter(everything)) >= 2, everything
+    choose(page, parameter(everything)[0])
+    page.uncheck("#show-parameter-commands")
+    assert listed() == [n for n in everything if n not in parameter(everything)[1:]], listed()
+    choose(page, NO_OP_STRING)
+    assert parameter(listed()) == [] and len(listed()) == len(everything) - len(parameter(everything))
+    page.check("#show-parameter-commands")
+    assert listed() == everything

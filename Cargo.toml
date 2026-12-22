@@ -1,0 +1,78 @@
+[workspace]
+resolver = "2"
+members = ["crates/groundkit-dictionary", "crates/groundkit-core", "crates/groundkit-client", "crates/groundkit-shell", "crates/groundkit", "plugins/*", "examples/*"]
+# The Ref built by scripts/build-ref.sh under target/ holds a Cargo package of its own.
+exclude = ["target"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+rust-version = "1.89"
+# Nothing here is released on crates.io; a release decision removes this line.
+publish = false
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+# MNT-5 of docs/requirements.md: every dependency of every crate is a line here (scripts/check-manifests.py).
+[workspace.dependencies]
+async-trait = "0.1"
+axum = { version = "0.8", features = ["ws"] }
+base64 = "0.22"
+bytes = "1"
+clap = { version = "4", features = ["string"] }
+crc = "3"
+futures-util = { version = "0.3", default-features = false }
+# HTTP/1 only: nothing asks the server for HTTP/2.
+hyper = { version = "1", features = ["http1", "server"] }
+hyper-util = { version = "0.1", features = ["service", "tokio"] }
+miniz_oxide = "0.8"
+open = "5"
+proptest = { version = "1", default-features = false, features = ["std"] }
+ratatui = { version = "0.30", default-features = false, features = ["crossterm"] }
+reqwest = { version = "0.12", default-features = false, features = ["json"] }
+rusqlite = { version = "0.41", features = ["bundled"] }
+rustix = "1"
+rustyline = { version = "17", default-features = false, features = ["custom-bindings", "with-file-history"] }
+serde = { version = "1", features = ["derive"] }
+# float_roundtrip: a number read back from stored JSON is the number written.
+serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
+sha2 = "0.10"
+tempfile = "3"
+thiserror = "2"
+time = { version = "0.3", features = ["formatting", "parsing"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "io-util", "sync", "time", "signal"] }
+tokio-tungstenite = "0.29"
+toml = "0.9"
+tracing = "0.1"
+tracing-subscriber = "0.3"
+unicode-width = "0.2"
+
+groundkit-dictionary = { path = "crates/groundkit-dictionary" }
+groundkit-core = { path = "crates/groundkit-core" }
+groundkit-shell = { path = "crates/groundkit-shell" }
+groundkit-client = { path = "crates/groundkit-client" }
+groundkit = { path = "crates/groundkit" }
+
+groundkit-advanced = { path = "plugins/advanced" }
+groundkit-channels = { path = "plugins/channels" }
+groundkit-charts = { path = "plugins/charts" }
+groundkit-comm-tcp = { path = "plugins/comm-tcp" }
+groundkit-comm-uart = { path = "plugins/comm-uart" }
+groundkit-comm-udp = { path = "plugins/comm-udp" }
+groundkit-commands = { path = "plugins/commands" }
+groundkit-dashboard = { path = "plugins/dashboard" }
+groundkit-data-products = { path = "plugins/data-products" }
+groundkit-dictionary-tab = { path = "plugins/dictionary-tab" }
+groundkit-events = { path = "plugins/events" }
+groundkit-files = { path = "plugins/files" }
+groundkit-framing-ccsds = { path = "plugins/framing-ccsds" }
+groundkit-framing-fprime = { path = "plugins/framing-fprime" }
+groundkit-logs = { path = "plugins/logs" }
+groundkit-online = { path = "plugins/online" }
+groundkit-params = { path = "plugins/params" }
+groundkit-repl = { path = "plugins/repl" }
+groundkit-sequences = { path = "plugins/sequences" }
+groundkit-storage-memory = { path = "plugins/storage-memory" }
+groundkit-storage-sqlite = { path = "plugins/storage-sqlite" }

@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>F Prime GroundKit</title>
+  <link rel="stylesheet" href="/ui/shell.css">
+  <script type="module" src="/ui/shell.js"></script>
+  <script type="module" src="/ui/table.js"></script>
+</head>
+<body>
+  <header id="navbar">
+    <span class="brand">F&acute; GDS</span>
+    <nav id="tabs" role="tablist"></nav>
+    <div id="tools">
+      <select id="run-select" aria-label="Run shown" title="The run shown: the live one, or a stored one"></select>
+      <span id="health"></span>
+      <span id="data-flow" role="img" data-flow="off" aria-label="Data flow" title="No data for 5 seconds"></span>
+      <button id="theme" type="button"></button>
+      <button id="new-window" type="button" title="Open this page in a new window">New window</button>
+    </div>
+    <div id="counters"></div>
+  </header>
+  <div id="notice" role="alert" hidden><span></span> <button type="button">Dismiss</button></div>
+  <div id="streams-refused" role="alert" hidden>The GDS refused a record stream of this page: too many pages or clients follow
+    its records. This page misses new records until some of them are closed.</div>
+  <div id="stored-run" role="status" hidden>A stored run is shown, read only: nothing new arrives and no command is sent from this page.
+    The tabs that work on the live GDS only are not available.</div>
+  <main id="tab"></main>
+  <footer id="status" role="status"></footer>
+</body>
+</html>

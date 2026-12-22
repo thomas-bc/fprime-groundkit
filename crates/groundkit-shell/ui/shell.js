@@ -1,0 +1,568 @@
+// The page shell: navigation, status bar, and the `gds` object every tab receives.
+// Tabs reach the GDS only through `gds`, which uses the public API (/api/v1) alone.
+import { html, render } from "/ui/lit.js";
+
+let leaving = false;
+addEventListener("pagehide", () => { leaving = true; });
+
+const api = {
+  async get(path) { return request(path); },
+  // `body` is sent as JSON, or as it is when it is bytes (a `Blob`, a `File`, an `ArrayBuffer`, a typed
+  // array); `query` is an object of the parameters of the address.
+  async post(path, body, query) {
+    const bytes = body instanceof Blob || body instanceof ArrayBuffer || ArrayBuffer.isView(body);
+    const address = query ? `${path}?${new URLSearchParams(query)}` : path;
+    return request(address, bytes
+      ? { method: "POST", body }
+      : { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+  },
+};
+
+// The run the GDS wrote when the page was loaded. Every request names it, and a GDS that writes another
+// run refuses it (`run_changed`): the GDS was restarted. The page is then loaded again and says so: on the
+// new live run when it showed the live one, so that nothing is sent while a run that is over is shown as
+// the live one; on the same stored run when it showed one, which stays read only until the operator
+// chooses another.
+let liveRun = null;
+let kinds = new Set(); // the record kinds the plugins of this GDS registered
+const NOTICE = "gds.notice";
+
+async function request(path, options = {}) {
+  const headers = liveRun === null ? options.headers : { ...options.headers, "x-groundkit-run": liveRun };
+  const response = await fetch("/api/v1" + path, { ...options, headers });
+  let body = null;
+  try { body = await response.json(); } catch { /* an answer without JSON */ }
+  if (!response.ok) {
+    const error = new Error(body && body.error ? body.error.message : response.statusText);
+    error.status = response.status;
+    error.code = body && body.error ? body.error.code : String(response.status);
+    if (error.code === "run_changed" && !leaving) {
+      leaving = true;
+      const address = new URL(location.href);
+      if (gds.run.live) {
+        sessionStorage.setItem(NOTICE, `The GDS was restarted: run ${liveRun} is over. The page now shows the new live run.`);
+        address.searchParams.delete("run");
+      } else {
+        sessionStorage.setItem(NOTICE, `The GDS was restarted: a new live run is in the run selector. The page still shows stored run ${gds.run.number}.`);
+      }
+      history.replaceState(null, "", address);
+      location.reload();
+    }
+    throw error;
+  }
+  return body;
+}
+
+function params(query = {}) {
+  const out = new URLSearchParams();
+  for (const kind of query.kinds || []) out.append("kind", kind);
+  if (query.afterSeq !== undefined) out.set("after_seq", query.afterSeq);
+  if (query.beforeSeq !== undefined) out.set("before_seq", query.beforeSeq);
+  // A stored run is read with its number; the live run is the one the GDS writes.
+  if (!gds.run.live) out.set("run", gds.run.number);
+  if (query.limit !== undefined) out.set("limit", query.limit);
+  if (query.text) out.set("text", query.text);
+  for (const filter of query.filters || []) out.append("filter", filter);
+  return out.toString();
+}
+
+const PAGE = 5000;
+
+// The streams of this page that the GDS refused: it serves a set number at once (`too_many_streams`).
+const refused = new Set();
+function showRefused() { document.querySelector("#streams-refused").hidden = !refused.size; }
+
+const records = {
+  query(query) { return api.get("/records?" + params(query)); },
+  latest(kind) { return api.get("/records/latest?" + params({ kinds: [kind] })); },
+
+  // The records of the run shown, each once and in order; `callback` receives arrays of records.
+  // With `afterSeq` the stored records after it are read first, page by page through the record API
+  // (a stored run ends there); without it only what arrives from now on is delivered. The stream is
+  // then opened after the last record read, so the server replays whatever arrived in between; a
+  // dropped or lagging stream is opened again after the last record delivered.
+  // Returns the function that ends it; its `ready` resolves when the stored records have been delivered.
+  follow(query, callback) {
+    let last = query.afterSeq === undefined ? null : BigInt(query.afterSeq);
+    let stopped = false;
+    let socket = null;
+    let timer = null;
+    let wait = 1000;
+    const self = {};
+    // A kind no plugin of this GDS registers (its plugin is disabled) has no record to read or to wait
+    // for: the others are followed, and nothing is asked when none is left.
+    const wanted = query.kinds.filter((kind) => kinds.has(kind));
+    const deliver = (list) => {
+      // The stream replays what is after a record whatever its run: only the run shown is delivered.
+      const fresh = list.filter((r) => (last === null || BigInt(r.seq) > last) && r.run === gds.run.number);
+      if (!fresh.length || stopped) return;
+      last = BigInt(fresh[fresh.length - 1].seq);
+      callback(fresh);
+    };
+    const open = () => {
+      if (stopped || !gds.run.live) return;
+      const scheme = location.protocol === "https:" ? "wss" : "ws";
+      const q = params({ kinds: wanted, afterSeq: last === null ? undefined : last.toString() });
+      socket = new WebSocket(`${scheme}://${location.host}/api/v1/stream?${q}`);
+      socket.onmessage = (message) => {
+        const data = JSON.parse(message.data);
+        if (data.type === "record") deliver([data.record]);
+        // From here every record is live: a stream opened again continues after this one.
+        if (data.type === "live" && last === null) last = BigInt(data.seq);
+      };
+      let opened = false;
+      socket.onopen = () => {
+        opened = true;
+        wait = 1000;
+        if (refused.delete(self)) showRefused();
+      };
+      socket.onclose = async () => {
+        if (stopped) return;
+        timer = setTimeout(open, wait);
+        if (opened) return;
+        // A stream that never opened is tried again less and less often. The GDS is gone, which the header
+        // says, or it answers and refused the stream, which the page says: its views miss what is new.
+        wait = Math.min(wait * 2, 10000);
+        try { await api.get("/status"); } catch { return; }
+        if (!stopped) refused.add(self);
+        showRefused();
+      };
+    };
+    const history = async () => {
+      while (last !== null && !stopped) {
+        const page = await records.query({ kinds: wanted, afterSeq: last.toString(), limit: PAGE });
+        deliver(page.records);
+        if (page.next === null || page.next === undefined) break;
+        // A page may end on records this query does not deliver; never move backwards.
+        if (BigInt(page.next) > last) last = BigInt(page.next);
+      }
+      open();
+    };
+    // A page that is being left has its requests cut: that is not an error.
+    const done = !wanted.length ? Promise.resolve() : history().catch((error) => { if (!leaving) { console.error("history", error); open(); } });
+    const stop = () => {
+      stopped = true;
+      if (refused.delete(self)) showRefused();
+      clearTimeout(timer);
+      if (socket) socket.close();
+    };
+    stop.ready = done;
+    return stop;
+  },
+};
+
+// ---- formatting -----------------------------------------------------------------------
+
+const pad = (n, width) => String(n).padStart(width, "0");
+
+const format = {
+  // The filter of the tables: the text is cut at spaces,
+  // every word must be in the line (the column texts joined by spaces), case ignored; `a -or- b` takes either.
+  // Quotes are characters like any other. Returns the test of a line.
+  filter(text) {
+    const all = [];
+    let either = false;
+    for (const word of text.toLowerCase().split(" ")) {
+      if (word === "-or-") either = true;
+      else if (either && all.length) { all[all.length - 1].push(word); either = false; }
+      else { all.push([word]); either = false; }
+    }
+    return (line) => {
+      const row = line.toLowerCase();
+      return all.every((words) => words.some((word) => row.includes(word)));
+    };
+  },
+  // Flight time, always with the six digits of its microseconds: a calendar time when the time base is
+  // the workstation clock (2), seconds otherwise.
+  flightTime(time) {
+    if (!time) return "";
+    const micros = String(time.microseconds).padStart(6, "0");
+    if (time.base === 2) {
+      return `${new Date(time.seconds * 1000).toISOString().slice(0, 19)}.${micros}Z`;
+    }
+    return `${time.seconds}.${micros}`;
+  },
+  groundTime(iso) { return iso || ""; },
+  hexId(id) { return id === null || id === undefined ? "" : "0x" + BigInt(id).toString(16); },
+  // A decoded value as one line of text: arrays as [a, b], structures as {name: value}.
+  value(value) {
+    if (value === null || value === undefined) return "";
+    if (Array.isArray(value)) return "[" + value.map(format.value).join(", ") + "]";
+    if (typeof value === "object") {
+      return "{" + Object.entries(value).map(([k, v]) => `${k}: ${format.value(v)}`).join(", ") + "}";
+    }
+    return String(value);
+  },
+  // The time since an ISO time, in the largest unit that fits: "4 s", "12 min", "3 h", "2 d".
+  age(iso, now = Date.now()) {
+    const seconds = Math.max(0, Math.floor((now - Date.parse(iso)) / 1000));
+    if (seconds < 120) return `${seconds} s`;
+    if (seconds < 7200) return `${Math.floor(seconds / 60)} min`;
+    if (seconds < 172800) return `${Math.floor(seconds / 3600)} h`;
+    return `${Math.floor(seconds / 86400)} d`;
+  },
+  component(name) {
+    const at = String(name).lastIndexOf(".");
+    return at < 0 ? "" : name.slice(0, at);
+  },
+};
+
+// ---- dictionary types -----------------------------------------------------------------
+
+// The types of the dictionary, resolved for display and for input: aliases and qualified
+// names are followed to integer, float, bool, string, enum, array or struct.
+function typeResolver(dictionary) {
+  const named = new Map((dictionary.typeDefinitions || []).map((t) => [t.qualifiedName, t]));
+  const resolve = (type, depth = 0) => {
+    if (!type || depth > 32) return { kind: "unknown", name: type ? type.name : "?" };
+    switch (type.kind) {
+      case "integer": return { kind: "integer", name: type.name, bits: type.size, signed: type.signed };
+      case "float": return { kind: "float", name: type.name, bits: type.size };
+      case "bool": return { kind: "bool", name: "bool" };
+      case "string": return { kind: "string", name: "string", max: type.size };
+      case "qualifiedIdentifier": {
+        const found = named.get(type.name);
+        return found ? resolve(found, depth + 1) : { kind: "unknown", name: type.name };
+      }
+      case "alias": return { ...resolve(type.underlyingType || type.type, depth + 1), alias: type.qualifiedName };
+      case "enum":
+        return {
+          kind: "enum", name: type.qualifiedName,
+          constants: type.enumeratedConstants.map((c) => ({ name: c.name, value: c.value })),
+          default: String(type.default || "").split(".").pop(),
+        };
+      case "array":
+        return {
+          kind: "array", name: type.qualifiedName, size: type.size,
+          element: resolve(type.elementType, depth + 1), default: type.default,
+        };
+      case "struct":
+        return {
+          kind: "struct", name: type.qualifiedName, default: type.default,
+          members: Object.entries(type.members)
+            .sort((a, b) => a[1].index - b[1].index)
+            .map(([name, m]) => ({ name, type: resolve(m.type, depth + 1), count: m.size ?? null, annotation: m.annotation || "" })),
+        };
+      default: return { kind: "unknown", name: type.name || type.kind };
+    }
+  };
+  return { resolve, named };
+}
+
+// ---- status ---------------------------------------------------------------------------
+
+const status = {
+  current: null,
+  error: null,
+  listeners: new Set(),
+  subscribe(callback) {
+    this.listeners.add(callback);
+    if (this.current) callback(this.current);
+    return () => this.listeners.delete(callback);
+  },
+  async refresh() {
+    try {
+      this.current = await api.get("/status");
+      this.error = null;
+    } catch (error) {
+      this.error = error;
+    }
+    renderStatus();
+    if (this.current && !this.error) for (const listener of this.listeners) listener(this.current);
+  },
+};
+
+function renderStatus() {
+  const s = status.current;
+  const counters = (s && s.counters) || {};
+  const link = status.error ? "unreachable" : s ? s.link.state : "…";
+  const badge = (text, good) => html`<span class="badge ${good ? "good" : "bad"}">${text}</span>`;
+  const item = (label, value) => html`<span><span class="label">${label}</span> ${value}</span>`;
+  const errors = (counters["kind.gds.decode_error"] || 0) + (counters["kind.gds.unknown_packet"] || 0)
+    + (counters["kind.raw.discarded"] || 0) + (counters["kind.gds.plugin_fault"] || 0);
+  // `projectVersion` and `frameworkVersion` of the metadata, `unknown` without.
+  const metadata = (gds.dictionary && gds.dictionary.metadata) || {};
+  // In the header, always in sight: is the GDS answering, and is the flight software connected to it.
+  render(html`
+    <span id="gds-state" title="The GDS answers this page">GDS ${badge(status.error ? "unreachable" : "running", !status.error)}</span>
+    <span id="link-state" title=${(s && (s.link.error || s.link.peer)) || ""}>Link ${badge(link, link === "connected")}</span>
+  `, document.querySelector("#health"));
+  render(html`
+    ${item("Link peer", (s && s.link.peer) || "none")}
+    ${item("Storage", s ? badge(s.storage.state, s.storage.state === "ok") : "")}
+    ${item("Run", s ? s.run : "")}
+    ${item("Records", s ? s.cursor : "")}
+    ${item("Received", `${counters.bytes_received || 0} B / ${counters.packets_received || 0} packets`)}
+    ${item("Decode problems", errors ? badge(errors, false) : "0")}
+    <span id="dictionary-versions">${`Dictionary Version: ${metadata.projectVersion || "unknown"} Framework Version: ${metadata.frameworkVersion || "unknown"}`}</span>
+  `, document.querySelector("#status"));
+}
+
+// ---- settings (kept in the browser) ---------------------------------------------------
+
+const settings = {
+  get(name, fallback) {
+    try {
+      const stored = localStorage.getItem("gds." + name);
+      return stored === null ? fallback : JSON.parse(stored);
+    } catch { return fallback; }
+  },
+  set(name, value) {
+    try { localStorage.setItem("gds." + name, JSON.stringify(value)); } catch { /* private mode */ }
+  },
+};
+
+export const gds = { api, records, format, status, settings, run: { number: null, live: true }, dictionary: null, types: null, version: null, tabs: [] };
+window.gds = gds;
+
+// ---- shared elements ------------------------------------------------------------------
+
+// <gds-value>: a decoded value, shown as text whatever it contains.
+// An array or a structure is one line that opens into its members, each under its index or its name.
+class GdsValue extends HTMLElement {
+  set value(value) {
+    const composite = typeof value === "object" && value !== null;
+    render(composite ? html`<details><summary>${format.value(value)}</summary>${members(value)}</details>` : format.value(value), this);
+  }
+}
+function members(value) {
+  return html`<div class="members">${Object.entries(value).map(([key, member]) => html`<span class="key">${key}</span>
+    ${typeof member === "object" && member !== null ? members(member) : html`<span>${format.value(member)}</span>`}`)}</div>`;
+}
+customElements.define("gds-value", GdsValue);
+
+// ---- tabs -----------------------------------------------------------------------------
+
+const tabs = []; // {id, title, module, button, panel, definition, error, unavailable}
+
+function errorPanel(tab, error) {
+  const panel = document.createElement("div");
+  panel.className = "error-panel";
+  panel.dataset.plugin = tab.id;
+  render(html`
+    <h2>The tab “${tab.title}” failed</h2>
+    <div>Plugin <b class="plugin">${tab.id}</b> (${tab.module}) could not be shown. The other tabs keep working.</div>
+    <pre class="mono">${String((error && (error.stack || error.message)) || error)}</pre>
+  `, panel);
+  return panel;
+}
+
+// A tab that works on the live GDS only (`live: true` in its module) is not shown with a stored run:
+// what it would show and do is of the live run.
+const UNAVAILABLE = "Not available while a stored run is shown";
+function unavailablePanel(tab) {
+  const panel = document.createElement("div");
+  panel.className = "unavailable-panel";
+  panel.dataset.unavailable = tab.id;
+  render(html`
+    <h2>${tab.title}</h2>
+    <div>${UNAVAILABLE}: this tab works on the live GDS only, and run ${gds.run.number} is read from the database.
+      Choose the live run in the run selector of the header to use it.</div>
+  `, panel);
+  return panel;
+}
+
+function fail(tab, error) {
+  console.error(`tab ${tab.id}`, error);
+  tab.error = error;
+  tab.button.classList.add("failed");
+  const panel = errorPanel(tab, error);
+  panel.hidden = tab.panel ? tab.panel.hidden : true;
+  if (tab.panel) tab.panel.replaceWith(panel); else document.querySelector("#tab").append(panel);
+  tab.panel = panel;
+}
+
+function mount(tab) {
+  if (tab.panel) return;
+  const main = document.querySelector("#tab");
+  try {
+    if (tab.error) throw tab.error;
+    if (tab.unavailable) {
+      tab.panel = unavailablePanel(tab);
+      main.append(tab.panel);
+      return;
+    }
+    if (!customElements.get(tab.definition.element)) {
+      throw new Error(`custom element <${tab.definition.element}> is not defined by the module`);
+    }
+    // An exception in the constructor or in connectedCallback is reported to the window,
+    // not to createElement() or append().
+    let thrown = null;
+    const catcher = (event) => { thrown = event.error || new Error(event.message); event.preventDefault(); };
+    window.addEventListener("error", catcher);
+    try {
+      const element = document.createElement(tab.definition.element);
+      if (!thrown && !(element instanceof customElements.get(tab.definition.element))) {
+        thrown = new Error(`<${tab.definition.element}> could not be created`);
+      }
+      if (!thrown) {
+        element.gds = gds;
+        main.append(element);
+        tab.panel = element;
+      }
+    } finally { window.removeEventListener("error", catcher); }
+    if (thrown) throw thrown;
+  } catch (error) {
+    fail(tab, error);
+  }
+}
+
+// The tab named in the address: the fragment is the name the tab shows (`#Channels`);
+// the identifier of a tab is taken too. With no fragment the first tab is shown and the address is left as it is.
+function fromAddress() {
+  let name = location.hash.slice(1);
+  try { name = decodeURIComponent(name); } catch { /* shown as the first tab */ }
+  const tab = tabs.find((t) => t.title === name) || tabs.find((t) => t.id === name);
+  select(tab ? tab.id : "", name !== "");
+}
+
+function select(id, address = true) {
+  const tab = tabs.find((t) => t.id === id) || tabs[0];
+  if (!tab) return;
+  mount(tab);
+  for (const other of tabs) {
+    other.button.setAttribute("aria-selected", String(other === tab));
+    if (other.panel) other.panel.hidden = other !== tab;
+  }
+  const fragment = "#" + encodeURIComponent(tab.title);
+  if (address && location.hash !== fragment) history.replaceState(null, "", fragment);
+  document.title = `${tab.title} - F Prime GroundKit`;
+}
+
+// Errors thrown later by a tab's own code (rendering, callbacks) are traced to the tab by
+// the address of its module.
+function blame(error) {
+  const stack = String((error && error.stack) || "");
+  const tab = tabs.find((t) => stack.includes(`/ui/plugins/${t.id}/`));
+  if (tab && !tab.error) fail(tab, error);
+}
+// The events of these two severities the page received, and the errors of the page itself. A GDS
+// without events (their plugin is disabled) has no count of them to show.
+const counts = { WARNING_HI: 0, FATAL: 0, GDS_Errors: 0 };
+function showCounts() {
+  const shown = Object.entries(counts).filter(([name]) => name === "GDS_Errors" || kinds.has("fprime.event"));
+  document.querySelector("#counters").replaceChildren(...shown.map(([name, count]) => {
+    const counter = document.createElement("span");
+    counter.dataset.counter = name;
+    counter.className = count ? "raised" : ""; // the colour of an alarm, for a count that is one
+    counter.textContent = `${name.replace("_", " ")}: ${count}`;
+    return counter;
+  }));
+}
+function pageError(error) {
+  counts.GDS_Errors += 1;
+  showCounts();
+  blame(error);
+}
+window.addEventListener("error", (event) => pageError(event.error));
+window.addEventListener("unhandledrejection", (event) => pageError(event.reason));
+
+// The light and the dark look; the choice is kept in the browser.
+function theme(name) {
+  document.documentElement.dataset.theme = name;
+  settings.set("theme", name);
+  const button = document.querySelector("#theme");
+  button.textContent = name === "dark" ? "Light" : "Dark";
+  button.title = `Switch to the ${name === "dark" ? "light" : "dark"} theme`;
+  button.onclick = () => theme(name === "dark" ? "light" : "dark");
+}
+
+// The run shown: the live one, or with `?run=<number>` in the address a stored one, which is read only.
+// Choosing another loads the page again, so every tab starts from the records and the dictionary of that run.
+function runSelector(runs, live) {
+  const select = document.querySelector("#run-select");
+  render(runs.slice().reverse().map((r) => html`<option value=${r.run} ?selected=${r.run === gds.run.number}>
+    Run ${r.run}${r.run === live ? " (live)" : ` – ${r.started.slice(0, 19).replace("T", " ")}`}</option>`), select);
+  select.onchange = () => {
+    const address = new URL(location.href);
+    if (Number(select.value) === live) address.searchParams.delete("run"); else address.searchParams.set("run", select.value);
+    location.assign(address);
+  };
+  document.querySelector("#stored-run").hidden = gds.run.live;
+}
+
+async function start() {
+  const nav = document.querySelector("#tabs");
+  theme(settings.get("theme", "light"));
+  try {
+    const [current, runs] = await Promise.all([api.get("/status"), api.get("/runs")]);
+    const asked = new URLSearchParams(location.search).get("run");
+    const number = asked === null ? current.run : Number(asked);
+    if (!runs.some((r) => r.run === number)) throw new Error(`the database holds no run ${asked}`);
+    gds.run = { number, live: number === current.run };
+    liveRun = current.run;
+    runSelector(runs, current.run);
+    [gds.dictionary, gds.version] = await Promise.all([api.get(`/dictionary?run=${number}`), api.get("/version")]);
+    kinds = new Set((await api.get("/kinds")).map((kind) => kind.id));
+    gds.types = typeResolver(gds.dictionary);
+  } catch (error) {
+    document.querySelector("#tab").append(errorPanel({ id: "shell", title: "GDS", module: "/api/v1" }, error));
+    return;
+  }
+  showCounts();
+  const notice = document.querySelector("#notice");
+  notice.querySelector("span").textContent = sessionStorage.getItem(NOTICE) || "";
+  notice.hidden = !sessionStorage.getItem(NOTICE);
+  notice.querySelector("button").onclick = () => { sessionStorage.removeItem(NOTICE); notice.hidden = true; };
+  // A button that opens the page in a new window, and an indicator that is on while
+  // events or channels arrive and goes off 5 s after the last of them.
+  document.querySelector("#new-window").onclick = () => window.open(window.location);
+  const flow = document.querySelector("#data-flow");
+  let quiet = null;
+  gds.records.follow({ kinds: ["fprime.event", "fprime.channel"] }, (records) => {
+    if (!records.length) return;
+    flow.dataset.flow = "on";
+    flow.title = "Data is arriving";
+    clearTimeout(quiet);
+    quiet = setTimeout(() => { flow.dataset.flow = "off"; flow.title = "No data for 5 seconds"; }, 5000);
+  });
+  gds.records.follow({ kinds: ["fprime.event"], afterSeq: 0 }, (records) => {
+    for (const record of records) if (record.body.severity in counts) counts[record.body.severity] += 1;
+    showCounts();
+  });
+  status.refresh();
+  setInterval(() => status.refresh(), 1000);
+
+  const listed = await (await fetch("/ui/tabs")).json();
+  const modules = []; // without a title: loaded for `setup` only (a renderer, an input)
+  for (const entry of listed) {
+    const tab = { id: entry.id, title: entry.title, module: entry.module, panel: null, error: null, unavailable: false, definition: {} };
+    if (!entry.title) { modules.push(tab); continue; }
+    tab.button = document.createElement("button");
+    tab.button.textContent = entry.title;
+    tab.button.setAttribute("role", "tab");
+    tab.button.dataset.tab = entry.id;
+    tab.button.onclick = () => select(entry.id);
+    nav.append(tab.button);
+    tabs.push(tab);
+  }
+  await Promise.all(modules.map(async (entry) => {
+    try {
+      const module = (await import(entry.module)).default || {};
+      if (module.setup) await module.setup(gds);
+    } catch (error) {
+      console.error(`module ${entry.id}`, error);
+    }
+  }));
+  gds.tabs = tabs.map((t) => ({ id: t.id, title: t.title, module: t.module }));
+  // One module failing to load or to set up must not stop the others (UI-3).
+  await Promise.all(tabs.map(async (tab) => {
+    try {
+      const module = await import(tab.module);
+      tab.definition = module.default || {};
+      if (!tab.definition.element) throw new Error("the module has no default export naming its element");
+      if (tab.definition.setup) await tab.definition.setup(gds);
+      tab.unavailable = !gds.run.live && tab.definition.live === true;
+      tab.button.classList.toggle("unavailable", tab.unavailable);
+      if (tab.unavailable) tab.button.title = UNAVAILABLE;
+    } catch (error) {
+      tab.error = error;
+      tab.button.classList.add("failed");
+    }
+  }));
+  window.addEventListener("hashchange", fromAddress);
+  fromAddress();
+  document.body.dataset.ready = "true";
+}
+
+start();

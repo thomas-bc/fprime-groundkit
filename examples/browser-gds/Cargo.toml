@@ -1,0 +1,14 @@
+[package]
+name = "browser-gds"
+description = "The stock GDS plus a tab that fails, for the browser tests"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+groundkit = { workspace = true }

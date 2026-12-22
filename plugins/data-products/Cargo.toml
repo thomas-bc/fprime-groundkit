@@ -1,0 +1,32 @@
+[package]
+name = "groundkit-data-products"
+description = "F Prime data products: decoder and validator, `dp` subcommand, index of a watched directory, routes and tab"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+groundkit-core = { workspace = true }
+tokio = { workspace = true }
+# Content hash and zlib inflation of data products.
+sha2 = { workspace = true }
+miniz_oxide = { workspace = true }
+
+[[test]]
+name = "fixtures"
+path = "../../tests/dp/fixtures.rs"
+
+[[test]]
+name = "robustness"
+path = "../../tests/dp/robustness.rs"
+# Half a minute of generated input: not in `cargo test`; scripts/check.sh runs it with `--test robustness`.
+test = false
+
+[[test]]
+name = "index"
+path = "../../tests/dp/index.rs"

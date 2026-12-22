@@ -1,0 +1,21 @@
+[package]
+name = "groundkit-framing-ccsds"
+description = "CCSDS framing layers: Space Packets, TM frames down, TC frames up"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+groundkit-core = { workspace = true }
+groundkit-dictionary = { workspace = true }
+bytes = { workspace = true }
+crc = { workspace = true }
+tracing = { workspace = true }
+
+[dev-dependencies]
+serde_json = { workspace = true }

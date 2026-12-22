@@ -1,0 +1,174 @@
+use crate::{Encoded, Encoder, Link, LinkError, NewRecord, PacketMeta, Records, KIND_RAW_SENT};
+use base64::Engine;
+use groundkit_dictionary::Dictionary;
+use serde_json::{json, Value};
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
+
+/// Why a send did not happen. The HTTP status of each case is in docs/api.md, "Errors".
+#[derive(Debug, PartialEq, thiserror::Error)]
+pub enum SendError {
+    /// No encoder is registered for the request kind (404).
+    #[error("unknown request kind \"{0}\"")]
+    UnknownKind(String),
+    /// The request failed validation against the dictionary (422).
+    #[error("{0}")]
+    Invalid(String),
+    /// The link is down or disabled; nothing is queued (503, LNK-11).
+    #[error("link down")]
+    LinkDown,
+    /// The write failed or timed out (502).
+    #[error("{0}")]
+    Failed(String),
+}
+
+impl SendError {
+    /// `outcome` of the record of the send: `rejected` when nothing was written, `failed` when the write was tried.
+    fn outcome(&self) -> &'static str {
+        match self {
+            SendError::Failed(_) => "failed",
+            SendError::UnknownKind(_) | SendError::Invalid(_) | SendError::LinkDown => "rejected",
+        }
+    }
+}
+
+impl From<LinkError> for SendError {
+    fn from(e: LinkError) -> Self {
+        match e {
+            LinkError::Down => SendError::LinkDown,
+            LinkError::Invalid(reason) => SendError::Invalid(reason),
+            LinkError::Failed(reason) => SendError::Failed(reason),
+        }
+    }
+}
+
+/// A send that reached the link.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Sent {
+    /// Sequence number of the record of this send.
+    pub seq: u64,
+    /// Per-send identifier; later records about this send carry the same entity (LNK-23).
+    pub entity: String,
+}
+
+struct Inner {
+    encoders: HashMap<String, Arc<dyn Encoder>>,
+    dict: Arc<Dictionary>,
+    link: Link,
+    records: Records,
+    run: u32,
+    sends: AtomicU64,
+}
+
+/// The one path to the flight link: validate, send, record (docs/architecture.md, "Sending"). Cheap to clone.
+#[derive(Clone)]
+pub struct Uplink(Arc<Inner>);
+
+impl Uplink {
+    /// `encoders` are the built encoders (`Registry::build_encoders`).
+    pub fn new(
+        encoders: Vec<Arc<dyn Encoder>>,
+        dict: Arc<Dictionary>,
+        link: Link,
+        records: Records,
+        run: u32,
+    ) -> Uplink {
+        Uplink(Arc::new(Inner {
+            encoders: encoders.into_iter().map(|e| (e.request_kind().to_string(), e)).collect(),
+            dict,
+            link,
+            records,
+            run,
+            sends: AtomicU64::new(0),
+        }))
+    }
+
+    fn encoder(&self, request_kind: &str) -> Result<&Arc<dyn Encoder>, SendError> {
+        self.0.encoders.get(request_kind).ok_or_else(|| SendError::UnknownKind(request_kind.to_string()))
+    }
+
+    /// Validate and encode only: nothing is sent or recorded (LNK-21).
+    pub fn dry_run(&self, request_kind: &str, request: &Value) -> Result<Encoded, SendError> {
+        self.encoder(request_kind)?.encode(request, &self.0.dict).map_err(|e| SendError::Invalid(e.0))
+    }
+
+    /// Validate, send and record one request. Every outcome but an unknown request
+    /// kind is recorded, with `outcome` `sent`, `rejected` or `failed`.
+    pub async fn send(&self, request_kind: &str, request: &Value, client: &str) -> Result<Sent, SendError> {
+        let kind = self.encoder(request_kind)?.record_kind();
+        let entity = format!("{}-{}", self.0.run, self.0.sends.fetch_add(1, Ordering::SeqCst) + 1);
+        let (encoded, result) = match self.dry_run(request_kind, request) {
+            Err(e) => (None, Err(e)),
+            Ok(encoded) => {
+                let result = self.0.link.write_packet(&encoded.packet, &encoded.meta).await.map_err(SendError::from);
+                (Some(encoded), result)
+            }
+        };
+        let mut body = match &encoded {
+            Some(encoded) => encoded.body.clone(),
+            // Refused before encoding: the record still names what was asked (for a command, its name and
+            // its arguments as given), next to the whole request.
+            None => {
+                let mut body = request.as_object().cloned().unwrap_or_default();
+                body.insert("request".into(), request.clone());
+                Value::Object(body)
+            }
+        };
+        body["client"] = json!(client);
+        match &result {
+            Ok(link_bytes) => {
+                body["outcome"] = json!("sent");
+                body["link_bytes"] = json!(base64::engine::general_purpose::STANDARD.encode(link_bytes));
+            }
+            Err(e) => {
+                body["outcome"] = json!(e.outcome());
+                body["reason"] = json!(e.to_string());
+            }
+        }
+        let record = NewRecord {
+            id: encoded.as_ref().and_then(|e| e.id),
+            entity: Some(entity.clone()),
+            raw: encoded.map(|e| e.packet).unwrap_or_default(),
+            ..NewRecord::new(kind, body)
+        };
+        let seq = self.0.records.publish_uplink(record).map_err(|e| SendError::Failed(e.to_string()));
+        result.and(seq).map(|seq| Sent { seq, entity })
+    }
+
+    /// The largest packet the framing layers carry; `None` when they set no limit.
+    pub fn max_packet(&self) -> Option<usize> {
+        self.0.link.max_packet()
+    }
+
+    /// What sets `max_packet`, as the framing layers say it.
+    pub fn packet_limit(&self) -> Option<String> {
+        self.0.link.packet_limit()
+    }
+
+    /// Send an already encoded packet (raw send, file uplink). Every outcome is recorded
+    /// as `raw.sent` with `length`, `client` and `outcome`; `raw` holds the packet only
+    /// with `keep_raw`, so file content is not copied into the database. `meta` goes to
+    /// the framing layers. Returns the sequence number of the record.
+    pub async fn send_packet(
+        &self,
+        packet: &[u8],
+        meta: &PacketMeta,
+        client: &str,
+        keep_raw: bool,
+    ) -> Result<u64, SendError> {
+        let result = self.0.link.write_packet(packet, meta).await.map_err(SendError::from);
+        let mut body = json!({"length": packet.len(), "client": client});
+        match &result {
+            Ok(_) => body["outcome"] = json!("sent"),
+            Err(e) => {
+                body["outcome"] = json!(e.outcome());
+                body["reason"] = json!(e.to_string());
+            }
+        }
+        let raw = if keep_raw { bytes::Bytes::copy_from_slice(packet) } else { Default::default() };
+        let record = NewRecord { raw, meta: meta.clone(), ..NewRecord::new(KIND_RAW_SENT, body) };
+        let seq = self.0.records.publish_uplink(record).map_err(|e| SendError::Failed(e.to_string()));
+        result.and(seq)
+    }
+}

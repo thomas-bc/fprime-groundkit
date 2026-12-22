@@ -1,0 +1,134 @@
+"""The Dashboard tab against Ref: the widgets of a definition file, live, and the file last loaded."""
+import json
+import re
+from pathlib import Path
+
+import pytest
+from playwright.sync_api import expect
+
+from lib.process import wait_for
+from pages import COUNTER, HTML, NO_OP, NO_OP_STRING, settled, show
+
+DASHBOARD = Path(__file__).resolve().parents[2] / "examples" / "ref-dashboard.json"
+
+
+@pytest.fixture
+def tab(page):
+    show(page, "dashboard")
+    return page.locator("dashboard-tab")
+
+
+def load(tab, name, text):
+    tab.locator("#dashboard-file").set_input_files({"name": name, "mimeType": "application/json", "buffer": text.encode()})
+
+
+def value(tab, name):
+    """The cell of a channels widget that shows the value of a channel."""
+    return tab.locator(f"gds-widget-channels tr[data-channel='{name}'] td").nth(2)
+
+
+def test_a_file_that_is_not_a_definition_is_refused_with_the_reason(tab):
+    expect(tab.locator("#dashboard-name")).to_contain_text("No dashboard loaded")
+    assert not tab.locator("#dashboard-save").is_enabled()
+    for text, said in (("{", "wrong.json was not loaded: the file is not JSON"),
+                       ('{"widgets": 3}', 'wrong.json was not loaded: the file must hold an object with a list "widgets"')):
+        load(tab, "wrong.json", text)
+        expect(tab.locator("#dashboard-error")).to_contain_text(said)
+        assert tab.locator("#dashboard-widgets").count() == 0
+
+
+def test_the_ref_example_shows_live_values_events_commands_tabs_and_charts(page, tab, gds):
+    """The example for Ref, as committed. Text of the flight side is shown as text."""
+    settled(gds)
+    tab.locator("#dashboard-file").set_input_files(DASHBOARD)
+    expect(tab.locator("#dashboard-title")).to_have_text("Ref overview")
+    expect(tab.locator("#dashboard-name")).to_have_text("ref-dashboard.json")
+    assert tab.locator("#dashboard-error").count() == 0 and tab.locator(".widget-problem").count() == 0
+    expect(value(tab, COUNTER)).to_have_text(re.compile(r"^\d+$"))
+    count = int(value(tab, COUNTER).inner_text())
+    tab.locator("gds-widget-command button", has_text="No-op").first.click()
+    # The counter is telemetry, a second behind the commands: it may still rise for the marker command.
+    wait_for("the command counter to rise", lambda: int(value(tab, COUNTER).inner_text()) > count)
+    expect(tab.locator("gds-widget-command", has_text="No-op").first.locator("[role=status]")).to_contain_text("sent")
+    events = tab.locator("gds-widget-events").first.locator("tbody tr")
+    expect(events.first).to_contain_text("OpCodeCompleted")
+    # A command form: one input per argument; a command with its arguments in the file.
+    form = tab.locator("gds-widget-command", has=page.locator(f"button[title='{NO_OP_STRING}']"))
+    form.locator("input[data-arg=arg1]").fill(HTML)
+    form.locator("button").click()
+    expect(events.filter(has_text="NoOpStringReceived").first).to_contain_text(HTML)
+    assert page.evaluate("() => window.injected") is None and tab.locator("gds-widget-events img").count() == 0
+    tab.locator("gds-widget-command button", has_text="1 Hz sine").click()
+    expect(events.filter(has_text="SettingsChanged").first).to_contain_text("SINE")
+    assert len(events.all()) <= 8
+    # Tabs: one list of widgets at a time; the chart of the third tab plots the samples that arrive.
+    assert tab.locator("gds-widget-chart canvas").count() == 0
+    tab.locator("gds-widget-tabs [role=tab]", has_text="Warnings").click()
+    expect(tab.locator("gds-widget-events").first).to_be_hidden()
+    expect(tab.locator("gds-widget-events").nth(1)).to_contain_text("Warnings and fatal events")
+    tab.locator("gds-widget-tabs [role=tab]", has_text="Charts").click()
+    canvas = tab.locator("gds-widget-chart canvas")
+    expect(canvas).to_have_count(2)
+    expect(tab.locator("gds-widget-chart .widget-title")).to_have_text(["Ref.SG1.Output", "Commands dispatched"])
+    gds.send(NO_OP)
+    wait_for("a point in the chart of the dashboard", lambda: int(canvas.nth(1).get_attribute("data-points") or 0))
+    page.screenshot(path=f"{gds.out}/dashboard-charts.png")
+    # A flight clock that is not the one of this computer (here far ahead of it), 200 s of it at 1 Hz and then more samples than a chart holds
+    # in the second after: the window is the minute before the newest sample, the count is bounded.
+    kept = page.evaluate("""(name) => {
+        const widget = document.querySelectorAll("gds-widget-chart")[1];
+        const sample = (n, seconds) => ({ flight_time: { seconds: 4000000000 + seconds, microseconds: n % 1000000 }, body: { name, value: n } });
+        const counts = [];
+        widget.accept(Array.from({ length: 200 }, (_, n) => sample(n, n)));
+        widget.draw();
+        counts.push(Number(widget.querySelector("canvas").dataset.points));
+        widget.accept(Array.from({ length: 200100 }, (_, n) => sample(n, 200)));
+        widget.draw();
+        counts.push(Number(widget.querySelector("canvas").dataset.points));
+        return counts; }""", COUNTER)
+    assert kept == [60, 200000], kept
+
+
+def test_the_dashboard_last_loaded_is_there_in_a_new_page_and_saves_as_the_file(page, tab):
+    tab.locator("#dashboard-file").set_input_files(DASHBOARD)
+    expect(tab.locator("#dashboard-title")).to_have_text("Ref overview")
+    with page.context.expect_page() as opened:
+        page.click("#new-window")
+    again = opened.value
+    expect(again.locator("#dashboard-title")).to_have_text("Ref overview")
+    expect(again.locator(f"gds-widget-channels tr[data-channel='{COUNTER}'] td").nth(2)).to_have_text(re.compile(r"^\d+$"))
+    with again.expect_download() as download:
+        again.locator("#dashboard-save").click()
+    assert download.value.suggested_filename == "ref-dashboard.json"
+    assert open(download.value.path()).read() == DASHBOARD.read_text()
+    again.close()
+
+
+def test_markup_is_text_and_what_a_definition_names_wrongly_gets_a_box_that_says_so(page, tab):
+    """A type no plugin provides and a name the dictionary does not have; the widgets beside them work.
+    Close forgets the dashboard."""
+    load(tab, "odd.json", json.dumps({"title": HTML, "widgets": [
+        {"type": "text", "text": HTML}, {"type": "box", "title": HTML, "widgets": [{"type": "link-state"}, {"type": "script"}]},
+        {"type": "command", "command": "Not.a.COMMAND"}, {"type": "chart", "channel": "Ref.typeDemo.ChoiceCh"},
+        {"type": "channels", "channels": ["Not.a.Channel", COUNTER]}, "text", {"widgets": []}]}))
+    expect(tab.locator("#dashboard-title")).to_have_text(HTML)
+    expect(tab.locator("gds-widget-text")).to_have_text(HTML)
+    assert tab.locator("#dashboard-widgets img, #dashboard-widgets b, #dashboard-title img").count() == 0
+    assert page.evaluate("() => window.injected") is None
+    expect(tab.locator(".widget-problem")).to_have_text([
+        'Unknown widget type "link-state": no plugin of this GDS provides it.',
+        'Unknown widget type "script": no plugin of this GDS provides it.',
+        'No such command in the dictionary: "Not.a.COMMAND"',
+        'No such numeric channel in the dictionary: "Ref.typeDemo.ChoiceCh"',
+        'A widget needs a "type": "text"', 'A widget needs a "type": {"widgets":[]}'])
+    expect(value(tab, "Not.a.Channel")).to_have_text("no such channel in the dictionary")
+    expect(value(tab, COUNTER)).to_have_text(re.compile(r"^\d+$"))
+    tab.locator("#dashboard-close").click()
+    expect(tab.locator("#dashboard-name")).to_contain_text("No dashboard loaded")
+    expect(tab.locator("#dashboard-widgets")).to_have_count(0)
+    page.reload()
+    page.wait_for_selector("body[data-ready=true]")
+    show(page, "dashboard")
+    expect(page.locator("#dashboard-name")).to_contain_text("No dashboard loaded")
+    tab.locator("#dashboard-file").set_input_files(DASHBOARD)
+    expect(tab.locator("#dashboard-title")).to_have_text("Ref overview")

@@ -1,0 +1,310 @@
+"""`TestApi` and the pytest plugin against the fake GDS of `fake_gds.py`."""
+import os
+import subprocess
+import sys
+import threading
+import time
+from pathlib import Path
+
+import pytest
+
+import fake_gds
+from fprime_groundkit import ChData, EventSeverity, TestApi, predicates
+
+PYTHON_DIR = Path(__file__).resolve().parents[2]
+
+
+def completes(gds, events=()):
+    """Make the fake answer each command as the command dispatcher does, with `events` in between."""
+
+    def on_command(name, _args):
+        opcode = gds.event("a.cmdDisp.OpCodeDispatched", {"opcode": 0x10 if name.endswith("NO_OP") else 0x11, "port": 1})
+        for event, args in events:
+            gds.event(event, args)
+        gds.event("a.cmdDisp.OpCodeCompleted", {"opcode": opcode["body"]["args"]["opcode"]})
+
+    gds.on_command = on_command
+
+
+def log_text(api):
+    return next(Path(api.logpath).glob("test-*.log")).read_text()
+
+
+def later(api, action, *args):
+    """Run `action` once the next search of `api` waits for new items, which its log says."""
+    def waits():
+        return log_text(api).count("now awaiting")
+
+    def run(before):
+        while waits() == before:
+            time.sleep(0.01)
+        action(*args)
+
+    threading.Thread(target=run, args=(waits(),), daemon=True).start()
+
+
+def test_64_bit_integers_are_numbers(gds, api):
+    """The API writes 64-bit integers as text; a test compares them as the numbers they are, as with the Python GDS."""
+    gds.event("a.b.Stored", {"size": "18446744073709551615", "name": "12"})
+    gds.channel("a.b.Usage", {"name": "34", "sizes": ["1", "2"], "pair": ["3", "4"]})
+    event = api.assert_event("a.b.Stored", [predicates.greater_than(2**63), "12"], timeout=5)
+    assert event.get_args() == [2**64 - 1, "12"]
+    assert api.assert_telemetry("a.b.Usage", timeout=5).get_val() == {"name": "34", "sizes": [1, 2], "pair": [3, 4]}
+
+
+def test_send_and_assert_command_checks_dispatch_events_and_completion(gds, api):
+    completes(gds, [("a.b.Done", {"code": 3})])
+    results = api.send_and_assert_command("a.b.RUN", [1], max_delay=5, events=[api.get_event_pred("Done", [3])])
+    assert [item.get_name().rsplit(".", 1)[-1] for item in results] == ["OpCodeDispatched", "Done", "OpCodeCompleted"]
+    sent = api.get_command_test_history().retrieve()
+    assert [(item.get_name(), item.get_args()) for item in sent] == [("a.b.RUN", [1])]
+    with pytest.raises(AssertionError, match="should be < 1"):
+        api.send_and_assert_command("a.b.RUN", max_delay=1)
+    with pytest.raises(KeyError, match="NOPE, wasn't in the dictionary"):
+        api.send_command("a.b.NOPE")
+
+
+def test_send_and_assert_command_fails_without_completion(gds, api):
+    gds.on_command = lambda name, args: gds.event("a.cmdDisp.OpCodeDispatched", {"opcode": 0x11, "port": 1})
+    with pytest.raises(AssertionError):
+        api.send_and_assert_command("a.b.RUN", timeout=0.3)
+    assert "Sequence search timed out" in log_text(api)
+
+
+def test_send_and_await_event_and_telemetry(gds, api):
+    gds.on_command = lambda name, args: (gds.channel("a.b.Count", 5), gds.event("a.b.Done", {"code": 1}))
+    assert api.send_and_await_event("a.b.RUN", events="a.b.Done").get_args() == [1]
+    assert api.send_and_assert_telemetry("a.b.RUN", channels="a.b.Count").get_val() == 5
+    assert [item.get_val() for item in api.send_and_await_telemetry("a.b.RUN", channels=["Count"])] == [5]
+    assert api.send_and_assert_event("a.b.RUN", events=["Done"])[0].get_severity() == EventSeverity.ACTIVITY_HI
+
+
+def test_await_event_waits_for_new_events_and_assert_event_searches_the_history(gds, api):
+    gds.event("a.b.Done", {"code": 1})
+    api.assert_event("a.b.Done", timeout=2)
+    assert api.await_event("a.b.Done", timeout=0.3) is None, "await starts from now"
+    later(api, gds.event, "a.b.Done", {"code": 2}, "WARNING_HI")
+    found = api.await_event("Done", args=[predicates.greater_than(1)], severity=EventSeverity.WARNING_HI, timeout=5)
+    assert found.get_args() == [2]
+    assert api.assert_event(0x101, args=[1]).get_args() == [1]
+    with pytest.raises(AssertionError):
+        api.assert_event("a.b.Done", args=[7])
+    with pytest.raises(TypeError, match="not a valid Severity"):
+        api.await_event("a.b.Done", severity="WARNING_HI")
+
+
+def test_event_sequence_and_count(gds, api):
+    for code in (1, 2, 3):
+        gds.event("a.b.Done", {"code": code})
+    api.assert_event_count(3, "a.b.Done", timeout=2)
+    first, last = api.get_event_pred("Done", [1]), api.get_event_pred("Done", [3])
+    assert [item.get_args() for item in api.assert_event_sequence([first, last])] == [[1], [3]]
+    with pytest.raises(AssertionError):
+        api.assert_event_sequence([last, first])
+    with pytest.raises(AssertionError):
+        api.assert_event_count(predicates.greater_than(3), "a.b.Done")
+    later(api, gds.event, "a.b.Done", {"code": 4})
+    assert len(api.await_event_count(1, timeout=5)) == 1
+
+
+def test_telemetry_awaits_and_asserts(gds, api):
+    gds.channel("a.b.Count", 1)
+    gds.channel("a.b.Mode", "IDLE")
+    api.assert_telemetry("a.b.Mode", value="IDLE", timeout=2)
+    api.assert_telemetry_count(2)
+    api.assert_telemetry_sequence(["Count", "Mode"])
+    with pytest.raises(AssertionError):
+        api.assert_telemetry("a.b.Count", value=predicates.greater_than(1))
+    later(api, gds.channel, "a.b.Count", 2)
+    late = api.await_telemetry("a.b.Count", time_pred=predicates.greater_than(api.get_latest_time()), timeout=5)
+    assert late.get_val() == 2
+    assert len(api.await_telemetry_count(2, "a.b.Count", start=0, timeout=1)) == 2
+    assert api.await_telemetry_sequence(["Mode", "Mode"], start=0, timeout=0.2) == api.telemetry_history.retrieve()[1:2]
+    with pytest.raises(KeyError, match="Nothing, wasn't in the dictionary"):
+        api.await_telemetry("Nothing")
+
+
+def test_histories_clear_and_report_new_items(gds, api):
+    gds.event("a.b.Done", {"code": 1}, seconds=50)
+    gds.event("a.b.Done", {"code": 2}, seconds=40)
+    api.assert_event_count(2, timeout=2)
+    history = api.get_event_test_history()
+    assert len(history) == 2 and history[0].get_args() == [2], "ordered by flight time"
+    assert [item.get_args() for item in history.retrieve_new()] == [[1], [2]], "in order of arrival"
+    assert history.retrieve_new() == []
+    gds.event("a.b.Done", {"code": 3}, seconds=60)
+    api.assert_event_count(3, timeout=2)
+    assert [item.get_args() for item in history.retrieve_new()] == [[3]]
+    api.clear_histories(time_stamp=history[1].get_time())
+    assert [item.get_args() for item in history.retrieve()] == [[1], [3]]
+    api.clear_histories()
+    assert history.size() == api.get_telemetry_test_history().size() == api.get_command_test_history().size() == 0
+    assert len(gds.records) == 3, "nothing is deleted on the server"
+
+
+def test_subhistories_keep_what_their_filter_accepts_until_removed(gds, api):
+    gds.event("a.b.Done", {"code": 0})
+    done = api.get_event_subhistory(api.get_event_pred("a.b.Done", [predicates.greater_than(1)]))
+    counts = api.get_telemetry_subhistory(api.get_telemetry_pred("a.b.Count"), fsw_order=False)
+    gds.channel("a.b.Count", 2, seconds=90)
+    gds.channel("a.b.Mode", "IDLE")
+    gds.channel("a.b.Count", 3, seconds=80)
+    for code in (1, 2, 3):
+        gds.event("a.b.Done", {"code": code})
+    api.assert_event_count(2, history=done, timeout=2)
+    api.assert_telemetry_count(2, history=counts, timeout=2)
+    assert [item.get_args() for item in done.retrieve()] == [[2], [3]]
+    assert [item.get_val() for item in counts.retrieve()] == [2, 3], "order of arrival"
+    assert api.remove_event_subhistory(done) and api.remove_telemetry_subhistory(counts)
+    assert not api.remove_event_subhistory(done) and not api.remove_event_subhistory(api.event_history)
+    gds.event("a.b.Done", {"code": 9})
+    api.assert_event("a.b.Done", [9], timeout=2)
+    assert done.size() == 2
+
+
+def test_wait_for_dataflow(gds, api):
+    gds.channel("a.b.Count", 1)
+    api.assert_telemetry_count(1, timeout=2)
+    later(api, gds.channel, "a.b.Count", 2)
+    api.wait_for_dataflow(timeout=5)
+    with pytest.raises(AssertionError, match="Failed to detect any data flow for 0.3 s"):
+        api.wait_for_dataflow(timeout=0.3)
+    assert api._histories[ChData] == [api.telemetry_history], "the subhistories of the waits are removed"
+
+
+def test_log_holds_test_cases_commands_assertions_and_filtered_events(gds, api):
+    completes(gds)
+    api.start_test_case("test_one", 0)
+    api.set_event_log_filter("a.b.Done")
+    api.send_and_assert_command("a.cmdDisp.CMD_NO_OP")
+    gds.event("a.b.Done", {"code": 4})
+    api.assert_event("a.b.Done", timeout=2)
+    api.log("a note")
+    assert api.test_assert(False, "soft", expect=True) is False
+    with pytest.raises(AssertionError, match="hard"):
+        api.test_assert(False, "hard")
+    assert api.predicate_assert(predicates.less_than(3), 2, "small")
+    log = log_text(api)
+    for expected in ("[STARTING CASE] test_one (0)", "Sending Command: a.cmdDisp.CMD_NO_OP []", "[GDS] Received EVR:",
+                     "a.b.Done", "[API user] a note", "User expectation failed: soft", "User assertion failed: hard",
+                     "User assertion succeeded: small"):
+        assert expected in log
+    assert "Received EVR" in log and "OpCodeCompleted (33)" not in log, "only the filtered events are interlaced"
+    api.set_event_log_filter()
+    # An event is in the log by the time a search can find it: the history is asked at each arrival.
+    logged, add = [], api.event_history.add
+    api.event_history.add = lambda item: (logged.append("OpCodeCompleted (33)" in log_text(api)), add(item))
+    gds.event("a.cmdDisp.OpCodeCompleted", {"opcode": 0x10})
+    api.assert_event_count(2, "OpCodeCompleted", timeout=2)  # the one of the command, and this one
+    assert logged == [True] and "OpCodeCompleted (33)" in log_text(api)
+
+
+def test_file_uplink(gds, api, tmp_path):
+    source = tmp_path / "up.bin"
+    source.write_bytes(b"content")
+    assert api.uplink_file_and_await_completion(source, "/fsw/up.bin", timeout=2)
+    assert gds.uploads == {"/fsw/up.bin": b"content"}
+    with pytest.raises(NotImplementedError):
+        api.uplink_file(source, packets=[0])
+
+
+def test_a_sequence_is_compiled_by_groundkit_and_its_binary_is_queued(gds, tmp_path, monkeypatch):
+    """`$FPRIME_GK` names the binary; without it, the one `cargo build` made in this tree."""
+    fprime_gk = os.environ.get("FPRIME_GK", str(PYTHON_DIR.parent / "target/debug/fprime-gk"))
+    monkeypatch.setenv("FPRIME_GK", fprime_gk)
+    dictionary = PYTHON_DIR.parent / "tests/data/dictionary.json"
+    (tmp_path / "noop.seq").write_text("R00:00:00 T.c.NO_OP\n")
+    (tmp_path / "wrong.seq").write_text("R00:00:00 T.c.NOPE\n")
+    subprocess.run([fprime_gk, "seqgen", tmp_path / "noop.seq", tmp_path / "expected.bin", "--dictionary", dictionary], check=True)
+    with TestApi(gds.url, logpath=tmp_path, dictionary_path=dictionary) as api:
+        assert api.uplink_sequence_and_await_completion(tmp_path / "noop.seq", "/seq/noop.bin", timeout=5)
+        assert gds.uploads == {"/seq/noop.bin": (tmp_path / "expected.bin").read_bytes()}
+        with pytest.raises(RuntimeError, match="Failed to generate sequence binary from .*wrong.seq: .*T.c.NOPE"):
+            api.uplink_sequence(tmp_path / "wrong.seq")
+        assert list(gds.uploads) == ["/seq/noop.bin"]
+
+
+def test_set_tlm_packet_level_sends_each_set_level_command_of_the_dictionary(gds, api, tmp_path, monkeypatch):
+    api.set_tlm_packet_level(2)
+    assert "SET_LEVEL command not found in dictionary" in log_text(api) and not gds.records
+    level = {"name": "a.tlmSend.SET_LEVEL", "opcode": 0x12}
+    monkeypatch.setitem(fake_gds.DEFINITIONS, "commands", fake_gds.DEFINITIONS["commands"] + [level])
+    monkeypatch.setitem(fake_gds.IDS, level["name"], level["opcode"])
+
+    def on_command(_name, _args):
+        gds.event("a.cmdDisp.OpCodeDispatched", {"opcode": 0x12, "port": 1})
+        gds.event("a.cmdDisp.OpCodeCompleted", {"opcode": 0x12})
+
+    gds.on_command = on_command
+    with TestApi(gds.url, logpath=tmp_path / "with") as with_level:
+        with_level.set_tlm_packet_level(2, timeout=5)
+    assert [(r["body"]["name"], r["body"]["args"]) for r in gds.records if r["kind"] == "fprime.command"] == [(level["name"], {"arg1": 2})]
+
+
+def downlink(gds, name, state, reason=None):
+    gds.publish("fprime.file.downlink", name, {"state": state, "size": 4, "reason": reason})
+
+
+def test_await_file_downlink_gives_the_content_of_a_finished_downlink(gds, api):
+    gds.downlinked["old.bin"] = b"old!"
+    downlink(gds, "old.bin", "finished")
+    api.start_test_case("test_downlink", 0)
+    assert api.await_file_downlink("old.bin", timeout=0.3) is None, "ended before the test case"
+    gds.downlinked["down.bin"] = b"data"
+    downlink(gds, "down.bin", "transferring")
+    gds.after_records = lambda: downlink(gds, "down.bin", "finished")
+    assert api.await_file_downlink("down.bin", timeout=5) == b"data"
+    downlink(gds, "bad.bin", "failed", "checksum mismatch")
+    assert api.await_file_downlink("bad.bin") is None
+    assert "Downlink of bad.bin failed: checksum mismatch" in log_text(api)
+    assert api.client.download("old.bin") == b"old!"
+    assert api.pipeline.down_store == "/fake/downlink"
+    assert api.pipeline.dictionaries is api.dictionaries
+
+
+def test_await_data_product_gives_the_decoded_product(gds, api):
+    detail = {"product": {"hash": "abc", "name": "one.fdp"}, "decoded": {"header": {"Id": 1}, "records": []}, "error": None}
+    gds.products["abc"] = detail
+    assert api.await_data_product(timeout=0.2) is None
+    gds.after_records = lambda: gds.publish("fprime.data_product", "one.fdp", {"hash": "abc"})
+    assert api.await_data_product("one.fdp", timeout=5) == detail
+    assert api.await_data_product("other.fdp", timeout=0.2) is None
+    assert api.client.data_products() == [detail["product"]]
+
+
+def test_get_mnemonic_reads_the_deployment_configuration(gds, tmp_path):
+    config = tmp_path / "config.json"
+    config.write_text('{"Svc.CommandDispatcher": "a.cmdDisp", "Svc.PrmDb.filename": "/tmp/prm.dat"}')
+    with TestApi(gds.url, deployment_config=str(config)) as api:
+        assert api.get_mnemonic("Svc.CommandDispatcher", "CMD_NO_OP") == "a.cmdDisp.CMD_NO_OP"
+        assert api.get_mnemonic("Svc.Other") == "Svc.Other"
+        assert api.get_prm_db_path() == "/tmp/prm.dat"
+        assert api.get_deployment() == "Fake"
+        assert api.translate_command_name("a.b.RUN") == 0x11
+
+
+PLUGIN_TEST = """
+from fprime_gds.common.testing_fw import predicates
+from fprime_gds.common.utils.event_severity import EventSeverity
+
+def test_alias(fprime_test_api, groundkit_api):
+    assert fprime_test_api is groundkit_api
+    assert groundkit_api.translate_event_name("a.b.Done") == 0x101
+    assert predicates.equal_to(EventSeverity.FATAL)(EventSeverity.FATAL)
+"""
+
+
+@pytest.mark.parametrize("by_option", [True, False])
+def test_pytest_plugin_gives_the_fixture_for_the_url_of_the_option_or_the_environment(gds, tmp_path, by_option, monkeypatch):
+    (tmp_path / "test_project.py").write_text(PLUGIN_TEST)
+    # Set here rather than handed over: a failure to start the program prints the environment it was handed, secrets too.
+    monkeypatch.setenv("PYTHONPATH", str(PYTHON_DIR))
+    monkeypatch.setenv("PYTEST_DISABLE_PLUGIN_AUTOLOAD", "1")
+    command = [sys.executable, "-m", "pytest", "-q", "-p", "fprime_groundkit.pytest_plugin", "-p", "no:cacheprovider", "--groundkit-logs", "logs"]
+    if by_option:
+        command += ["--groundkit-url", gds.url]
+    else:
+        monkeypatch.setenv("GROUNDKIT_URL", gds.url)
+    result = subprocess.run(command, cwd=tmp_path, capture_output=True, text=True, check=False)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "[STARTING CASE] test_alias (0)" in next((tmp_path / "logs").glob("test-*.log")).read_text()

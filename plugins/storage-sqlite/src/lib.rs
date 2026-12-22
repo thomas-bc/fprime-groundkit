@@ -1,0 +1,776 @@
+//! Storage `sqlite`: every run of a database file, with the dictionary of each run
+//! (docs/architecture.md, "The pipeline"; requirements STO).
+//!
+//! One connection writes and a few read, all on blocking threads, so a slow disk never
+//! holds a runtime thread and a query waits neither for a commit nor for another query.
+//! The journal is the write-ahead log, synchronised at every commit: a batch survives a
+//! killed process and a power loss once `append` returns.
+
+use groundkit_core::bytes::Bytes;
+use groundkit_core::serde_json::{self, Value};
+use groundkit_core::{
+    async_trait, Error, FlightTime, KindSpec, Manifest, MetaValue, OptionSpec, PacketMeta, Page, Plugin, PluginConfig,
+    Query, Record, Registry, Result, RunInfo, Storage, StorageConfig, StorageInfo, Timestamp,
+};
+use rusqlite::types::Value as Sql;
+use rusqlite::{params, params_from_iter, Connection, OpenFlags, OptionalExtension};
+use std::collections::{BTreeMap, HashMap};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, MutexGuard};
+
+/// The changes of the tables since schema 1, in order: `MIGRATIONS[n - 1]` is the SQL that takes a
+/// database of schema `n` to schema `n + 1`. To change the tables, change `SCHEMA` (what a new
+/// database gets) and add the SQL here; `migrate` does the rest (STO-6).
+const MIGRATIONS: &[&str] = &[];
+/// Version of the tables below. A database with a higher one is refused.
+const SCHEMA_VERSION: i64 = 1 + MIGRATIONS.len() as i64;
+/// Connections that read: queries that run at the same time.
+const READERS: usize = 4;
+/// Rows one query with a field or text filter reads before it returns its page with a cursor:
+/// such a filter is decided row by row, so this bounds the time and memory of one request.
+const SCAN_LIMIT: usize = 100_000;
+/// Sequence numbers reserved when a run begins (STO-14); the pipeline reserves more.
+const RESERVE_BLOCK: u64 = 1_000_000;
+
+const SCHEMA: &str = "
+CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value INTEGER NOT NULL) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS dictionaries (hash TEXT PRIMARY KEY, json BLOB NOT NULL) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS runs (
+    run INTEGER PRIMARY KEY,
+    started INTEGER NOT NULL,
+    gds_version TEXT NOT NULL,
+    dictionary_version TEXT NOT NULL,
+    dictionary_hash TEXT NOT NULL,
+    plugins TEXT NOT NULL,
+    first_seq INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS records (
+    seq INTEGER PRIMARY KEY,
+    run INTEGER NOT NULL,
+    ground_time INTEGER NOT NULL,
+    kind TEXT NOT NULL,
+    id INTEGER,
+    entity TEXT,
+    flight_base INTEGER,
+    flight_context INTEGER,
+    flight_seconds INTEGER,
+    flight_microseconds INTEGER,
+    raw BLOB NOT NULL,
+    meta TEXT NOT NULL,
+    body TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS records_kind ON records (kind, seq);
+CREATE INDEX IF NOT EXISTS records_kind_id ON records (kind, id, seq);
+CREATE INDEX IF NOT EXISTS records_time ON records (ground_time);
+";
+
+const COLUMNS: &str = "seq, run, ground_time, kind, id, entity, flight_base, flight_context, flight_seconds, \
+                       flight_microseconds, raw, meta, body";
+
+pub struct SqliteStoragePlugin;
+
+impl Plugin for SqliteStoragePlugin {
+    fn manifest(&self) -> Manifest {
+        let option = |name, help, default| OptionSpec { name, help, default, secret: false };
+        Manifest {
+            name: "storage-sqlite",
+            version: env!("CARGO_PKG_VERSION"),
+            options: vec![
+                option(
+                    "keep-runs",
+                    "Runs kept in a database given by --database, this one included; older runs are deleted at start (default: every run)",
+                    None,
+                ),
+                option("min-free-mb", "Free disk space, in MiB, below which the status warns", Some("500")),
+            ],
+            ..Default::default()
+        }
+    }
+
+    fn register(&self, reg: &mut Registry) -> Result<()> {
+        reg.add_option_check(Arc::new(|cfg, _| options(cfg).map(|_| ())));
+        reg.add_storage("sqlite", Arc::new(SqliteStorage::default()))
+    }
+}
+
+/// An open database.
+struct Open {
+    /// `None` when opened read-only.
+    writer: Option<Mutex<Connection>>,
+    readers: Vec<Mutex<Connection>>,
+    path: PathBuf,
+    /// Free space below which the status warns (STO-16).
+    min_free_bytes: u64,
+    kinds: HashMap<String, KindSpec>,
+    /// The run records are written to, or the last run when read-only.
+    run: u32,
+    /// Held while the database is open for writing, so a second GDS is refused (STO-10).
+    _lock: Option<std::fs::File>,
+}
+
+#[derive(Default)]
+pub struct SqliteStorage(Mutex<Option<Arc<Open>>>);
+
+fn sql(e: rusqlite::Error) -> Error {
+    Error::storage(format!("sqlite: {e}"))
+}
+
+fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// The file of the database: the one given, or `gds.db` in the run's log directory (STO-3).
+fn database_path(cfg: &StorageConfig) -> Result<PathBuf> {
+    match (&cfg.database, &cfg.run_dir) {
+        (Some(path), _) => Ok(path.clone()),
+        (None, Some(dir)) => Ok(dir.join("gds.db")),
+        (None, None) => Err(Error::Config("storage sqlite needs a database file or a log directory".into())),
+    }
+}
+
+/// SQLite's settings for a file that may not be trusted (STO-13).
+fn defend(conn: &Connection) -> rusqlite::Result<()> {
+    conn.set_db_config(rusqlite::config::DbConfig::SQLITE_DBCONFIG_DEFENSIVE, true)?;
+    conn.set_db_config(rusqlite::config::DbConfig::SQLITE_DBCONFIG_TRUSTED_SCHEMA, false)?;
+    Ok(())
+}
+
+fn meta(conn: &Connection, key: &str) -> Result<Option<i64>> {
+    conn.query_row("SELECT value FROM meta WHERE key = ?1", [key], |row| row.get(0)).optional().map_err(sql)
+}
+
+fn set_meta(conn: &Connection, key: &str, value: i64) -> Result<()> {
+    conn.execute(
+        "INSERT INTO meta (key, value) VALUES (?1, ?2) ON CONFLICT (key) DO UPDATE SET value = ?2",
+        params![key, value],
+    )
+    .map(|_| ())
+    .map_err(sql)
+}
+
+/// The schema version of a GDS database; one of a newer GDS is refused.
+fn schema_version(conn: &Connection, path: &Path) -> Result<i64> {
+    match meta(conn, "schema_version")?.unwrap_or(SCHEMA_VERSION) {
+        version if version > SCHEMA_VERSION => Err(Error::Config(format!(
+            "{}: written by a newer GDS (schema {version}, this GDS knows schemas 1 to {SCHEMA_VERSION})",
+            path.display()
+        ))),
+        version => Ok(version),
+    }
+}
+
+/// Bring a database of an earlier schema to the current one with `steps` (`MIGRATIONS`), after
+/// copying it to `<file>.bak` (STO-6). All steps are one transaction: a failure leaves the file as it was.
+fn migrate(conn: &mut Connection, path: &Path, steps: &[&str]) -> Result<()> {
+    let current = 1 + steps.len() as i64;
+    let version = meta(conn, "schema_version")?.unwrap_or(current).clamp(1, current);
+    if version == current {
+        return Ok(());
+    }
+    let backup = PathBuf::from(format!("{}.bak", path.display()));
+    let at = |e: &dyn std::fmt::Display| Error::Config(format!("{}: {e}", backup.display()));
+    // Everything in the one file, so the copy is the whole database.
+    conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE)").map_err(|e| at(&e))?;
+    std::fs::copy(path, &backup).map_err(|e| at(&e))?;
+    let tx = conn.transaction().map_err(sql)?;
+    for step in &steps[version as usize - 1..] {
+        tx.execute_batch(step).map_err(|e| Error::Config(format!("{}: migration failed: {e}", path.display())))?;
+    }
+    set_meta(&tx, "schema_version", current)?;
+    tx.commit().map_err(sql)?;
+    tracing::warn!(database = %path.display(), from = version, to = current, backup = %backup.display(), "database migrated");
+    Ok(())
+}
+
+/// Refuse a damaged file by name (STO-15). The GDS never repairs or replaces a database.
+fn check_integrity(conn: &Connection, path: &Path) -> Result<()> {
+    let found: rusqlite::Result<String> = conn.query_row("PRAGMA quick_check(1)", [], |row| row.get(0));
+    match found {
+        Ok(text) if text == "ok" => Ok(()),
+        Ok(text) => Err(Error::Config(format!(
+            "{}: the database is damaged ({text}); it is left as it is: restore a copy or name another file",
+            path.display()
+        ))),
+        Err(e) => Err(Error::Config(format!("{}: {e}", path.display()))),
+    }
+}
+
+/// Delete the runs before the `keep` latest, with their records and dictionaries. The pages they
+/// held are reused by new records; the file does not shrink.
+fn delete_old_runs(conn: &Connection, last: u32, keep: u32) -> Result<()> {
+    let oldest = last.saturating_sub(keep.saturating_sub(1));
+    conn.execute("DELETE FROM records WHERE run < ?1", [oldest]).map_err(sql)?;
+    let runs = conn.execute("DELETE FROM runs WHERE run < ?1", [oldest]).map_err(sql)?;
+    conn.execute("DELETE FROM dictionaries WHERE hash NOT IN (SELECT dictionary_hash FROM runs)", []).map_err(sql)?;
+    if runs > 0 {
+        tracing::info!(runs, "old runs deleted from the database (keep-runs)");
+    }
+    Ok(())
+}
+
+/// `keep-runs` and `min-free-mb`, checked before anything is opened.
+fn options(options: &PluginConfig) -> Result<(Option<u64>, u64)> {
+    let keep_runs = options.parse_optional("keep-runs")?;
+    if keep_runs == Some(0) {
+        return Err(Error::Config("keep-runs: at least 1, the run that starts".into()));
+    }
+    Ok((keep_runs, options.parse_optional("min-free-mb")?.unwrap_or(0)))
+}
+
+fn readers(path: &Path, open: impl Fn() -> rusqlite::Result<Connection>) -> Result<Vec<Mutex<Connection>>> {
+    let at = |e: rusqlite::Error| Error::Config(format!("{}: {e}", path.display()));
+    (0..READERS).map(|_| open().and_then(|reader| defend(&reader).map(|_| Mutex::new(reader))).map_err(at)).collect()
+}
+
+fn run_from(row: &rusqlite::Row<'_>) -> rusqlite::Result<RunInfo> {
+    let plugins: String = row.get(5)?;
+    Ok(RunInfo {
+        run: row.get(0)?,
+        started: Timestamp(row.get(1)?),
+        gds_version: row.get(2)?,
+        dictionary_version: row.get(3)?,
+        dictionary_hash: row.get(4)?,
+        plugins: serde_json::from_str(&plugins).unwrap_or_default(),
+        first_seq: row.get::<_, i64>(6)? as u64,
+        reserved_seq: 0,
+    })
+}
+
+const RUN_COLUMNS: &str = "run, started, gds_version, dictionary_version, dictionary_hash, plugins, first_seq";
+
+fn read_runs(conn: &Connection) -> Result<Vec<RunInfo>> {
+    let reserved = meta(conn, "reserved_seq")?.unwrap_or(0) as u64;
+    let mut statement = conn.prepare(&format!("SELECT {RUN_COLUMNS} FROM runs ORDER BY run")).map_err(sql)?;
+    let runs = statement.query_map([], run_from).map_err(sql)?;
+    let mut runs = runs.collect::<rusqlite::Result<Vec<_>>>().map_err(sql)?;
+    // Only the last run can still be given numbers.
+    if let Some(last) = runs.last_mut() {
+        last.reserved_seq = reserved;
+    }
+    Ok(runs)
+}
+
+fn record_from(row: &rusqlite::Row<'_>) -> rusqlite::Result<Record> {
+    let flight_time = match row.get::<_, Option<u16>>(6)? {
+        Some(base) => Some(FlightTime { base, context: row.get(7)?, seconds: row.get(8)?, microseconds: row.get(9)? }),
+        None => None,
+    };
+    let meta: String = row.get(11)?;
+    let meta: BTreeMap<String, Value> = serde_json::from_str(&meta).unwrap_or_default();
+    let meta = meta.into_iter().filter_map(|(key, value)| match value {
+        Value::String(text) => Some((key, MetaValue::Text(text))),
+        other => other.as_u64().map(|n| (key, MetaValue::U64(n))),
+    });
+    let body: String = row.get(12)?;
+    Ok(Record {
+        seq: row.get::<_, i64>(0)? as u64,
+        run: row.get(1)?,
+        ground_time: Timestamp(row.get(2)?),
+        kind: row.get(3)?,
+        id: row.get(4)?,
+        entity: row.get(5)?,
+        flight_time,
+        stored: true,
+        raw: Bytes::from(row.get::<_, Vec<u8>>(10)?),
+        meta: PacketMeta(meta.collect()),
+        body: serde_json::from_str(&body).unwrap_or(Value::Null),
+    })
+}
+
+fn meta_json(meta: &PacketMeta) -> String {
+    let map: serde_json::Map<String, Value> = meta
+        .0
+        .iter()
+        .map(|(key, value)| {
+            let value = match value {
+                MetaValue::U64(n) => Value::from(*n),
+                MetaValue::Text(text) => Value::from(text.as_str()),
+            };
+            (key.clone(), value)
+        })
+        .collect();
+    Value::Object(map).to_string()
+}
+
+impl Open {
+    fn writable(cfg: &StorageConfig) -> Result<(Open, RunInfo)> {
+        let path = database_path(cfg)?;
+        let at = |e: &dyn std::fmt::Display| Error::Config(format!("{}: {e}", path.display()));
+        let lock_path = PathBuf::from(format!("{}.lock", path.display()));
+        let lock = std::fs::File::create(&lock_path).map_err(|e| at(&e))?;
+        if lock.try_lock().is_err() {
+            return Err(at(&"the database is in use by another GDS"));
+        }
+        let mut conn = Connection::open(&path).map_err(|e| at(&e))?;
+        defend(&conn).map_err(|e| at(&e))?;
+        conn.pragma_update(None, "journal_mode", "WAL").map_err(|e| at(&e))?;
+        // Every commit is synchronised to the disk: what `append` returned for survives a killed
+        // process and a power loss. The pipeline commits in batches, so this costs one
+        // synchronisation a batch, not one a record.
+        conn.pragma_update(None, "synchronous", "FULL").map_err(|e| at(&e))?;
+        conn.busy_timeout(std::time::Duration::from_secs(5)).map_err(|e| at(&e))?;
+        let (keep_runs, min_free_mb) = options(&cfg.options)?;
+        if conn.prepare("SELECT 1 FROM meta").is_ok() {
+            schema_version(&conn, &path)?;
+            check_integrity(&conn, &path)?;
+            migrate(&mut conn, &path, MIGRATIONS)?;
+        }
+        let tx = conn.transaction().map_err(sql)?;
+        tx.execute_batch(SCHEMA).map_err(|e| at(&e))?;
+        set_meta(&tx, "schema_version", SCHEMA_VERSION)?;
+        // After everything reserved and everything stored: no number is used twice,
+        // whatever happened to the run before (STO-14).
+        let reserved = meta(&tx, "reserved_seq")?.unwrap_or(0);
+        let stored: i64 = tx.query_row("SELECT ifnull(max(seq), 0) FROM records", [], |r| r.get(0)).map_err(sql)?;
+        let first_seq = reserved.max(stored) as u64 + 1;
+        let reserved_seq = first_seq - 1 + RESERVE_BLOCK;
+        set_meta(&tx, "reserved_seq", reserved_seq as i64)?;
+        let run: u32 = tx.query_row("SELECT ifnull(max(run), 0) + 1 FROM runs", [], |r| r.get(0)).map_err(sql)?;
+        let info = RunInfo {
+            run,
+            started: Timestamp::now(),
+            gds_version: cfg.gds_version.clone(),
+            dictionary_version: cfg.dictionary_version.clone(),
+            plugins: cfg.plugins.clone(),
+            first_seq,
+            reserved_seq,
+            dictionary_hash: cfg.dictionary_hash.clone(),
+        };
+        tx.execute(
+            "INSERT OR IGNORE INTO dictionaries (hash, json) VALUES (?1, ?2)",
+            params![cfg.dictionary_hash, cfg.dictionary_json],
+        )
+        .map_err(sql)?;
+        tx.execute(
+            &format!("INSERT INTO runs ({RUN_COLUMNS}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)"),
+            params![
+                run,
+                info.started.0,
+                info.gds_version,
+                info.dictionary_version,
+                info.dictionary_hash,
+                serde_json::to_string(&info.plugins).unwrap_or_default(),
+                first_seq as i64,
+            ],
+        )
+        .map_err(sql)?;
+        if let Some(keep) = keep_runs {
+            delete_old_runs(&tx, run, keep.min(u64::from(u32::MAX)) as u32)?;
+        }
+        tx.commit().map_err(sql)?;
+        let readers = readers(&path, || Connection::open_with_flags(&path, OpenFlags::SQLITE_OPEN_READ_ONLY))?;
+        tracing::info!(database = %path.display(), run, first_seq, "sqlite storage open");
+        let open = Open {
+            writer: Some(Mutex::new(conn)),
+            readers,
+            path,
+            min_free_bytes: min_free_mb.saturating_mul(1024 * 1024),
+            kinds: kinds(cfg),
+            run,
+            _lock: Some(lock),
+        };
+        Ok((open, info))
+    }
+
+    /// Opens the file as it is: no run begins and nothing is written (STO-12).
+    fn read_only(cfg: &StorageConfig) -> Result<(Open, RunInfo)> {
+        let path = database_path(cfg)?;
+        let at = |e: &dyn std::fmt::Display| Error::Config(format!("{}: {e}", path.display()));
+        if !path.is_file() {
+            return Err(at(&"no such database"));
+        }
+        // A database that was closed properly is opened as immutable: not one file is
+        // created beside it. After a killed GDS the write-ahead log still holds the last
+        // records, and reading it needs SQLite's shared-memory file beside the database.
+        let wal = PathBuf::from(format!("{}-wal", path.display()));
+        let (name, flags) = match wal.metadata().is_ok_and(|m| m.len() > 0) {
+            true => (path.display().to_string(), OpenFlags::SQLITE_OPEN_READ_ONLY),
+            false => {
+                let absolute = std::path::absolute(&path).map_err(|e| at(&e))?;
+                let quoted = absolute.display().to_string().replace('%', "%25").replace('?', "%3f").replace('#', "%23");
+                (format!("file:{quoted}?immutable=1"), OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_URI)
+            }
+        };
+        let readers = readers(&path, || Connection::open_with_flags(&name, flags))?;
+        let last = {
+            let reader = locked(&readers[0]);
+            reader.prepare("SELECT 1 FROM meta").map_err(|_| at(&"not a GDS database"))?;
+            let version = schema_version(&reader, &path)?;
+            if version < SCHEMA_VERSION {
+                let message = format!(
+                    "schema {version} is older than this GDS reads (schema {SCHEMA_VERSION}); \
+                     open the file once without --read-only to migrate it"
+                );
+                return Err(at(&message));
+            }
+            check_integrity(&reader, &path)?;
+            read_runs(&reader)?.pop().ok_or_else(|| at(&"the database holds no run"))?
+        };
+        let open =
+            Open { writer: None, readers, path, min_free_bytes: 0, kinds: kinds(cfg), run: last.run, _lock: None };
+        Ok((open, last))
+    }
+
+    /// A connection that reads: a free one, or the first when every one is busy.
+    fn reader(&self) -> MutexGuard<'_, Connection> {
+        self.readers.iter().find_map(|reader| reader.try_lock().ok()).unwrap_or_else(|| locked(&self.readers[0]))
+    }
+
+    /// The connection that writes. A write that is still running (a commit the pipeline gave up on)
+    /// is an error, not a wait: writes never queue behind a disk that hangs.
+    fn writer(&self) -> Result<MutexGuard<'_, Connection>> {
+        let writer = self.writer.as_ref().ok_or_else(|| Error::storage("the database is open read-only"))?;
+        match writer.try_lock() {
+            Ok(conn) => Ok(conn),
+            Err(std::sync::TryLockError::Poisoned(e)) => Ok(e.into_inner()),
+            Err(std::sync::TryLockError::WouldBlock) => Err(Error::storage("the previous write has not finished")),
+        }
+    }
+
+    fn info(&self) -> Result<StorageInfo> {
+        let size = |file: PathBuf| file.metadata().map_or(0, |m| m.len());
+        let size_bytes = size(self.path.clone()) + size(PathBuf::from(format!("{}-wal", self.path.display())));
+        let directory = self.path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
+        let room = rustix::fs::statvfs(directory).map_err(|e| Error::Io(e.into()))?;
+        let free_bytes = room.f_bavail.saturating_mul(room.f_frsize);
+        Ok(StorageInfo { size_bytes, free_bytes, low_space: free_bytes < self.min_free_bytes })
+    }
+
+    fn append(&self, batch: &[Record]) -> Result<()> {
+        let mut conn = self.writer()?;
+        let tx = conn.transaction().map_err(sql)?;
+        {
+            // A sequence number already stored is left as it is.
+            let insert =
+                format!("INSERT OR IGNORE INTO records ({COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
+            let mut insert = tx.prepare_cached(&insert).map_err(sql)?;
+            for record in batch {
+                let time = record.flight_time;
+                insert
+                    .execute(params![
+                        record.seq as i64,
+                        record.run,
+                        record.ground_time.0,
+                        record.kind,
+                        record.id,
+                        record.entity,
+                        time.map(|t| t.base),
+                        time.map(|t| t.context),
+                        time.map(|t| t.seconds),
+                        time.map(|t| t.microseconds),
+                        record.raw.as_ref(),
+                        meta_json(&record.meta),
+                        record.body.to_string(),
+                    ])
+                    .map_err(sql)?;
+            }
+        }
+        tx.commit().map_err(sql)
+    }
+
+    fn reserve(&self, through: u64) -> Result<()> {
+        if self.writer.is_none() {
+            return Ok(());
+        }
+        let conn = self.writer()?;
+        // Never below what is stored: a number is not given twice.
+        let stored: i64 = conn.query_row("SELECT ifnull(max(seq), 0) FROM records", [], |r| r.get(0)).map_err(sql)?;
+        set_meta(&conn, "reserved_seq", stored.max(through as i64))
+    }
+
+    /// The conditions SQL can decide: kind, run, sequence number, identifier, ground time.
+    fn conditions(&self, q: &Query) -> (String, Vec<Sql>) {
+        let mut clauses = vec!["1".to_string()];
+        let mut values: Vec<Sql> = Vec::new();
+        let mut list = |column: &str, items: Vec<Sql>, clauses: &mut Vec<String>| {
+            if !items.is_empty() {
+                clauses.push(format!("{column} IN ({})", vec!["?"; items.len()].join(", ")));
+                values.extend(items);
+            }
+        };
+        list("kind", q.kinds.iter().map(|k| Sql::Text(k.clone())).collect(), &mut clauses);
+        list("id", q.ids.iter().map(|id| Sql::Integer(*id as i64)).collect(), &mut clauses);
+        let mut one = |clause: &str, value: i64, clauses: &mut Vec<String>| {
+            clauses.push(clause.to_string());
+            values.push(Sql::Integer(value));
+        };
+        if !q.all_runs {
+            one("run = ?", q.run.unwrap_or(self.run) as i64, &mut clauses);
+        }
+        // Sequence numbers are stored as signed 64-bit integers.
+        let seq = |n: u64| n.min(i64::MAX as u64) as i64;
+        if let Some(after) = q.after_seq {
+            one("seq > ?", seq(after), &mut clauses);
+        }
+        if let Some(before) = q.before_seq {
+            one("seq < ?", seq(before), &mut clauses);
+        }
+        if let Some(time) = q.time {
+            if let Some(from) = time.from {
+                one("ground_time >= ?", from.0, &mut clauses);
+            }
+            if let Some(to) = time.to {
+                one("ground_time < ?", to.0, &mut clauses);
+            }
+        }
+        (clauses.join(" AND "), values)
+    }
+
+    /// Matching rows in `seq` order, at most `at_most`, and the last row read when the rows SQL
+    /// selected were not all read. Field and text filters are decided by `Query::matches`, the same
+    /// code every storage uses, on the rows SQL selected.
+    fn select(
+        &self,
+        q: &Query,
+        sql_text: &str,
+        values: Vec<Sql>,
+        at_most: usize,
+    ) -> Result<(Vec<Record>, Option<u64>)> {
+        let conn = self.reader();
+        let mut statement = conn.prepare_cached(sql_text).map_err(sql)?;
+        let mut rows = statement.query(params_from_iter(values)).map_err(sql)?;
+        let mut records = Vec::new();
+        let mut read = 0;
+        while let Some(row) = rows.next().map_err(sql)? {
+            let record = record_from(row).map_err(sql)?;
+            let seq = record.seq;
+            read += 1;
+            if q.matches(&record, self.kinds.get(&record.kind), self.run) {
+                records.push(record);
+            }
+            if records.len() >= at_most || read >= SCAN_LIMIT {
+                return Ok((records, Some(seq)));
+            }
+        }
+        Ok((records, None))
+    }
+
+    fn query(&self, q: &Query) -> Result<Page> {
+        let limit = q.limit as usize;
+        let (conditions, values) = self.conditions(q);
+        let mut text = format!("SELECT {COLUMNS} FROM records WHERE {conditions} ORDER BY seq");
+        if q.filters.is_empty() && q.text.is_none() {
+            // One more than the page, to know whether there is a next page.
+            text.push_str(&format!(" LIMIT {}", limit + 1));
+        }
+        let (records, stopped_at) = self.select(q, &text, values, limit + 1)?;
+        let mut page = page(records, limit);
+        // The page is not full, but not every row was read: the next page starts after the last one read.
+        page.next = page.next.or(stopped_at.filter(|_| page.records.len() < limit));
+        Ok(page)
+    }
+
+    /// Every matching row; for the current state, which is one row per entity or identifier.
+    fn all(&self, q: &Query, sql_text: &str, values: Vec<Sql>) -> Result<Vec<Record>> {
+        let conn = self.reader();
+        let mut statement = conn.prepare_cached(sql_text).map_err(sql)?;
+        let mut rows = statement.query(params_from_iter(values)).map_err(sql)?;
+        let mut records = Vec::new();
+        while let Some(row) = rows.next().map_err(sql)? {
+            let record = record_from(row).map_err(sql)?;
+            if q.matches(&record, self.kinds.get(&record.kind), self.run) {
+                records.push(record);
+            }
+        }
+        Ok(records)
+    }
+
+    fn latest(&self, q: &Query) -> Result<Page> {
+        let limit = q.limit as usize;
+        let (conditions, values) = self.conditions(q);
+        let entity_kinds: Vec<&str> = self.kinds.values().filter(|k| k.has_entities).map(|k| k.id.as_str()).collect();
+        if q.filters.is_empty() && q.text.is_none() && entity_kinds.iter().all(|k| !k.contains('\'')) {
+            // The latest per entity for kinds with entities, per identifier for the others.
+            let quoted: Vec<String> = entity_kinds.iter().map(|k| format!("'{k}'")).collect();
+            let key = format!(
+                "CASE WHEN kind IN ({}) THEN 'e' || ifnull(entity, '') ELSE 'i' || ifnull(id, '') END",
+                if quoted.is_empty() { "NULL".to_string() } else { quoted.join(", ") }
+            );
+            let text = format!(
+                "SELECT {COLUMNS} FROM records WHERE seq IN \
+                 (SELECT max(seq) FROM records WHERE {conditions} GROUP BY kind, {key}) ORDER BY seq"
+            );
+            let unfiltered = Query { filters: Vec::new(), text: None, ..Query::default() };
+            let unfiltered = Query { all_runs: true, ..unfiltered };
+            return Ok(page(self.all(&unfiltered, &text, values)?, limit));
+        }
+        // With field or text filters: the latest among the records that match them. Rows are read
+        // newest first and one record is kept per entity or identifier, so the memory held is that
+        // of the answer, not of the run.
+        let text = format!("SELECT {COLUMNS} FROM records WHERE {conditions} ORDER BY seq DESC");
+        let conn = self.reader();
+        let mut statement = conn.prepare_cached(&text).map_err(sql)?;
+        let mut rows = statement.query(params_from_iter(values)).map_err(sql)?;
+        let mut latest = BTreeMap::new();
+        while let Some(row) = rows.next().map_err(sql)? {
+            let record = record_from(row).map_err(sql)?;
+            let kind = self.kinds.get(&record.kind);
+            if !q.matches(&record, kind, self.run) {
+                continue;
+            }
+            let key = match kind.is_some_and(|k| k.has_entities) {
+                true => (record.kind.clone(), record.entity.clone(), None),
+                false => (record.kind.clone(), None, record.id),
+            };
+            latest.entry(key).or_insert(record);
+        }
+        let mut records: Vec<Record> = latest.into_values().collect();
+        records.sort_by_key(|r| r.seq);
+        Ok(page(records, limit))
+    }
+}
+
+fn kinds(cfg: &StorageConfig) -> HashMap<String, KindSpec> {
+    cfg.kinds.iter().map(|k| (k.id.clone(), k.clone())).collect()
+}
+
+fn page(mut records: Vec<Record>, limit: usize) -> Page {
+    let more = records.len() > limit;
+    records.truncate(limit);
+    Page { next: records.last().filter(|_| more).map(|r| r.seq), records }
+}
+
+impl SqliteStorage {
+    /// Run `work` on the open database, on a blocking thread.
+    async fn with<T: Send + 'static>(&self, work: impl FnOnce(&Open) -> Result<T> + Send + 'static) -> Result<T> {
+        let open = locked(&self.0).clone().ok_or_else(|| Error::storage("storage is not open"))?;
+        tokio::task::spawn_blocking(move || work(&open)).await.map_err(|e| Error::Io(e.into()))?
+    }
+}
+
+#[async_trait]
+impl Storage for SqliteStorage {
+    async fn open(&self, cfg: &StorageConfig) -> Result<RunInfo> {
+        let cfg = cfg.clone();
+        let opening = move || if cfg.read_only { Open::read_only(&cfg) } else { Open::writable(&cfg) };
+        let (open, run) = tokio::task::spawn_blocking(opening).await.map_err(|e| Error::Io(e.into()))??;
+        *locked(&self.0) = Some(Arc::new(open));
+        Ok(run)
+    }
+
+    async fn append(&self, batch: &[Record]) -> Result<()> {
+        let batch = batch.to_vec();
+        self.with(move |open| open.append(&batch)).await
+    }
+
+    async fn reserve(&self, through: u64) -> Result<()> {
+        self.with(move |open| open.reserve(through)).await
+    }
+
+    async fn dictionary(&self, run: u32) -> Result<Option<Vec<u8>>> {
+        self.with(move |open| {
+            let text = "SELECT json FROM dictionaries WHERE hash = (SELECT dictionary_hash FROM runs WHERE run = ?1)";
+            open.reader().query_row(text, [run], |row| row.get(0)).optional().map_err(sql)
+        })
+        .await
+    }
+
+    async fn query(&self, q: &Query) -> Result<Page> {
+        let q = q.clone();
+        self.with(move |open| open.query(&q)).await
+    }
+
+    async fn latest(&self, q: &Query) -> Result<Page> {
+        let q = q.clone();
+        self.with(move |open| open.latest(&q)).await
+    }
+
+    async fn runs(&self) -> Result<Vec<RunInfo>> {
+        self.with(|open| read_runs(&open.reader())).await
+    }
+
+    async fn info(&self) -> Result<Option<StorageInfo>> {
+        self.with(|open| open.info().map(Some)).await
+    }
+
+    async fn close(&self) -> Result<()> {
+        let Some(open) = locked(&self.0).take() else { return Ok(()) };
+        tokio::task::spawn_blocking(move || {
+            // The reader goes first: the last connection to close is then the writer,
+            // which folds the write-ahead log into the file and removes it, so the file
+            // alone is the database.
+            match Arc::try_unwrap(open) {
+                Ok(Open { writer, readers, .. }) => {
+                    drop(readers);
+                    drop(writer);
+                }
+                // A query is still running: its connection closes when it ends.
+                Err(open) => {
+                    if let Ok(writer) = open.writer() {
+                        let _ = writer.execute_batch("PRAGMA wal_checkpoint(TRUNCATE)");
+                    }
+                }
+            }
+        })
+        .await
+        .map_err(Error::storage)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn opened(dir: &tempfile::TempDir) -> (PathBuf, Open) {
+        let path = dir.path().join("gds.db");
+        let cfg = StorageConfig { database: Some(path.clone()), ..Default::default() };
+        (path, Open::writable(&cfg).unwrap().0)
+    }
+
+    #[test]
+    fn a_database_of_an_earlier_schema_is_copied_then_migrated() {
+        let dir = tempfile::tempdir().unwrap();
+        let (path, open) = opened(&dir);
+        drop(open);
+        let before = std::fs::read(&path).unwrap();
+        let backup = dir.path().join("gds.db.bak");
+        let mut conn = Connection::open(&path).unwrap();
+        let version = |conn: &Connection| meta(conn, "schema_version").unwrap();
+
+        // Nothing to do at the current schema: no copy.
+        migrate(&mut conn, &path, MIGRATIONS).unwrap();
+        assert!(!backup.exists());
+
+        // A step that fails leaves the database and its version as they were.
+        let steps = ["ALTER TABLE runs ADD COLUMN note TEXT", "ALTER TABLE absent ADD COLUMN x"];
+        let failed = migrate(&mut conn, &path, &steps).unwrap_err().to_string();
+        assert!(failed.contains("gds.db: migration failed"), "{failed}");
+        assert_eq!(version(&conn), Some(1));
+        assert!(conn.prepare("SELECT note FROM runs").is_err());
+
+        // Two schemas later: both steps run, in order, and the file as it was is kept beside it.
+        let steps = ["ALTER TABLE runs ADD COLUMN note TEXT", "UPDATE runs SET note = 'migrated'"];
+        migrate(&mut conn, &path, &steps).unwrap();
+        assert_eq!(version(&conn), Some(3));
+        let note: String = conn.query_row("SELECT note FROM runs", [], |row| row.get(0)).unwrap();
+        assert_eq!(note, "migrated");
+        assert_eq!(std::fs::read(&backup).unwrap(), before);
+        // From schema 2, only the second step runs.
+        set_meta(&conn, "schema_version", 2).unwrap();
+        conn.execute("UPDATE runs SET note = 'old'", []).unwrap();
+        migrate(&mut conn, &path, &steps).unwrap();
+        assert_eq!(version(&conn), Some(3));
+    }
+
+    #[test]
+    fn a_query_does_not_wait_for_another_and_a_write_does_not_queue_behind_one_that_hangs() {
+        let dir = tempfile::tempdir().unwrap();
+        let (_, open) = opened(&dir);
+        // Every connection but one is busy: the next query still gets one at once.
+        let busy: Vec<_> = (1..READERS).map(|_| open.reader()).collect();
+        assert!(open.runs_readable());
+        drop(busy);
+
+        let writing = open.writer().unwrap();
+        let refused = open.append(&[]).unwrap_err().to_string();
+        assert!(refused.contains("the previous write has not finished"), "{refused}");
+        drop(writing);
+        open.append(&[]).unwrap();
+    }
+
+    impl Open {
+        fn runs_readable(&self) -> bool {
+            read_runs(&self.reader()).is_ok_and(|runs| runs.len() == 1)
+        }
+    }
+}

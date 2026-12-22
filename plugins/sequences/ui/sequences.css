@@ -1,0 +1,29 @@
+/* The Sequences tab. Colours are the variables of the page shell. */
+groundkit-sequences .CodeMirror {
+  height: 26em; border: 1px solid var(--border); color: inherit; background: var(--page);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12.5px;
+}
+groundkit-sequences .CodeMirror-gutters { background: var(--head); border-right: 1px solid var(--border); }
+groundkit-sequences .CodeMirror-linenumber { color: var(--muted); }
+groundkit-sequences .CodeMirror-cursor { border-left-color: currentColor; }
+groundkit-sequences .CodeMirror .cm-comment { color: var(--muted); font-style: italic; }
+groundkit-sequences .CodeMirror .cm-keyword { color: var(--accent); }
+groundkit-sequences .CodeMirror .cm-string { color: var(--good); }
+groundkit-sequences .CodeMirror .cm-number { color: var(--number); }
+/* The marks of the lint addon; its own style sheet draws them with data: images, which the page refuses. */
+.CodeMirror-lint-markers { width: 14px; }
+.CodeMirror-lint-marker-error { width: 10px; height: 10px; margin: 3px 2px; border-radius: 50%; background: var(--bad); cursor: pointer; }
+.CodeMirror-lint-mark-error { text-decoration: underline wavy var(--bad); }
+.CodeMirror-lint-tooltip {
+  position: fixed; z-index: 100; max-width: 600px; padding: 2px 6px; border: 1px solid var(--border); border-radius: 2px;
+  background: var(--panel); color: var(--text); white-space: pre-wrap; font-size: 12.5px;
+}
+.CodeMirror-hints { z-index: 100; font-size: 12.5px; border-color: var(--border); background: var(--page); }
+.CodeMirror-hint { color: var(--text); }
+li.CodeMirror-hint-active { background: var(--accent); color: var(--on-accent); }
+groundkit-sequences .CodeMirror-selected, groundkit-sequences .CodeMirror-focused .CodeMirror-selected { background: var(--selected); }
+groundkit-sequences #sequence-signature { min-height: 1.5em; margin: 4px 0; }
+groundkit-sequences #sequence-signature .current { font-weight: 700; text-decoration: underline; }
+groundkit-sequences #sequence-problems td.where { white-space: nowrap; }
+groundkit-sequences #sequence-problems td.where button { border: 0; padding: 0; background: none; font: inherit; text-decoration: underline; }
+groundkit-sequences #sequence-result { display: block; width: 100%; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }

@@ -1,0 +1,76 @@
+# Changelog
+
+One line per change a user or a plugin author can see. Versions follow `Cargo.toml`.
+
+## 0.1.0
+
+First version.
+
+### GDS
+
+- `fprime-gk run`: one process holding the flight link, the storage, the HTTP API and the page.
+- `--deployment` finds the dictionary and starts the flight application; `--app`, `--no-app`, `--open`.
+- Adapters `tcp-server`, `tcp-client`, `udp`, `uart`; framing profiles `ccsds`, `ccsds-space-packet`, `fprime`.
+- The link and the page listen on this machine only by default.
+- Records stored in SQLite, one database per run or one across runs (`--database`), with migration, retention
+  by run and a free-space warning; `--storage memory`.
+- `--replay` serves the runs of a database without a link.
+- Configuration file `fprime-gk.toml`; `fprime-gk check` prints what would start.
+- A failing decoder, handler, adapter or storage is reported and contained; the rest keeps running.
+
+### Page
+
+- Tabs: Commanding, Events, Channels, Uplink, Downlink, Sequences, Dictionaries, Logs, Charts, Dashboard,
+  Advanced, Data Products.
+- One table on every tab: filter, sort, pages, follow latest, column choice, CSV export.
+- Run selector: any stored run, read only; the tabs that work on the live GDS only say so.
+- Light and dark themes on every tab.
+- Channels marks a sample older than a minute as stale; its checkbox `Show the last sample received`
+  replaces the setting of Advanced.
+- Sequences editor with completion and errors as the text is written.
+- Dashboard from a JSON definition file; a project adds widget types.
+- Controls are labelled and reachable by keyboard; column titles sort with Enter.
+
+### Tools
+
+- `fprime-gk command-send`, `commands`, `events`, `channels`, `send-raw`, `file-uplink`, `files`.
+- `fprime-gk repl` and `fprime-gk tui`.
+- `fprime-gk seqgen`, `prm-write`, `prm-decode`, `merge-dictionary`, `dp decode`, `dp validate`.
+
+### Interfaces
+
+- HTTP and WebSocket API version 1 under `/api/v1`.
+- A request whose `Host` is not `localhost`, a loopback address, the address of `--bind` or a name of
+  `--allow-host`, or whose `Origin` is another site, answers 403.
+- `GET /api` lists the API versions served; `/version` has `revision`; `from` and `to` take ISO 8601.
+- A plugin route prefix is one segment of `a-z`, `0-9`, `-` that is no core route; record kinds under `gds.`
+  and `raw.` are the core's.
+- `FramingLayer` is built by a `FramingFactory` (`Fn(&PluginConfig, &Dictionary) -> Result<Arc<dyn FramingLayer>>`);
+  `deframer` takes the peer, `framer` and `trial_framer` take nothing. `Adapter::app_arguments` tells
+  `--app` how a local flight application reaches the adapter. `StatusHandle::link` gives a `LinkState`.
+- Files: a downlink is written under `.partial/` until it is finished and removed when it fails or is
+  canceled, so a finished file of any name is listed; an upload is written to disk as it arrives and answers
+  429 `queue_full` beyond 100 files or 1 GiB waiting or arriving; without `--logs` and `--files-directory` transfers are refused.
+- A request with the header `x-groundkit-run` that names a run that is no longer the live one answers 409
+  `run_changed`; a file route of a GDS that has no directory for files answers 507 `no_directory`.
+- Page modules: a tab module exports `{ element, live? }`; `gds.records.follow` is the one way to read
+  records (`gds.records.subscribe` and `gds.session` are gone).
+- The packages of the stock plugins are named `groundkit-<name>`; every dependency is declared in
+  `[workspace.dependencies]`. `groundkit_core::hex`, `unhex` and `seconds`; `groundkit-client` has `url_arg`,
+  `Client::for_cli`, `block_on` and `Client::dictionary`.
+- `fprime_groundkit` needs Python 3.12 or newer.
+- `THIRD_PARTY_RUST.txt` holds the licence texts of the crates compiled into the binaries.
+- The server speaks HTTP/1.1 only. At most 128 record streams are open at once (503 `too_many_streams`);
+  a request whose header or body stops arriving for 30 s is ended.
+- `fprime-gk` and `fprime_groundkit` name the API versions (`GET /api`) of a GDS that does not serve theirs.
+- A timeout or cooldown above 1e9 s is refused. A link address that is not of this machine is a warning of
+  the status, for TCP and UDP.
+- Page: `gds.api.post(path, body, query)` sends bytes as they are; `gds.records.follow` leaves out kinds
+  that no plugin registers, so the shell works without the events or channels plugin. A page that shows a
+  stored run stays on it, read only, when the GDS is restarted.
+- `GET /data-products/<hash>` finds a product of any stored run, also before the live run indexed its file.
+- The option checks `check_directory`, `check_address`, `seconds` and `exposure_warning` are no longer in
+  the prelude. They are in `groundkit_core::options`, which is not part of the plugin interface.
+- Python client `fprime_groundkit`, with the integration-test API and the `fprime_test_api` fixture.
+- Plugins as Rust crates compiled into a project binary: adapters, framing layers, decoders, encoders,
+  handlers, storages, routes, tabs, dashboard widgets, subcommands.

@@ -1,0 +1,21 @@
+[package]
+name = "groundkit-commands"
+description = "F Prime command encoder and the command send route"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+groundkit-core = { workspace = true }
+base64 = { workspace = true }
+serde = { workspace = true }
+
+[dev-dependencies]
+groundkit-shell = { workspace = true }
+reqwest = { workspace = true }
+tokio = { workspace = true }

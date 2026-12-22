@@ -1,0 +1,77 @@
+# F Prime GroundKit: a ground data system for F Prime, in Rust
+
+`fprime-gk` is a ground data system for [F Prime](https://github.com/nasa/fprime) flight software. One program
+holds the link to the flight software, stores everything it receives, and serves a web page, an HTTP API and
+the command-line tools. It does the work of `fprime-gds` for the same flight software and is written from
+scratch: one process, a database of records, and plugins compiled into the binary.
+
+![The Events tab of fprime-gk connected to Ref](docs/img/page.png)
+
+## Build
+
+You need Rust 1.89 or newer ([rustup.rs](https://rustup.rs)) and a C compiler.
+
+```
+git clone https://github.com/thomas-bc/fprime-groundkit.git
+cd fprime-groundkit
+cargo build --locked --release
+```
+
+The program is `target/release/fprime-gk`.
+
+## Quick start with Ref
+
+Build the `Ref` deployment of F Prime, if you have not, in an fprime checkout with its virtual environment
+active:
+
+```
+cd fprime/TestDeploymentsProject/Ref
+fprime-util generate
+fprime-util build
+```
+
+Then, from the `fprime-groundkit` directory:
+
+```
+target/release/fprime-gk run --deployment ../fprime/TestDeploymentsProject/build-artifacts/Linux/Ref --open
+```
+
+This starts the GDS, starts `Ref`, and opens `http://127.0.0.1:5000` in the browser. The header shows
+`Link connected` within a second or two.
+
+To send a command: on the Commanding tab choose `CdhCore.cmdDisp.CMD_NO_OP`, press `Send Command`, and see
+its events on the Events tab. Or from another terminal:
+
+```
+target/release/fprime-gk command-send CdhCore.cmdDisp.CMD_NO_OP
+target/release/fprime-gk events --history --no-follow
+```
+
+Ctrl-C stops the GDS and `Ref`. What was received is in `logs/<start time>/`.
+
+For flight software you start yourself, give the dictionary alone; the GDS listens for it on
+`127.0.0.1:50000`:
+
+```
+target/release/fprime-gk run --dictionary <path to the JSON dictionary>
+```
+
+## Documentation
+
+| | |
+|---|---|
+| [User guide](docs/user-guide.md) | Options, the tabs, the subcommands, storage and replay, logs |
+| [fprime-gk repl](docs/repl.md), [fprime-gk tui](docs/tui.md) | The interactive prompt and the terminal screen |
+| [Dashboard](docs/dashboard.md) | The definition file of the Dashboard tab |
+| [API](docs/api.md) | The HTTP and WebSocket API, the record JSON |
+| [Python client](docs/python-client.md) | Scripting and integration tests (`fprime_test_api`) |
+| [Comparison with fprime-gds](docs/comparison.md) | Feature by feature: what is the same, what is added, what is missing |
+| [Coming from fprime-gds](docs/migrating-from-fprime-gds.md) | Option names, what differs, what was dropped |
+| [Writing plugins](docs/plugins.md) | A project binary with its own decoders, tabs, framing, adapters |
+| [Architecture](docs/architecture.md) | How the parts fit, what is a plugin and what is not |
+| [Requirements](docs/requirements.md) | What the GDS shall do, with identifiers the tests name |
+| [Known limitations](docs/known-limitations.md) | What is not built |
+| [AGENTS.md](AGENTS.md) | For AI agents: operating a GDS without the page, and changing the code |
+| [Contributing](CONTRIBUTING.md), [Changelog](CHANGELOG.md), [Third-party files](THIRD_PARTY.md) | |
+
+Licensed under Apache-2.0 ([LICENSE.txt](LICENSE.txt)).

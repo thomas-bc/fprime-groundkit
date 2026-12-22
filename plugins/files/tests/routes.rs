@@ -1,0 +1,769 @@
+//! The routes of the files plugin over a core on the test doubles: the test is the flight side.
+//! What needs flight software that answers (receipts, a link that is lost) is in `tests/files`.
+
+use groundkit_core::serde_json::{json, Value};
+use groundkit_core::testing::{empty_dictionary, FakeGds};
+use groundkit_core::{KindSpec, Manifest, Plugin, PluginConfig, Registry};
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+const FILE_PACKET: u16 = 3;
+
+/// The record kind of events, which the files plugin reads for the receipts of the flight side.
+struct EventKind;
+
+impl Plugin for EventKind {
+    fn manifest(&self) -> Manifest {
+        Manifest { name: "events", version: "1", ..Default::default() }
+    }
+    fn register(&self, reg: &mut Registry) -> groundkit_core::Result<()> {
+        reg.add_kind(KindSpec::new("fprime.event", "an event"))
+    }
+}
+
+struct Server {
+    gds: FakeGds,
+    api: String,
+    http: reqwest::Client,
+    /// The directory of uplink and downlink files, removed when the test ends.
+    store: PathBuf,
+}
+
+impl Drop for Server {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.store);
+    }
+}
+
+impl Server {
+    /// A core with the files plugin, its files in a directory of this test, served on a free port.
+    async fn start(test: &str, options: &[(&str, &str)]) -> Server {
+        let store = std::env::temp_dir().join(format!("groundkit-files-{test}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&store);
+        let mut files = PluginConfig::default();
+        for (name, value) in options {
+            files.set(name, value);
+        }
+        let mut config = FakeGds::config();
+        config.plugins.insert("files".into(), files);
+        let plugin = groundkit_files::FilesPlugin { directory: Some(store.clone()) };
+        let gds = FakeGds::start_with(&[&EventKind, &plugin], empty_dictionary(), config).await.unwrap();
+        gds.wait_for_link(groundkit_core::LinkState::Connected).await;
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let api = format!("http://{}/api/v1/files", listener.local_addr().unwrap());
+        let app = groundkit_shell::router(gds.core.clone());
+        tokio::spawn(async move { groundkit_core::axum::serve(listener, app).await });
+        Server { gds, api, http: reqwest::Client::new(), store }
+    }
+
+    async fn get(&self, path: &str) -> (u16, Value) {
+        let response = self.http.get(format!("{}{path}", self.api)).send().await.unwrap();
+        (response.status().as_u16(), response.json().await.unwrap_or(Value::Null))
+    }
+
+    async fn post(&self, path: &str) -> (u16, Value) {
+        let response = self.http.post(format!("{}{path}", self.api)).json(&json!({})).send().await.unwrap();
+        (response.status().as_u16(), response.json().await.unwrap_or(Value::Null))
+    }
+
+    /// Upload `content`: the status and the answer, or the message of the refusal.
+    async fn upload(&self, query: &[(&str, &str)], content: &[u8]) -> (u16, Value) {
+        let request = self.http.post(format!("{}/uplink", self.api)).query(query).body(content.to_vec());
+        let response = request.send().await.unwrap();
+        let status = response.status().as_u16();
+        let answer: Value = response.json().await.unwrap();
+        (status, if status == 200 { answer } else { answer["error"]["message"].clone() })
+    }
+
+    /// The status of an upload of which only the header arrives, announcing `length` bytes.
+    async fn announce(&self, length: u64) -> String {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let address = self.api.strip_prefix("http://").unwrap().split('/').next().unwrap();
+        let mut client = tokio::net::TcpStream::connect(address).await.unwrap();
+        let path = "/api/v1/files/uplink?name=a.bin&destination=a.bin";
+        let head = format!("POST {path} HTTP/1.1\r\nHost: {address}\r\nContent-Length: {length}\r\n\r\n");
+        client.write_all(head.as_bytes()).await.unwrap();
+        let mut answer = [0; 12];
+        let read = tokio::time::timeout(Duration::from_secs(10), client.read_exact(&mut answer));
+        read.await.expect("no answer before the content").unwrap();
+        String::from_utf8_lossy(&answer).into_owned()
+    }
+
+    /// The newest uplink of that name.
+    async fn uplink(&self, name: &str) -> Value {
+        let (_, queue) = self.get("/uplink").await;
+        queue["files"].as_array().unwrap().iter().rev().find(|f| f["name"] == name).cloned().unwrap_or(Value::Null)
+    }
+
+    async fn downlinks(&self) -> Vec<Value> {
+        self.get("/downlink").await.1["transfers"].as_array().unwrap().clone()
+    }
+
+    /// The file packets sent to the flight side, without the packet type.
+    fn sent(&self) -> Vec<Vec<u8>> {
+        let stream: Vec<u8> = self.gds.link.sent().iter().flat_map(|frame| frame.to_vec()).collect();
+        let (mut packets, mut at) = (Vec::new(), 0);
+        while at + 2 <= stream.len() {
+            let length = u16::from_be_bytes([stream[at], stream[at + 1]]) as usize;
+            let packet = &stream[at + 2..at + 2 + length];
+            if packet[..2] == FILE_PACKET.to_be_bytes() {
+                packets.push(packet[2..].to_vec());
+            }
+            at += 2 + length;
+        }
+        packets
+    }
+
+    /// No plugin faulted.
+    fn healthy(&self) {
+        let status = self.gds.core.status.snapshot();
+        for (name, plugin) in status["plugins"].as_object().unwrap() {
+            assert!(plugin["fault"].is_null(), "{name}: {}", plugin["fault"]);
+        }
+    }
+}
+
+/// Poll until `condition` gives a value.
+macro_rules! wait_for {
+    ($what:expr, $condition:expr) => {{
+        let mut found = None;
+        for _ in 0..3000 {
+            found = $condition;
+            if found.is_some() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        found.unwrap_or_else(|| panic!("timed out waiting for {}", $what))
+    }};
+}
+
+/// The names in `directory`; none when it is not there.
+fn names(directory: &Path) -> Vec<String> {
+    let entries = std::fs::read_dir(directory).into_iter().flatten();
+    let mut names: Vec<String> = entries.map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+    names.sort();
+    names
+}
+
+// The file packets of the flight side.
+
+fn start(seq: u32, size: u32, source: &[u8], destination: &[u8]) -> Vec<u8> {
+    let mut packet = FILE_PACKET.to_be_bytes().to_vec();
+    packet.push(0);
+    packet.extend(seq.to_be_bytes());
+    packet.extend(size.to_be_bytes());
+    for path in [source, destination] {
+        packet.push(path.len() as u8);
+        packet.extend(path);
+    }
+    packet
+}
+
+fn data(seq: u32, offset: u32, chunk: &[u8]) -> Vec<u8> {
+    let mut packet = FILE_PACKET.to_be_bytes().to_vec();
+    packet.push(1);
+    packet.extend(seq.to_be_bytes());
+    packet.extend(offset.to_be_bytes());
+    packet.extend((chunk.len() as u16).to_be_bytes());
+    packet.extend(chunk);
+    packet
+}
+
+/// The checksum of an end packet: the sum of the 32-bit words of the file.
+fn checksum(chunks: &[&[u8]]) -> u32 {
+    let mut whole = chunks.concat();
+    whole.resize(whole.len().div_ceil(4) * 4, 0);
+    whole.chunks(4).fold(0u32, |sum, word| sum.wrapping_add(u32::from_be_bytes(word.try_into().unwrap())))
+}
+
+fn end(seq: u32, chunks: &[&[u8]]) -> Vec<u8> {
+    let mut packet = FILE_PACKET.to_be_bytes().to_vec();
+    packet.push(2);
+    packet.extend(seq.to_be_bytes());
+    packet.extend(checksum(chunks).to_be_bytes());
+    packet
+}
+
+fn cancel(seq: u32) -> Vec<u8> {
+    let mut packet = FILE_PACKET.to_be_bytes().to_vec();
+    packet.push(3);
+    packet.extend(seq.to_be_bytes());
+    packet
+}
+
+/// N9-1: the name of an upload is the name on the spacecraft only. The copy on the GDS host has a
+/// generated name, and a path the file packet cannot carry is refused.
+#[tokio::test]
+async fn an_upload_is_staged_under_a_generated_name_or_refused_with_a_message() {
+    let server = Server::start("names", &[]).await;
+    let staging = server.store.join("uplink");
+    assert_eq!(server.post("/uplink/pause").await.0, 200);
+
+    // Names that would leave the staging directory if they were used as a path there.
+    let hostile = [
+        "../../n9-escape.bin",
+        "..\\..\\n9-escape.bin",
+        "/tmp/n9-escape.bin",
+        "C:\\n9\\n9-escape.bin",
+        "a/b/n9-escape.bin",
+        "~/n9-escape.bin",
+        &"n".repeat(150),
+        "n9 escape\u{202e}.bin",
+        "n9\nline.bin",
+    ];
+    for (at, name) in hostile.iter().enumerate() {
+        let destination = format!("n9-{at}.bin");
+        let (status, answer) = server.upload(&[("name", name), ("destination", &destination)], b"content").await;
+        assert_eq!((status, answer["destination"].as_str()), (200, Some(destination.as_str())), "{name:?}");
+    }
+    let staged = names(&staging);
+    assert_eq!(staged.len(), hostile.len());
+    for name in &staged {
+        let generated =
+            name.strip_prefix("up-").is_some_and(|rest| rest.chars().all(|c| c.is_ascii_hexdigit() || c == '-'));
+        assert!(generated, "{name:?} is not a generated name");
+    }
+    // Nothing else was written: the store holds the staging directory alone.
+    assert!(
+        names(&server.store).iter().all(|name| name == "uplink" || name == "downlink"),
+        "{:?}",
+        names(&server.store)
+    );
+    assert!(!Path::new("/tmp/n9-escape.bin").exists());
+
+    let long = "d".repeat(256);
+    let accented = "\u{e9}".repeat(128);
+    let long_name = format!("{}.bin", "n".repeat(250));
+    let long_source = "n".repeat(256 - staging.to_string_lossy().len() - 1);
+    let refused: [(&[(&str, &str)], &str); 19] = [
+        (&[("name", "")], "not a usable file name"),
+        (&[("name", "..")], "not a usable file name"),
+        (&[("name", ".")], "not a usable file name"),
+        (&[("name", "a/..")], "not a usable file name"),
+        (&[("name", "a/")], "not a usable file name"),
+        (&[("name", "nul\0.bin")], "not a usable file name"),
+        // The name is the destination in a directory: a control character is refused there.
+        (&[("name", "line\n.bin"), ("directory", "")], "destination path holds a control character"),
+        (&[("name", "a.bin")], "no destination on the spacecraft is given"),
+        (&[("name", "a.bin"), ("destination", "d\0.bin")], "destination path holds a control character"),
+        (&[("name", "a.bin"), ("destination", "d\x1f.bin")], "destination path holds a control character"),
+        (&[("name", "a.bin"), ("destination", "d\x7f.bin")], "destination path holds a control character"),
+        (&[("name", "a.bin"), ("destination", "dir/")], "names no file"),
+        (&[("name", "a.bin"), ("destination", "dir/.")], "names no file"),
+        (&[("name", "a.bin"), ("destination", "dir/..")], "names no file"),
+        (&[("name", "a.bin"), ("destination", "..")], "names no file"),
+        (
+            &[("name", "a.bin"), ("destination", &long)],
+            "destination path is 256 bytes long in UTF-8; the file packet carries at most 255",
+        ),
+        // 128 characters, 256 bytes: the limit counts bytes.
+        (&[("name", "a.bin"), ("destination", &accented)], "destination path is 256 bytes long"),
+        (&[("name", &long_name), ("directory", "/d")], "destination path is 257 bytes long"),
+        // The source path that is sent is the name in the uplink directory of the GDS.
+        (
+            &[("name", &long_source), ("destination", "a.bin")],
+            "is 256 bytes long in UTF-8; the file packet carries at most 255",
+        ),
+    ];
+    for (query, message) in refused {
+        let (status, answer) = server.upload(query, b"x").await;
+        assert!(status == 422 && answer.as_str().unwrap().contains(message), "{query:?}: {status} {answer}");
+    }
+    assert_eq!(names(&staging), staged, "a refused upload wrote a file");
+    assert_eq!(server.upload(&[("name", "s.bin"), ("destination", "s.bin"), ("packets", "1,x")], b"x").await.0, 422);
+
+    // At the limit: accepted as given, not cut, with a notice for the characters outside ASCII.
+    let limit = format!("{}a", "\u{e9}".repeat(127));
+    let (status, answer) = server.upload(&[("name", "a.bin"), ("destination", &limit)], b"x").await;
+    assert_eq!((status, answer["destination"].as_str()), (200, Some(limit.as_str())));
+    assert!(answer["notice"].is_string(), "{answer}");
+    let (_, plain) = server.upload(&[("name", "n9 with space.txt"), ("directory", "")], b"x").await;
+    assert_eq!((plain["destination"].as_str(), &plain["notice"]), (Some("n9 with space.txt"), &Value::Null));
+    assert!(server.sent().is_empty(), "a paused queue sent a packet");
+    server.healthy();
+}
+
+/// FIL-2, FIL-3: what a flight side can send wrongly. Each case ends as a transfer in the expected
+/// state or as a report, and nothing faults.
+#[tokio::test]
+async fn downlink_packets_that_are_wrong_are_reported_and_leave_no_file_outside_the_directory() {
+    let server = Server::start("downlink", &[("timeout", "1.5")]).await;
+    let (a, b, c) = (&[b'A'; 300][..], &[b'B'; 300][..], &[b'C'; 77][..]);
+    let whole = [a, b, c];
+    let mut corrupt = b.to_vec();
+    corrupt[0] = b'X';
+    let good = start(0, 677, b"/src/good.bin", b"good.bin");
+    type Case<'a> = (&'a str, Vec<Vec<u8>>, Option<(&'a str, &'a str)>, Option<&'a str>);
+    let cases: Vec<Case> = vec![
+        // (what, packets, the transfer expected and its state, text expected in a report)
+        (
+            "a good file",
+            vec![good.clone(), data(1, 0, a), data(2, 300, b), data(3, 600, c), end(4, &whole)],
+            Some(("good.bin", "finished")),
+            None,
+        ),
+        ("data without a start", vec![data(1, 0, a)], None, Some("data packet without a transfer")),
+        ("end without a start", vec![end(2, &[a])], None, Some("end packet without a transfer")),
+        ("cancel without a start", vec![cancel(3)], None, Some("cancel packet without a transfer")),
+        (
+            "unknown file packet type",
+            vec![[&FILE_PACKET.to_be_bytes()[..], &[9, 0, 0, 0, 0]].concat()],
+            None,
+            Some("unknown file packet type 9"),
+        ),
+        ("truncated start", vec![good[..11].to_vec()], None, Some("truncated file packet")),
+        ("truncated data", vec![data(1, 0, a)[..9].to_vec()], None, Some("truncated file packet")),
+        (
+            "data shorter than its length",
+            vec![data(1, 0, a)[..308].to_vec()],
+            None,
+            Some("says 300 bytes and holds 295"),
+        ),
+        ("truncated end", vec![end(1, &[a])[..8].to_vec()], None, Some("truncated file packet")),
+        ("bytes after an end packet", vec![[end(1, &[a]), b"x".to_vec()].concat()], None, Some("after the end")),
+        ("empty file packet", vec![FILE_PACKET.to_be_bytes().to_vec()], None, Some("truncated file packet")),
+        (
+            "duplicated data",
+            vec![
+                start(0, 677, b"s", b"dup.bin"),
+                data(1, 0, a),
+                data(1, 0, a),
+                data(2, 300, b),
+                data(3, 600, c),
+                end(4, &whole),
+            ],
+            Some(("dup.bin", "finished")),
+            Some("duplicated or out of order"),
+        ),
+        (
+            "out-of-order data",
+            vec![start(0, 677, b"s", b"order.bin"), data(2, 300, b), data(1, 0, a), data(3, 600, c), end(4, &whole)],
+            Some(("order.bin", "finished")),
+            Some("duplicated or out of order"),
+        ),
+        (
+            "a lost data packet",
+            vec![start(0, 677, b"s", b"lost.bin"), data(1, 0, a), data(3, 600, c), end(4, &whole)],
+            Some(("lost.bin", "failed")),
+            Some("packets were lost"),
+        ),
+        (
+            "corrupted data",
+            vec![
+                start(0, 677, b"s", b"corrupt.bin"),
+                data(1, 0, a),
+                data(2, 300, &corrupt),
+                data(3, 600, c),
+                end(4, &whole),
+            ],
+            Some(("corrupt.bin", "failed")),
+            None,
+        ),
+        (
+            "data past the file size",
+            vec![start(0, 10, b"s", b"past.bin"), data(1, 0, a), end(2, &[a])],
+            Some(("past.bin", "failed")),
+            Some("ends after the file size"),
+        ),
+        // Fewer bytes than announced, as `SendPartial` sends: finished.
+        (
+            "a file shorter than announced",
+            vec![start(0, 677, b"s", b"short.bin"), data(1, 0, a), end(2, &[a])],
+            Some(("short.bin", "finished")),
+            None,
+        ),
+        (
+            "a canceled file",
+            vec![start(0, 677, b"s", b"cancel.bin"), data(1, 0, a), cancel(2)],
+            Some(("cancel.bin", "canceled")),
+            None,
+        ),
+        (
+            "a start during a transfer",
+            vec![
+                start(0, 677, b"s", b"first.bin"),
+                data(1, 0, a),
+                start(0, 77, b"s", b"second.bin"),
+                data(1, 0, c),
+                end(2, &[c]),
+            ],
+            Some(("first.bin", "failed")),
+            Some("start packet during a transfer"),
+        ),
+        (
+            "a name outside the storage",
+            vec![start(0, 77, b"s", b"../../../outside.bin"), data(1, 0, c), end(2, &[c])],
+            Some((".._.._.._outside.bin", "finished")),
+            None,
+        ),
+        // A name that ends as a file being received once did is a file like any other.
+        (
+            "a name that ends in .part",
+            vec![start(0, 77, b"s", b"q.part"), data(1, 0, c), end(2, &[c])],
+            Some(("q.part", "finished")),
+            None,
+        ),
+        ("an unusable name", vec![start(0, 77, b"s", b".."), data(1, 0, c), end(2, &[c])], Some(("", "failed")), None),
+        ("an empty name", vec![start(0, 77, b"s", b""), data(1, 0, c), end(2, &[c])], Some(("", "failed")), None),
+    ];
+    for (what, packets, expected, report) in cases {
+        for packet in &packets {
+            server.gds.receive(packet).await;
+        }
+        let reports = server.gds.records(&["fprime.file.problem", "gds.decode_error"]).await;
+        let texts: Vec<String> = reports.iter().map(|r| r.body.to_string()).collect();
+        let mut reason = Value::Null;
+        if let Some((name, state)) = expected {
+            let transfers = server.downlinks().await;
+            let found = transfers.iter().rev().find(|t| t["name"] == name && t["state"] == state);
+            reason = found.unwrap_or_else(|| panic!("{what}: no {state} transfer named {name:?} in {transfers:?}"))
+                ["reason"]
+                .clone();
+        }
+        if let Some(report) = report {
+            assert!(texts.iter().any(|text| text.contains(report)), "{what}: no report with {report:?} in {texts:?}");
+        }
+        // A transfer that did not end well says why, by its reason or by a report.
+        let ended_well = expected.is_none_or(|(_, state)| state == "finished" || state == "canceled");
+        assert!(ended_well || reason.is_string() || report.is_some(), "{what}: no reason");
+        server.healthy();
+    }
+
+    // Every file received whole is directly inside the downlink directory; nothing is left of a failed
+    // or canceled one, which nothing would list.
+    let downlink = server.store.join("downlink");
+    let mut expected = vec![
+        ".._.._.._outside.bin",
+        ".partial",
+        "dup.bin",
+        "good.bin",
+        "order.bin",
+        "q.part",
+        "second.bin",
+        "short.bin",
+    ];
+    expected.sort();
+    assert_eq!(names(&downlink), expected);
+    assert_eq!(names(&downlink.join(".partial")), Vec::<String>::new());
+    let (_, listing) = server.get("/downlink").await;
+    let listed: Vec<&str> = listing["files"].as_array().unwrap().iter().map(|f| f["name"].as_str().unwrap()).collect();
+    assert_eq!(listed, [&expected[..1], &expected[2..]].concat());
+    assert_eq!(server.get("/downlink/.partial").await.0, 404);
+    let part = server.http.get(format!("{}/downlink/q.part", server.api)).send().await.unwrap();
+    assert_eq!((part.status().as_u16(), part.bytes().await.unwrap().as_ref()), (200, c));
+    assert!(!server.store.join("outside.bin").exists() && !server.store.parent().unwrap().join("outside.bin").exists());
+    // Reordered and duplicated data gives the right file.
+    for name in ["good.bin", "dup.bin", "order.bin"] {
+        assert_eq!(std::fs::read(downlink.join(name)).unwrap(), whole.concat(), "{name}");
+    }
+
+    // A download of a path outside the directory, or of a link, is refused; the file itself is an attachment.
+    for path in ["/downlink/..%2F..%2Groundkit.db", "/downlink/%2Fetc%2Fpasswd", "/downlink/..", "/downlink/nothing"] {
+        assert_eq!(server.get(path).await.0, 404, "{path}");
+    }
+    std::os::unix::fs::symlink("/etc/passwd", downlink.join("link.bin")).unwrap();
+    assert_eq!(server.get("/downlink/link.bin").await.0, 404);
+    std::fs::remove_file(downlink.join("link.bin")).unwrap();
+    let response = server.http.get(format!("{}/downlink/good.bin", server.api)).send().await.unwrap();
+    let header = |name: &str| response.headers()[name].to_str().unwrap().to_string();
+    assert!(header("content-disposition").starts_with("attachment"));
+    assert_eq!(
+        (header("x-content-type-options"), header("content-type")),
+        ("nosniff".into(), "application/octet-stream".into())
+    );
+    assert_eq!(response.bytes().await.unwrap(), whole.concat());
+    let (_, listing) = server.get("/downlink").await;
+    assert_eq!(listing["directory"], downlink.to_string_lossy().as_ref());
+
+    // FIL-2: a downlink without data ends as failed, with the reason.
+    for packet in [start(0, 677, b"s", b"timeout.bin"), data(1, 0, a)] {
+        server.gds.receive(&packet).await;
+    }
+    let timed = wait_for!("the time-out", {
+        server.downlinks().await.into_iter().find(|t| t["name"] == "timeout.bin" && t["state"] == "failed")
+    });
+    assert!(timed["reason"].is_string(), "{timed}");
+    assert_eq!(names(&downlink.join(".partial")), Vec::<String>::new());
+
+    // File content is in files only: no record holds a file packet.
+    assert!(server.gds.records(&["fprime.file.packet"]).await.is_empty());
+    let progress = server.gds.records(&["fprime.file.downlink"]).await;
+    assert!(!progress.is_empty() && progress.iter().all(|r| r.entity.is_some()));
+    server.healthy();
+}
+
+/// FIL-1 against a flight side that reads: cancel one file, pause during another, a cancel packet by
+/// hand, and a list of packets. What is checked is what went on the link.
+#[tokio::test]
+async fn cancel_pause_and_a_list_of_packets_put_the_expected_packets_on_the_link() {
+    let server = Server::start("control", &[("cooldown", "0.02")]).await;
+    let cancels = || {
+        server
+            .sent()
+            .iter()
+            .filter(|p| p[0] == 3)
+            .map(|p| u32::from_be_bytes(p[1..5].try_into().unwrap()))
+            .collect::<Vec<_>>()
+    };
+    // A cancel packet sent by hand has packet index 0, whatever went before.
+    let by_hand = |count: usize| {
+        let server = &server;
+        async move {
+            let (status, answer) = server.post("/uplink/cancel-packet").await;
+            assert_eq!((status, &answer["sequence"]), (200, &json!(0)));
+            wait_for!("the cancel packet", (cancels().len() == count).then_some(()));
+            assert_eq!(cancels().last(), Some(&0));
+        }
+    };
+    by_hand(1).await;
+
+    assert_eq!(server.post("/uplink/pause").await.0, 200);
+    for (name, size) in [("a.bin", 50_000), ("b.bin", 50_000), ("c.bin", 600)] {
+        let destination = format!("/flight/{name}");
+        assert_eq!(server.upload(&[("name", name), ("destination", &destination)], &vec![7; size]).await.0, 200);
+    }
+    assert_eq!(server.post("/uplink/resume").await.0, 200);
+    wait_for!("a.bin to start", (server.uplink("a.bin").await["done"].as_u64() > Some(0)).then_some(()));
+    // Refused while a file is being sent: the flight side would drop the rest of it.
+    assert_eq!(server.post("/uplink/cancel-packet").await.0, 409);
+    assert_eq!(cancels().len(), 1);
+    let id = server.uplink("a.bin").await["id"].as_str().unwrap().to_string();
+    assert_eq!(server.post(&format!("/uplink/{id}/cancel")).await.0, 200);
+    wait_for!("a.bin to be canceled", (server.uplink("a.bin").await["state"] == "canceled").then_some(()));
+    wait_for!("b.bin to start", (server.uplink("b.bin").await["done"].as_u64() > Some(0)).then_some(()));
+    assert_eq!(server.post("/uplink/pause").await.0, 200);
+    wait_for!("b.bin to be canceled", (server.uplink("b.bin").await["state"] == "canceled").then_some(()));
+    // Each ended with a cancel packet on the link that carries its packet index; the next file waits.
+    wait_for!("the cancel packets of the two files", (cancels().len() == 3).then_some(()));
+    assert!(cancels()[1] > 0 && cancels()[2] > 0, "{:?}", cancels());
+    let (_, queue) = server.get("/uplink").await;
+    assert_eq!((&queue["paused"], &server.uplink("c.bin").await["state"]), (&json!(true), &json!("queued")));
+    by_hand(4).await;
+
+    assert_eq!(server.post("/uplink/resume").await.0, 200);
+    wait_for!("c.bin to end", (server.uplink("c.bin").await["state"] == "sent").then_some(()));
+    let sent = server.sent();
+    let kinds: Vec<u8> = sent.iter().map(|p| p[0]).collect();
+    let count = |kind: u8| kinds.iter().filter(|k| **k == kind).count();
+    assert_eq!((count(0), count(3), count(2)), (3, 4, 1), "{kinds:?}");
+    // c.bin: start, three data packets of 256, 256 and 88 bytes, end; numbered from 0.
+    let last: Vec<&Vec<u8>> = sent.iter().rev().take(5).rev().collect();
+    assert_eq!(last.iter().map(|p| p[0]).collect::<Vec<_>>(), [0, 1, 1, 1, 2]);
+    assert_eq!(
+        last.iter().map(|p| u32::from_be_bytes(p[1..5].try_into().unwrap())).collect::<Vec<_>>(),
+        [0, 1, 2, 3, 4]
+    );
+    assert_eq!(last[1..4].iter().map(|p| p.len() - 11).collect::<Vec<_>>(), [256, 256, 88]);
+    by_hand(5).await;
+
+    // A list of data packets, numbered from 1: packet `n` is the chunk at `(n - 1) * 256`, in the order
+    // of the sorted list, and the file ends at the first one beyond its end.
+    let selected: Vec<u8> = (0..2000u32).map(|n| (n * 7 % 251) as u8).collect();
+    for (number, (packets, typed)) in
+        [(vec![1, 3, 8], "8, 1,3,3"), (vec![2, 9, 3], "2,9,3"), (vec![8], "8")].into_iter().enumerate()
+    {
+        let before = server.sent().len();
+        let destination = format!("/flight/s{number}.bin");
+        let query = [("name", "s.bin"), ("destination", destination.as_str()), ("packets", typed)];
+        assert_eq!(server.upload(&query, &selected).await.0, 200);
+        wait_for!(
+            "s.bin to end",
+            (server.uplink("s.bin").await["destination"] == destination.as_str()
+                && server.uplink("s.bin").await["state"] == "sent")
+                .then_some(())
+        );
+        let sent = server.sent()[before..].to_vec();
+        let mut sorted = packets.clone();
+        sorted.sort();
+        let wanted: Vec<(u32, &[u8])> = sorted
+            .iter()
+            .map(|n| (n - 1) * 256)
+            .take_while(|offset| *offset < selected.len())
+            .map(|offset| (offset as u32, &selected[offset..selected.len().min(offset + 256)]))
+            .collect();
+        let kinds: Vec<u8> = sent.iter().map(|p| p[0]).collect();
+        assert_eq!(kinds, [vec![0], vec![1; wanted.len()], vec![2]].concat(), "{typed}");
+        let chunks: Vec<(u32, &[u8])> = sent[1..sent.len() - 1]
+            .iter()
+            .map(|p| (u32::from_be_bytes(p[5..9].try_into().unwrap()), &p[11..]))
+            .collect();
+        assert_eq!(chunks, wanted, "{typed}");
+        let sum = checksum(&wanted.iter().map(|(_, chunk)| *chunk).collect::<Vec<_>>());
+        assert_eq!(sent.last().unwrap()[5..9], sum.to_be_bytes(), "{typed}");
+        assert_eq!(server.uplink("s.bin").await["packets"], json!(sorted), "{typed}");
+    }
+    // No file content is in the record store, and each progress record has its entity.
+    assert!(server.gds.records(&["fprime.file.packet"]).await.is_empty());
+    let progress = server.gds.records(&["fprime.file.uplink"]).await;
+    assert!(!progress.is_empty() && progress.iter().all(|r| r.entity.is_some()));
+    server.healthy();
+}
+
+/// A transfer the flight side forges: a start packet that announces the largest file and a few bytes
+/// near its end. The ground neither reads the hole back to check it nor holds it to serve it, what is
+/// left of a transfer is never served, and a link where the file goes is not written through.
+#[tokio::test]
+async fn a_huge_sparse_downlink_costs_what_was_sent_and_a_part_is_neither_followed_nor_served() {
+    let server = Server::start("huge", &[]).await;
+    let downlink = server.store.join("downlink");
+    std::fs::create_dir_all(&downlink).unwrap();
+    // Another user of the machine put a link where the file is written.
+    let victim = server.store.join("victim.txt");
+    std::fs::write(&victim, "untouched").unwrap();
+    let partial = downlink.join(".partial");
+    std::fs::create_dir_all(&partial).unwrap();
+    std::os::unix::fs::symlink(&victim, partial.join("huge.bin")).unwrap();
+
+    let (size, tail) = (u32::MAX, b"tail");
+    let at = size - 7; // a multiple of 4: the checksum of the file is that of these bytes
+    let mut last = end(2, &[tail]);
+    for packet in [start(0, size, b"s", b"huge.bin"), data(1, at, tail)] {
+        server.gds.receive(&packet).await;
+    }
+    wait_for!("the data", server.downlinks().await.into_iter().find(|t| t["done"] == u64::from(at) + 4));
+    assert_eq!(std::fs::read_to_string(&victim).unwrap(), "untouched");
+    assert!(!std::fs::symlink_metadata(partial.join("huge.bin")).unwrap().is_symlink());
+    // In progress: the file is there, and is neither listed nor served.
+    let (_, listing) = server.get("/downlink").await;
+    assert_eq!(listing["files"], json!([]));
+    for path in ["/downlink/huge.bin", "/downlink/.partial", "/downlink/.partial%2Fhuge.bin"] {
+        assert_eq!(server.get(path).await.0, 404, "{path}");
+    }
+
+    server.gds.receive(&last).await;
+    let ended = wait_for!("the end", server.downlinks().await.into_iter().find(|t| t["state"] != "transferring"));
+    assert_eq!((&ended["state"], &ended["reason"]), (&json!("finished"), &Value::Null));
+    // Served as it is read: the length is known and nothing of it is held.
+    let response = server.http.get(format!("{}/downlink/huge.bin", server.api)).send().await.unwrap();
+    assert_eq!(response.status(), 200);
+    assert_eq!(response.content_length(), Some(u64::from(at) + 4));
+    drop(response);
+
+    // Bytes before those written and bytes written twice: the checksum stays that of the file, and the
+    // file is not read back to find it.
+    let (first, again) = (b"head", b"TAIL");
+    let packets = [start(0, size, b"s", b"back.bin"), data(1, at, tail), data(2, 0, first), data(3, at, again)];
+    for packet in packets.iter().chain([&end(4, &[first, again])]) {
+        server.gds.receive(packet).await;
+    }
+    let back = wait_for!("the file written backwards", {
+        server.downlinks().await.into_iter().find(|t| t["name"] == "back.bin" && t["state"] != "transferring")
+    });
+    assert_eq!((&back["state"], &back["reason"]), (&json!("finished"), &Value::Null));
+
+    // A byte written twice with a wrong checksum is still found.
+    last.truncate(last.len() - 4);
+    last.extend(1u32.to_be_bytes());
+    for packet in [start(0, 8, b"s", b"twice.bin"), data(1, 0, tail), data(2, 0, tail), last] {
+        server.gds.receive(&packet).await;
+    }
+    let twice = wait_for!("the second", {
+        server.downlinks().await.into_iter().find(|t| t["destination"] == "twice.bin" && t["state"] == "failed")
+    });
+    assert!(twice["reason"].as_str().unwrap().contains("checksum"), "{twice}");
+    server.healthy();
+}
+
+/// The time between two packets does not delay a cancel or a pause.
+#[tokio::test]
+async fn a_cancel_and_a_pause_do_not_wait_for_the_cooldown() {
+    let server = Server::start("cooldown", &[("cooldown", "600")]).await;
+    for name in ["a.bin", "b.bin"] {
+        assert_eq!(server.upload(&[("name", name), ("destination", name)], &[7; 600]).await.0, 200);
+    }
+    wait_for!("a.bin to start", (server.uplink("a.bin").await["state"] == "transferring").then_some(()));
+    let id = server.uplink("a.bin").await["id"].as_str().unwrap().to_string();
+    assert_eq!(server.post(&format!("/uplink/{id}/cancel")).await.0, 200);
+    wait_for!("a.bin to be canceled", (server.uplink("a.bin").await["state"] == "canceled").then_some(()));
+    wait_for!("b.bin to start", (server.uplink("b.bin").await["state"] == "transferring").then_some(()));
+    assert_eq!(server.post("/uplink/pause").await.0, 200);
+    wait_for!("b.bin to be canceled", (server.uplink("b.bin").await["state"] == "canceled").then_some(()));
+    // A time between two packets that no clock can add to now is refused.
+    let (status, message) = server.upload(&[("name", "c.bin"), ("destination", "c"), ("cooldown", "1e19")], b"x").await;
+    assert!(status == 422 && message.as_str().unwrap().contains("cooldown"), "{status} {message}");
+    // Nor does the stop of the GDS: the uplink ends the file itself, it is not left to be aborted.
+    assert_eq!(server.post("/uplink/resume").await.0, 200);
+    assert_eq!(server.upload(&[("name", "d.bin"), ("destination", "d.bin")], &[7; 600]).await.0, 200);
+    wait_for!("d.bin to start", (server.uplink("d.bin").await["state"] == "transferring").then_some(()));
+    server.gds.core.stop().await.unwrap();
+    assert_eq!(server.uplink("d.bin").await["state"], "canceled");
+    server.healthy();
+}
+
+/// The content of an upload goes to its staged copy as it arrives, and a transfer is in the queue only
+/// once that copy is whole: an upload that stops, is too large or cannot be staged leaves nothing.
+#[tokio::test]
+async fn an_upload_that_does_not_end_well_leaves_no_file_and_no_transfer() {
+    use tokio::io::AsyncWriteExt;
+    let server = Server::start("staging", &[("max-upload-bytes", "100")]).await;
+    let staging = server.store.join("uplink");
+    assert_eq!(server.post("/uplink/pause").await.0, 200);
+    let empty = || async {
+        let (_, queue) = server.get("/uplink").await;
+        (queue["files"] == json!([]) && names(&staging).is_empty()).then_some(())
+    };
+
+    // Half of a file, then the client goes away.
+    let address = server.api.strip_prefix("http://").unwrap().split('/').next().unwrap().to_string();
+    let mut client = tokio::net::TcpStream::connect(&address).await.unwrap();
+    let head = format!(
+        "POST /api/v1/files/uplink?name=a.bin&destination=a.bin HTTP/1.1\r\nHost: {address}\r\nContent-Length: 80\r\n\r\n"
+    );
+    client.write_all(&[head.as_bytes(), &[7; 40]].concat()).await.unwrap();
+    wait_for!("the half on the disk", {
+        let staged = names(&staging);
+        staged.first().filter(|name| std::fs::metadata(staging.join(name)).unwrap().len() == 40).map(|_| ())
+    });
+    assert_eq!(server.get("/uplink").await.1["files"], json!([]));
+    drop(client);
+    wait_for!("the half to be removed", empty().await);
+
+    let (status, message) = server.upload(&[("name", "a.bin"), ("destination", "a.bin")], &[7; 101]).await;
+    assert!(status == 413 && message.as_str().unwrap().contains("100 bytes"), "{status} {message}");
+    wait_for!("nothing of the large file", empty().await);
+    // A file announced as too large is refused before any of it is read: nothing was staged.
+    assert_eq!(server.announce(5000).await, "HTTP/1.1 413");
+    assert!(names(&staging).is_empty());
+
+    // The directory cannot be written: refused, and no transfer was ever in the queue.
+    std::fs::remove_dir(&staging).unwrap();
+    std::fs::write(&staging, "a file").unwrap();
+    assert_eq!(server.upload(&[("name", "a.bin"), ("destination", "a.bin")], b"content").await.0, 500);
+    assert_eq!(server.get("/uplink").await.1["files"], json!([]));
+    assert!(server.gds.records(&["fprime.file.uplink"]).await.is_empty());
+    server.healthy();
+}
+
+/// The files that wait to be sent are copies on the disk of the GDS: their number is bounded.
+#[tokio::test]
+async fn an_upload_is_refused_when_the_queue_is_full() {
+    let server = Server::start("full", &[]).await;
+    server.post("/uplink/pause").await;
+    let upload = || server.upload(&[("name", "a.bin"), ("destination", "/a.bin")], b"content");
+    for _ in 0..100 {
+        assert_eq!(upload().await.0, 200);
+    }
+    let (status, message) = upload().await;
+    assert_eq!(status, 429);
+    assert!(message.as_str().unwrap().contains("100 files wait"), "{message}");
+    assert_eq!(names(&server.store.join("uplink")).len(), 100);
+    // One that is removed makes room.
+    let id = server.uplink("a.bin").await["id"].as_str().unwrap().to_string();
+    assert_eq!(server.post(&format!("/uplink/{id}/cancel")).await.0, 200);
+    assert_eq!(upload().await.0, 200);
+    server.healthy();
+}
+
+/// So is their size, and a file announced as more than the room left is refused before any of it is read.
+#[tokio::test]
+async fn an_upload_announced_as_more_than_the_queue_has_room_for_is_refused_at_once() {
+    let room = 1 << 30;
+    let server = Server::start("room", &[("max-upload-bytes", &room.to_string())]).await;
+    server.post("/uplink/pause").await;
+    assert_eq!(server.upload(&[("name", "a.bin"), ("destination", "/a.bin")], b"content").await.0, 200);
+    assert_eq!(server.announce(room).await, "HTTP/1.1 429");
+    assert_eq!(names(&server.store.join("uplink")).len(), 1);
+    assert_eq!(server.announce(room + 1).await, "HTTP/1.1 413");
+    server.healthy();
+}

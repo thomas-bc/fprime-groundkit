@@ -1,0 +1,257 @@
+use groundkit_core::testing::conformance::{persistence_conformance, storage_conformance_with};
+use groundkit_core::{Error, KindSpec, Query, Record, Storage, StorageConfig, Timestamp};
+use groundkit_storage_sqlite::SqliteStorage;
+use std::sync::Arc;
+
+fn make() -> Arc<dyn Storage> {
+    Arc::new(SqliteStorage::default())
+}
+
+fn config(dir: &tempfile::TempDir) -> StorageConfig {
+    let kinds = vec![KindSpec::new("t.sample", "")];
+    StorageConfig { database: Some(dir.path().join("gds.db")), kinds, ..Default::default() }
+}
+
+fn record(seq: u64, run: u32) -> Record {
+    Record {
+        seq,
+        run,
+        ground_time: Timestamp(seq as i64),
+        kind: "t.sample".into(),
+        flight_time: Some(groundkit_core::FlightTime { base: 2, context: 1, seconds: u32::MAX, microseconds: 999_999 }),
+        id: Some(u32::MAX),
+        entity: Some("e".into()),
+        stored: true,
+        raw: groundkit_core::bytes::Bytes::from_static(&[0, 255]),
+        meta: groundkit_core::PacketMeta::default()
+            .with("vc", groundkit_core::MetaValue::U64(u64::MAX))
+            .with("station", groundkit_core::MetaValue::Text("x".into())),
+        body: serde_json::json!({"big": "18446744073709551615", "nested": {"list": [1, 2.5, null, "é", 12.040816307067871, 1e-320, 0.1]}}),
+    }
+}
+
+#[tokio::test]
+async fn sqlite_storage_conforms() {
+    let dir = tempfile::tempdir().unwrap();
+    storage_conformance_with(make, config(&dir)).await;
+}
+
+#[tokio::test]
+async fn sqlite_storage_keeps_runs_dictionaries_and_reservations() {
+    let dir = tempfile::tempdir().unwrap();
+    persistence_conformance(make, config(&dir)).await;
+}
+
+#[tokio::test]
+async fn the_database_is_in_the_log_directory_unless_a_file_is_given() {
+    let dir = tempfile::tempdir().unwrap();
+    let storage = make();
+    storage.open(&StorageConfig { run_dir: Some(dir.path().into()), ..Default::default() }).await.unwrap();
+    assert!(dir.path().join("gds.db").is_file());
+    let nowhere = make().open(&StorageConfig::default()).await.unwrap_err();
+    assert!(matches!(nowhere, Error::Config(_)), "{nowhere}");
+}
+
+#[tokio::test]
+async fn every_field_of_a_record_is_read_back_as_written() {
+    let dir = tempfile::tempdir().unwrap();
+    let storage = make();
+    let run = storage.open(&config(&dir)).await.unwrap();
+    let written = record(run.first_seq, run.run);
+    storage.append(std::slice::from_ref(&written)).await.unwrap();
+    assert_eq!(storage.query(&Query { limit: 10, ..Default::default() }).await.unwrap().records, [written]);
+}
+
+#[tokio::test]
+async fn a_database_in_use_is_refused_and_read_only_changes_no_byte() {
+    let dir = tempfile::tempdir().unwrap();
+    let storage = make();
+    let run = storage.open(&config(&dir)).await.unwrap();
+    storage.append(&[record(run.first_seq, run.run)]).await.unwrap();
+    // A second GDS on the same file (STO-10).
+    let second = make().open(&config(&dir)).await.unwrap_err().to_string();
+    assert!(second.ends_with("the database is in use by another GDS"), "{second}");
+    storage.close().await.unwrap();
+    drop(storage);
+
+    let path = dir.path().join("gds.db");
+    let files = || {
+        let mut names: Vec<_> = std::fs::read_dir(dir.path()).unwrap().map(|e| e.unwrap().file_name()).collect();
+        names.sort();
+        names
+    };
+    assert_eq!(files(), ["gds.db", "gds.db.lock"], "a closed database is one file and its lock");
+    let before = std::fs::read(&path).unwrap();
+    let read_only = make();
+    read_only.open(&StorageConfig { read_only: true, ..config(&dir) }).await.unwrap();
+    assert_eq!(read_only.query(&Query { limit: 10, ..Default::default() }).await.unwrap().records.len(), 1);
+    assert!(read_only.reserve(5_000_000).await.is_ok(), "ignored, not written");
+    read_only.close().await.unwrap();
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+    assert_eq!(files(), ["gds.db", "gds.db.lock"], "read-only creates no file");
+
+    // Read-only needs a database that exists and holds a run.
+    let missing = StorageConfig { read_only: true, database: Some(dir.path().join("none.db")), ..Default::default() };
+    assert!(make().open(&missing).await.unwrap_err().to_string().ends_with("no such database"));
+    assert!(!dir.path().join("none.db").exists());
+}
+
+#[tokio::test]
+async fn a_file_that_is_not_a_database_is_refused_by_name_and_left_as_it_is() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("gds.db");
+    std::fs::write(&path, b"not a database, but long enough to be read as a header ".repeat(40)).unwrap();
+    let before = std::fs::read(&path).unwrap();
+    for read_only in [false, true] {
+        let refused = make().open(&StorageConfig { read_only, ..config(&dir) }).await.unwrap_err().to_string();
+        assert!(refused.contains("gds.db"), "{refused}");
+        assert_eq!(std::fs::read(&path).unwrap(), before);
+    }
+}
+
+#[tokio::test]
+async fn a_database_of_a_newer_gds_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let storage = make();
+    storage.open(&config(&dir)).await.unwrap();
+    storage.close().await.unwrap();
+    drop(storage);
+    let conn = rusqlite::Connection::open(dir.path().join("gds.db")).unwrap();
+    conn.execute("UPDATE meta SET value = 99 WHERE key = 'schema_version'", []).unwrap();
+    drop(conn);
+    for read_only in [false, true] {
+        let refused = make().open(&StorageConfig { read_only, ..config(&dir) }).await.unwrap_err().to_string();
+        assert!(refused.contains("written by a newer GDS (schema 99"), "{refused}");
+    }
+}
+
+#[tokio::test]
+async fn a_large_history_is_paged_without_reading_it_all() {
+    let dir = tempfile::tempdir().unwrap();
+    let storage = make();
+    let run = storage.open(&config(&dir)).await.unwrap();
+    let batch: Vec<Record> = (0..20_000).map(|n| record(run.first_seq + n, run.run)).collect();
+    storage.append(&batch).await.unwrap();
+    let started = std::time::Instant::now();
+    let mut after = None;
+    let mut pages = 0;
+    for _ in 0..5 {
+        let page = storage.query(&Query { limit: 100, after_seq: after, ..Default::default() }).await.unwrap();
+        assert_eq!(page.records.len(), 100);
+        after = page.next;
+        pages += 1;
+    }
+    assert_eq!((pages, after), (5, Some(run.first_seq + 499)));
+    assert!(started.elapsed() < std::time::Duration::from_secs(2), "{:?}", started.elapsed());
+    assert_eq!(storage.latest(&Query { limit: 10, ..Default::default() }).await.unwrap().records.len(), 1);
+}
+
+#[tokio::test]
+async fn a_filter_that_matches_little_reads_a_bounded_number_of_rows_a_page() {
+    let dir = tempfile::tempdir().unwrap();
+    let storage = make();
+    let kinds = vec![KindSpec { text_fields: &["/text"], ..KindSpec::new("t.sample", "") }];
+    let run = storage.open(&StorageConfig { kinds, ..config(&dir) }).await.unwrap();
+    // More rows than one page reads; only the last matches.
+    let total = 100_050;
+    let small = |n: u64| Record {
+        seq: run.first_seq + n,
+        run: run.run,
+        ground_time: Timestamp(n as i64),
+        kind: "t.sample".into(),
+        flight_time: None,
+        id: None,
+        entity: None,
+        stored: true,
+        raw: Default::default(),
+        meta: Default::default(),
+        body: serde_json::json!({"text": if n + 1 == total { "needle" } else { "hay" }}),
+    };
+    for start in (0..total).step_by(10_000) {
+        let batch: Vec<Record> = (start..total.min(start + 10_000)).map(small).collect();
+        storage.append(&batch).await.unwrap();
+    }
+    let needle = |after_seq| Query { text: Some("needle".into()), limit: 10, after_seq, ..Default::default() };
+    // The first page stops after 100,000 rows: nothing found yet, and a cursor to go on from.
+    let first = storage.query(&needle(None)).await.unwrap();
+    assert_eq!((first.records.len(), first.next), (0, Some(run.first_seq + 99_999)));
+    let second = storage.query(&needle(first.next)).await.unwrap();
+    assert_eq!((second.records.len(), second.next), (1, None));
+    assert_eq!(second.records[0].seq, run.first_seq + total - 1);
+}
+
+#[tokio::test]
+async fn a_damaged_database_is_refused_by_name_and_left_as_it_is() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("gds.db");
+    let storage = make();
+    let run = storage.open(&config(&dir)).await.unwrap();
+    let batch: Vec<Record> = (0..2_000).map(|n| record(run.first_seq + n, run.run)).collect();
+    storage.append(&batch).await.unwrap();
+    storage.close().await.unwrap();
+    drop(storage);
+    // Pages of the middle of the file, overwritten: the header and the schema are intact.
+    let mut bytes = std::fs::read(&path).unwrap();
+    let middle = bytes.len() / 2 / 4096 * 4096;
+    bytes[middle..middle + 8 * 4096].fill(0xA5);
+    std::fs::write(&path, &bytes).unwrap();
+    for read_only in [false, true] {
+        let refused = make().open(&StorageConfig { read_only, ..config(&dir) }).await.unwrap_err();
+        assert!(matches!(refused, Error::Config(_)), "{refused}");
+        let refused = refused.to_string();
+        assert!(refused.contains("gds.db: the database is damaged") && refused.contains("left as it is"), "{refused}");
+        assert_eq!(std::fs::read(&path).unwrap(), bytes, "neither repaired nor replaced");
+    }
+}
+
+#[tokio::test]
+async fn the_status_of_the_store_is_its_size_and_the_room_left() {
+    let dir = tempfile::tempdir().unwrap();
+    let storage = make();
+    let mut cfg = config(&dir);
+    let run = storage.open(&cfg).await.unwrap();
+    let empty = storage.info().await.unwrap().unwrap();
+    let batch: Vec<Record> = (0..2_000).map(|n| record(run.first_seq + n, run.run)).collect();
+    storage.append(&batch).await.unwrap();
+    let filled = storage.info().await.unwrap().unwrap();
+    assert!(filled.size_bytes > empty.size_bytes + 100_000, "{empty:?} {filled:?}");
+    assert!(filled.free_bytes > 0 && !filled.low_space, "{filled:?}");
+    storage.close().await.unwrap();
+
+    // More room asked for than any disk has: the status says that little is left.
+    cfg.options.set("min-free-mb", "17592186044416");
+    let storage = make();
+    storage.open(&cfg).await.unwrap();
+    assert!(storage.info().await.unwrap().unwrap().low_space);
+}
+
+#[tokio::test]
+async fn keep_runs_deletes_the_older_runs_at_start() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut cfg = config(&dir);
+    let mut firsts = Vec::new();
+    for _ in 0..3 {
+        let storage = make();
+        let run = storage.open(&cfg).await.unwrap();
+        storage.append(&[record(run.first_seq, run.run)]).await.unwrap();
+        storage.close().await.unwrap();
+        firsts.push(run.first_seq);
+    }
+    let all = Query { all_runs: true, limit: 10, ..Default::default() };
+    cfg.options.set("keep-runs", "2");
+    let storage = make();
+    let run = storage.open(&cfg).await.unwrap();
+    // Run 4 starts: it and run 3 are kept, with their records and dictionaries.
+    assert_eq!(storage.runs().await.unwrap().iter().map(|r| r.run).collect::<Vec<_>>(), [3, 4]);
+    let seqs: Vec<u64> = storage.query(&all).await.unwrap().records.iter().map(|r| r.seq).collect();
+    assert_eq!(seqs, [firsts[2]]);
+    assert!(storage.dictionary(3).await.unwrap().is_some());
+    assert!(run.first_seq > firsts[2], "sequence numbers are not used again");
+    storage.close().await.unwrap();
+
+    for refused in ["0", "x"] {
+        cfg.options.set("keep-runs", refused);
+        let error = make().open(&cfg).await.unwrap_err().to_string();
+        assert!(error.contains("keep-runs: "), "{error}");
+    }
+}
