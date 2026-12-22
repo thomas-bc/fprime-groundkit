@@ -162,6 +162,37 @@ async fn a_file_that_is_not_a_database_is_refused_by_name_and_left_as_it_is() {
     }
 }
 
+/// A view reads as a table and computes what it likes when it is read: one over `dictionaries` gave a
+/// 900 MB dictionary, one joining `records` with itself a query that did not end.
+#[tokio::test]
+async fn a_database_that_holds_a_view_or_a_trigger_is_refused_by_name_and_left_as_it_is() {
+    let hostile = [
+        ("view", "ALTER TABLE records RENAME TO r; CREATE VIEW records AS SELECT a.* FROM r a, r b, r c, r d"),
+        (
+            "view",
+            "ALTER TABLE dictionaries RENAME TO d; CREATE VIEW dictionaries AS SELECT hash, zeroblob(9) AS json FROM d",
+        ),
+        ("view", "CREATE VIEW other AS SELECT 1"),
+        ("trigger", "CREATE TRIGGER t AFTER INSERT ON records BEGIN DELETE FROM runs; END"),
+    ];
+    for (object, statements) in hostile {
+        let dir = tempfile::tempdir().unwrap();
+        let storage = make();
+        storage.open(&config(&dir)).await.unwrap();
+        storage.close().await.unwrap();
+        drop(storage);
+        let path = dir.path().join("gds.db");
+        rusqlite::Connection::open(&path).unwrap().execute_batch(statements).unwrap();
+        let before = std::fs::read(&path).unwrap();
+        for read_only in [true, false] {
+            let opened = make().open(&StorageConfig { read_only, ..config(&dir) }).await;
+            let refused = opened.map(|_| ()).expect_err(statements).to_string();
+            assert!(refused.contains("gds.db") && refused.contains(&format!("holds the {object} ")), "{refused}");
+            assert_eq!(std::fs::read(&path).unwrap(), before, "{statements}");
+        }
+    }
+}
+
 #[tokio::test]
 async fn a_database_of_a_newer_gds_is_refused() {
     let dir = tempfile::tempdir().unwrap();

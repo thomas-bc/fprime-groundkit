@@ -233,6 +233,22 @@ fn check_integrity(conn: &Connection, path: &Path) -> Result<()> {
     }
 }
 
+/// Refuse a file that holds a view or a trigger: a GDS writes tables and indexes only, and a view named as
+/// one of its tables computes what it likes, of any size and for any time, each time it is read.
+fn tables_only(conn: &Connection, path: &Path) -> Result<()> {
+    let other = "SELECT type, name FROM sqlite_schema WHERE type NOT IN ('table', 'index') LIMIT 1";
+    let found: rusqlite::Result<Option<(String, String)>> =
+        conn.query_row(other, [], |row| Ok((row.get(0)?, row.get(1)?))).optional();
+    match found {
+        Ok(None) => Ok(()),
+        Ok(Some((object, name))) => Err(Error::Config(format!(
+            "{}: not a database written by a GDS: it holds the {object} `{name}`",
+            path.display()
+        ))),
+        Err(e) => Err(Error::Config(format!("{}: {e}", path.display()))),
+    }
+}
+
 /// Delete the runs before the `keep` latest, with their records and dictionaries. The pages they
 /// held are reused by new records; the file does not shrink.
 fn delete_old_runs(conn: &Connection, last: u32, keep: u32) -> Result<()> {
@@ -346,6 +362,7 @@ impl Open {
         conn.pragma_update(None, "synchronous", "FULL").map_err(|e| at(&e))?;
         conn.busy_timeout(std::time::Duration::from_secs(5)).map_err(|e| at(&e))?;
         let (keep_runs, min_free_mb) = options(&cfg.options)?;
+        tables_only(&conn, &path)?;
         if conn.prepare("SELECT 1 FROM meta").is_ok() {
             schema_version(&conn, &path)?;
             check_integrity(&conn, &path)?;
@@ -430,6 +447,7 @@ impl Open {
         let readers = readers(&path, || Connection::open_with_flags(&name, flags))?;
         let last = {
             let reader = locked(&readers[0]);
+            tables_only(&reader, &path)?;
             reader.prepare("SELECT 1 FROM meta").map_err(|_| at(&"not a GDS database"))?;
             let version = schema_version(&reader, &path)?;
             if version < SCHEMA_VERSION {

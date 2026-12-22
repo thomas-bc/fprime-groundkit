@@ -303,7 +303,8 @@ About the database:
 
 - Every commit is synchronised to the disk: what the status counts as stored survives a kill of the process
   and a power loss.
-- The file is checked when it is opened. A damaged file is refused by name and left as it is.
+- The file is checked when it is opened. A damaged file is refused by name and left as it is; so is one
+  that holds a view or a trigger, which no GDS writes (`not a database written by a GDS: it holds the view ...`).
 - A database of an earlier version of `fprime-gk` is copied to `<file>.bak`, then migrated; one of a later version
   is refused.
 - The status reports the size of the database and the free space of its disk, and warns below
