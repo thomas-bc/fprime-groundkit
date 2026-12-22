@@ -198,6 +198,7 @@ First version.
 - `fprime_groundkit` next to `fprime-gds` in one environment: pytest starts (both declared `--dictionary`). The names
   both plugins know are those of `fprime-gds`; `-p no:fprime_test_api` gives them to `fprime_groundkit`.
   `groundkit_api` raises `TypeError` for an enumeration value of `fprime-gds`, also in a predicate (it never matched).
+  A list or a dictionary that holds itself is compared as any other there.
 - Plugins as Rust crates compiled into a project binary: adapters, framing layers, decoders, encoders,
   handlers, storages, routes, tabs, dashboard widgets, subcommands.
 - `link` of `GET /status` has `last_received`: the time bytes were last read from the link in this run, `null`

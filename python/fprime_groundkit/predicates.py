@@ -42,7 +42,11 @@ def refuse_python_gds_enums(*values: Any) -> None:
 
     Looks into collections and the predicates of both packages. Another predicate may compare in its own way.
     """
-    for value in values:
+    pending, seen = list(values), set()
+    for value in pending:  # grows while it is read
+        if id(value) in seen:
+            continue
+        seen.add(id(value))
         kind = type(value)
         if isinstance(value, Enum) and kind.__module__.startswith("fprime_gds."):
             use = f"fprime_groundkit.{value}" if kind.__name__ == "EventSeverity" else f"the name {value.name!r}"
@@ -50,11 +54,11 @@ def refuse_python_gds_enums(*values: Any) -> None:
             use = f"the name {value.val!r}"
         else:
             if isinstance(value, dict):
-                refuse_python_gds_enums(*value, *value.values())
+                pending += [*value, *value.values()]
             elif isinstance(value, (list, tuple, set, frozenset, EnumMeta)):
-                refuse_python_gds_enums(*value)
+                pending += value
             elif kind.__module__ in (__name__, "fprime_gds.common.testing_fw.predicates"):
-                refuse_python_gds_enums(*vars(value).values())
+                pending += vars(value).values()
             continue
         raise TypeError(f"{kind.__module__}.{kind.__name__} is of the Python GDS and matches nothing here: use {use}")
 
