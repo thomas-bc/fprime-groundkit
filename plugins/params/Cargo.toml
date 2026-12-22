@@ -13,3 +13,5 @@ workspace = true
 [dependencies]
 groundkit-core = { workspace = true }
 
+[dev-dependencies]
+groundkit-sequences = { workspace = true }

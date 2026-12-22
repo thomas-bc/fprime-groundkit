@@ -174,18 +174,28 @@ def typed(args, dictionary):
             if done.returncode:
                 failures.append(f"typed prm-write {form} ({tool}): exit {done.returncode}\n{done.stdout}{done.stderr}")
             outputs.append(output)
-        same(f"typed prm-write {form}", *outputs)
-    # The sequence form of a struct value is not sequence syntax (quoted member names): both
-    # compilers must refuse it (the wording is each tool's own).
-    compiled = []
-    for tool, command in (("py", ["fprime-seqgen"]), ("rs", [args.fprime_gk, "seqgen"])):
-        output = args.out / f"typed.seq.{tool}.bin"
-        output.unlink(missing_ok=True)
-        done = run(*command, args.out / "typed.py.seq", output, "--dictionary", args.dictionary)
-        said(tool, output, done)
-        compiled.append((done.returncode != 0, None if done.returncode else output.read_bytes()))
-    if compiled[0] != compiled[1]:
-        failures.append(f"the typed parameter sequence, compiled: {compiled[0]} and {compiled[1]}")
+        if form == "dat":
+            same(f"typed prm-write {form}", *outputs)
+    # The sequence form differs on purpose: the Python tool writes an array or struct value bare, which is
+    # not sequence syntax (quoted member names), and fprime-gk writes it as one quoted JSON text. Both
+    # compilers must refuse the first (the wording is each tool's own) and compile the second to the same bytes.
+    def compile_both(source):
+        compiled = []
+        for tool, command in (("py", ["fprime-seqgen"]), ("rs", [args.fprime_gk, "seqgen"])):
+            output = args.out / f"{source}.{tool}.bin"
+            output.unlink(missing_ok=True)
+            done = run(*command, args.out / source, output, "--dictionary", args.dictionary)
+            said(tool, output, done)
+            compiled.append((done.returncode != 0, None if done.returncode else output.read_bytes()))
+        if compiled[0] != compiled[1]:
+            failures.append(f"{source}, compiled: {compiled[0]} and {compiled[1]}")
+        return compiled
+    compiled = compile_both("typed.py.seq")
+    if not compiled[0][0]:
+        failures.append("typed.py.seq: fprime-seqgen now accepts the bare form; the quoted form may no longer be needed")
+    quoted = compile_both("typed.rs.seq")
+    if quoted[0][0] or quoted[1][0]:
+        failures.append(f"typed.rs.seq is refused: fprime-seqgen {quoted[0][0]}, fprime-gk {quoted[1][0]}")
     # Decoded: the same values in JSON. Text and CSV are each tool's own (the Python tool shows an array or
     # struct as the description of its type).
     for form in ("json",):
@@ -198,8 +208,9 @@ def typed(args, dictionary):
                 failures.append(f"typed prm-decode {form} ({tool}): exit {done.returncode}\n{done.stdout}{done.stderr}")
             outputs.append(output)
         same(f"typed prm-decode {form}", *outputs, **VALUES.get(form, {}))
-    print(f"  {len(wanted)} enum, array and struct parameters: the same .dat ({(args.out / 'typed.py.dat').stat().st_size} bytes) and "
-          f"sequence; the sequence {'rejected by both compilers' if compiled[0][0] else 'compiled to the same bytes'}; "
+    print(f"  {len(wanted)} enum, array and struct parameters: the same .dat ({(args.out / 'typed.py.dat').stat().st_size} bytes); the "
+          f"sequence of the Python tool {'rejected by both compilers' if compiled[0][0] else 'compiled'}, that of fprime-gk "
+          f"{'compiled to the same bytes by both' if quoted[0] == quoted[1] and not quoted[0][0] else 'NOT compiled the same'}; "
           f"decoded to the same values (JSON)")
 
 

@@ -44,6 +44,8 @@ First version.
 
 ### Tools
 
+- `prm-write seq` writes the value of an array or structure parameter as a quoted JSON text, so that
+  `seqgen` compiles the sequence.
 - `fprime-gk command-send`, `commands`, `events`, `channels`, `send-raw`, `file-uplink`, `files`.
 - `fprime-gk command-send --wait [seconds]` waits for the completion or error event of the command and exits
   0 or 1 by it. The event names the opcode only, so sends of one command are answered in order. A name that is not known lists first the one command it is the end of.
