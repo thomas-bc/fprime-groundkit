@@ -1,4 +1,4 @@
 # The toolchain the checks and the workflow build with; `rust-version` of Cargo.toml is the oldest supported.
 [toolchain]
-channel = "1.100.0"
+channel = "1.100.1"
 components = ["rustfmt", "clippy"]
