@@ -84,13 +84,15 @@ async fn a_command_that_is_wrong_is_refused_with_its_reason_and_recorded() {
     for (request, reason) in [
         (json!({"name": "T.c.NOPE"}), "unknown command T.c.NOPE"),
         (json!({"name": "T.c.NO_OP", "args": [1]}), "T.c.NO_OP takes 0 arguments, 1 given"),
+        // A JSON Boolean is not the number 1.
+        (json!({"name": "T.c.SET", "args": ["ON", true, "hi"]}), "argument level: true is not an integer (U16)"),
     ] {
         let (status, answer) = post(&api, None, request).await;
         assert_eq!((status, &answer["error"]["message"]), (422, &json!(reason)), "{answer}");
     }
     assert!(gds.link.sent().is_empty());
     let records = gds.records(&["fprime.command"]).await;
-    assert!(records.len() == 2 && records.iter().all(|r| r.body["outcome"] == "rejected"));
+    assert!(records.len() == 3 && records.iter().all(|r| r.body["outcome"] == "rejected"));
 }
 
 #[tokio::test]

@@ -276,9 +276,10 @@ def shown(found):
 COUNT = re.compile(r"^(?:Parsing error: )?[^\n]*?:(\d+): \S+ takes \d+ arguments, \d+ given$", re.M)
 # What fprime-gk refuses on purpose and the Python compiler writes: a day the year does not have, a float
 # literal beyond a double (written as infinity); a number with a fraction for an integer (cut to its
-# whole part); two values written without a blank between them (`214748R3648`).
+# whole part); `true` or `false` for a number (written as 1 or 0); two values written without a blank
+# between them (`214748R3648`).
 STRICTER = re.compile(r": the day of year \d+ is 1 to 36[56]|: \S+ is not a number \(F\d+\)"
-                      r"|: [-+\d.eE]+ is not an integer \([IU]\d+\)|:\d+:\d+: syntax error: unexpected '\w'")
+                      r"|: (?:true|false|[-+\d.eE]+) is not an integer \([IU]\d+\)|:\d+:\d+: syntax error: unexpected '\w'")
 FRACTION = re.compile(r"^[RA]\S*\.\d", re.M)
 
 

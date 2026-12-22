@@ -47,13 +47,11 @@ fn put_uint(out: &mut Vec<u8>, bits: u8, value: u64) {
     out.extend_from_slice(&bytes[8 - bits as usize / 8..]);
 }
 
-/// An integer given as a JSON number, or as text read as the Python GDS reads it.
+/// An integer given as a JSON number, or as text read as the Python GDS reads it. A Boolean is not one.
 fn int_from_json(value: &Value) -> Option<i128> {
     match value {
         Value::Number(n) => n.as_i64().map(i128::from).or_else(|| n.as_u64().map(i128::from)),
         Value::String(s) => crate::input::integer(s),
-        // Python: `bool` is an `int`.
-        Value::Bool(b) => Some(i128::from(*b)),
         _ => None,
     }
 }
@@ -249,7 +247,6 @@ impl Dictionary {
                 let v = match value {
                     Value::Number(n) => n.as_f64(),
                     Value::String(s) => crate::input::float(s),
-                    Value::Bool(b) => Some(f64::from(u8::from(*b))),
                     _ => None,
                 };
                 match (v, bits) {
