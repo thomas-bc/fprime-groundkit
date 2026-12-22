@@ -48,6 +48,9 @@ First version.
   ([user-guide.md](docs/user-guide.md#file-transfer-over-cfdp)).
 - A dictionary with `cfdpManager` commands and the files protocol `fprime`, or with `fileDownlink` commands
   only and `cfdp`, gives one warning at start, in the log and in the status. The protocol stays as configured.
+- Bytes that wait for the rest of a frame when a connection ends, and with CCSDS framing the parts of a
+  packet that a lost or wrong TM frame leaves without its start or its end, are `raw.discarded` records
+  with a reason and are in `bytes_discarded`; they were in no record.
 
 ### Page
 

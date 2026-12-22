@@ -229,11 +229,34 @@ pub struct SpaceDataLink {
     last_vc_count: Option<u8>,
     /// True when the last `deframe` discarded bytes because a checksum did not match.
     pub checksum_failed: bool,
+    /// Parts of packets the last `deframe` could not complete, each with the reason. Not in
+    /// `Step::discarded`: the Python GDS only warns of them.
+    pub incomplete: Vec<(Vec<u8>, &'static str)>,
 }
+
+const NO_END: &str = "start of a packet whose end was not received";
+const NO_START: &str = "end of a packet whose start was not received";
 
 impl SpaceDataLink {
     pub fn new(scid: u16, vcid: u8, frame_size: usize) -> Self {
-        SpaceDataLink { scid, vcid, frame_size, pending: Vec::new(), last_vc_count: None, checksum_failed: false }
+        SpaceDataLink {
+            scid,
+            vcid,
+            frame_size,
+            pending: Vec::new(),
+            last_vc_count: None,
+            checksum_failed: false,
+            incomplete: Vec::new(),
+        }
+    }
+
+    /// Give up the pending packet, with `more` of the frame that ended it.
+    fn give_up(&mut self, more: &[u8], reason: &'static str) {
+        let mut bytes = std::mem::take(&mut self.pending);
+        bytes.extend_from_slice(more);
+        if !bytes.is_empty() {
+            self.incomplete.push((bytes, reason));
+        }
     }
 
     /// The whole Space Packets available after this frame's data field.
@@ -246,21 +269,23 @@ impl SpaceDataLink {
     ) -> Vec<u8> {
         if self.last_vc_count.is_some_and(|last| vc_count != last.wrapping_add(1)) && !self.pending.is_empty() {
             warnings.push("[WARNING] TM frame loss detected. Discarding partial packet data.".into());
-            self.pending.clear();
+            self.give_up(&[], NO_END);
         }
         self.last_vc_count = Some(vc_count);
         if first_header_pointer == FHP_IDLE_DATA_ONLY {
-            self.pending.clear();
+            self.give_up(&[], NO_END);
             return Vec::new();
         }
         if first_header_pointer == FHP_NO_PACKET_START {
-            if !self.pending.is_empty() {
+            if self.pending.is_empty() {
+                self.give_up(field, NO_START);
+            } else {
                 self.pending.extend_from_slice(field);
                 if self.pending.len() > MAX_PACKET_SIZE {
                     warnings.push(
                         "[WARNING] Spanned packet exceeds maximum packet size. Discarding partial packet data.".into(),
                     );
-                    self.pending.clear();
+                    self.give_up(&[], "spanned packet above the maximum packet size");
                 }
             }
             return Vec::new();
@@ -271,11 +296,13 @@ impl SpaceDataLink {
                 "[WARNING] First Header Pointer beyond TM frame data field. Discarding frame and partial packet data."
                     .into(),
             );
-            self.pending.clear();
+            self.give_up(field, "first header pointer beyond the data field of the TM frame");
             return Vec::new();
         }
         let mut emitted = Vec::new();
-        if !self.pending.is_empty() {
+        if self.pending.is_empty() {
+            self.give_up(&field[..first], NO_START);
+        } else {
             emitted = std::mem::take(&mut self.pending);
             emitted.extend_from_slice(&field[..first]);
             if complete_packets(&emitted) != emitted.len() {
@@ -283,7 +310,8 @@ impl SpaceDataLink {
                     "[WARNING] First Header Pointer inconsistent with pending packet length. Discarding partial packet data."
                         .into(),
                 );
-                emitted.clear();
+                let reason = "first header pointer does not match the length of the pending packet";
+                self.incomplete.push((std::mem::take(&mut emitted), reason));
             }
         }
         let rest = &field[first..];
@@ -326,6 +354,7 @@ impl Stage for SpaceDataLink {
     fn deframe(&mut self, data: &[u8], warnings: &mut Vec<String>) -> Step {
         let mut step = Step::default();
         self.checksum_failed = false;
+        self.incomplete.clear();
         if self.frame_size < TM_HEADER + TM_TRAILER {
             return step;
         }

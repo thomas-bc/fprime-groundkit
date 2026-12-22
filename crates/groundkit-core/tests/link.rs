@@ -281,3 +281,67 @@ async fn records_received_before_the_link_closes_are_kept_across_the_reconnectio
     let states: Vec<_> = status_records(&gds).await.iter().map(|s| s["link"].clone()).collect();
     assert_eq!(states, ["connected", "disconnected", "connected"]);
 }
+
+async fn counted(gds: &FakeGds, counter: &str, value: u64) {
+    for _ in 0..5000 {
+        if gds.core.status.snapshot()["counters"][counter] == json!(value) {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(1)).await;
+    }
+    panic!("{counter} did not reach {value}: {}", gds.core.status.snapshot()["counters"]);
+}
+
+/// The `raw.discarded` records and the counter after 4 bytes of a frame of 5 were received and the
+/// connection was ended by `end`.
+async fn discarded_after(end: &str) -> (Vec<(Vec<u8>, serde_json::Value)>, serde_json::Value) {
+    let gds = gds().await;
+    gds.link.push(&[0, 5, 0xAA, 0xBB]);
+    counted(&gds, "bytes_received", 4).await;
+    match end {
+        "the peer" => {
+            gds.link.close();
+            gds.wait_for_link(LinkState::Disconnected).await;
+        }
+        "the link switch" => {
+            gds.core.link.set_enabled(false);
+            gds.wait_for_link(LinkState::Disabled).await;
+            gds.core.link.set_enabled(true);
+        }
+        "a failed write" => {
+            gds.link.set_writes(Writes::Fail);
+            let sent = gds.core.uplink.send_packet(&[1], &PacketMeta::default(), "tester", false).await;
+            assert!(sent.is_err(), "{sent:?}");
+            gds.link.set_writes(Writes::Accept);
+        }
+        _ => unreachable!(),
+    }
+    gds.wait_for_link(LinkState::Connected).await;
+    // The next connection starts at a frame: the 4 bytes are not put before it.
+    gds.receive(&[0, 1]).await;
+    let discarded = gds.records(&[KIND_DISCARDED]).await;
+    (
+        discarded.into_iter().map(|r| (r.raw.to_vec(), r.body)).collect(),
+        gds.core.status.snapshot()["counters"]["bytes_discarded"].clone(),
+    )
+}
+
+fn the_start_of_the_frame() -> (Vec<(Vec<u8>, serde_json::Value)>, serde_json::Value) {
+    let reason = json!({"reason": "connection ended before the rest of the frame"});
+    (vec![(vec![0, 5, 0xAA, 0xBB], reason)], json!(4))
+}
+
+#[tokio::test]
+async fn the_start_of_a_frame_is_discarded_when_the_peer_closes_the_connection() {
+    assert_eq!(discarded_after("the peer").await, the_start_of_the_frame());
+}
+
+#[tokio::test]
+async fn the_start_of_a_frame_is_discarded_when_the_link_is_switched_off() {
+    assert_eq!(discarded_after("the link switch").await, the_start_of_the_frame());
+}
+
+#[tokio::test]
+async fn the_start_of_a_frame_is_discarded_when_a_write_fails() {
+    assert_eq!(discarded_after("a failed write").await, the_start_of_the_frame());
+}
