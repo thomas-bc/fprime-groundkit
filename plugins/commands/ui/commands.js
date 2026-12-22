@@ -45,13 +45,19 @@ function fromRecord(type, value) {
 const FILL_NEEDED = "<FILL-VALUE>";
 const COMMAND_FORMAT_SPEC = "FULL_COMMAND_NAME[[[, ARG1], ARG2], ...] where ARGN is a decimal number, quoted string, or an enumerated constant";
 
+// A text in double quotes: a backslash and a quote of the text have a backslash before them, so the line is
+// read back as the text whatever it ends with.
+function quoted(text) {
+  return `"${String(text).replace(/[\\"]/g, "\\$&")}"`;
+}
+
 function lineText(type, state) {
   switch (type.kind) {
     case "array": return `[${state.map((item) => lineText(type.element, item)).join(", ")}]`;
     case "struct":
       return `{${type.members.map((m) => `${m.name}: ${m.count === null ? lineText(m.type, state[m.name])
         : `[${state[m.name].map((item) => lineText(m.type, item)).join(", ")}]`}`).join(", ")}}`;
-    case "string": return `"${String(state ?? "").replace(/"/g, '\\"')}"`;
+    case "string": return quoted(state ?? "");
   }
   if (state === null || state === "") return FILL_NEEDED;
   if (type.kind === "bool") {
@@ -75,7 +81,7 @@ function lineTokens(text) {
       let out = "";
       for (at += 1; text[at] !== '"'; at += 1) {
         if (at >= text.length) fail();
-        if (text[at] === "\\" && text[at + 1] === '"') at += 1;
+        if (text[at] === "\\" && (text[at + 1] === '"' || text[at + 1] === "\\")) at += 1;
         out += text[at];
       }
       at += 1;
@@ -131,12 +137,16 @@ function shown(type, value) {
   if (typeof value === "string" && type && type.kind === "integer") {
     try { return String(BigInt(value)); } catch (e) { return value; }
   }
+  // A refused command can hold one value where its type has several: it is shown as it was given.
+  const list = (element, items) => (Array.isArray(items)
+    ? `[${items.map((item) => shown(element, item)).join(", ")}]` : JSON.stringify(items));
   switch (type && type.kind) {
-    case "array": return `[${value.map((item) => shown(type.element, item)).join(", ")}]`;
+    case "array": return list(type.element, value);
     case "struct":
+      if (typeof value !== "object" || Array.isArray(value)) return JSON.stringify(value);
       return `{${type.members.map((m) => `${m.name}: ${m.count === null ? shown(m.type, value[m.name])
-        : `[${(value[m.name] || []).map((item) => shown(m.type, item)).join(", ")}]`}`).join(", ")}}`;
-    case "string": return `"${String(value).replace(/"/g, '\\"')}"`;
+        : list(m.type, value[m.name] ?? [])}`).join(", ")}}`;
+    case "string": return quoted(value);
     default: return String(value);
   }
 }
@@ -435,9 +445,11 @@ class CommandsTab extends LitElement {
     if (!changed || this.lineRefused) this.send();
   }
 
-  async send(request = this.selected ? this.request() : null) {
-    if (!this.selected && !request) return;
-    if (this.lineRefused) {
+  // Send the form, or `resent`, the request of a history row, which does not depend on the Command String.
+  async send(resent = null) {
+    const request = resent || (this.selected ? this.request() : null);
+    if (!request && !this.selected) return;
+    if (!resent && this.lineRefused) {
       this.message = { error: true, text: "Nothing was sent: the Command String is not a command with its arguments" };
       return;
     }
