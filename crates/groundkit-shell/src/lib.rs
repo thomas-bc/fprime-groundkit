@@ -364,16 +364,28 @@ async fn contain(State((core, plugin)): State<(Arc<Core>, String)>, request: Req
 }
 
 /// A client that names the run it takes for the live one (`x-groundkit-run`) is refused once the GDS writes
-/// another: a page left open across a restart sends no command while it still shows the run before.
+/// another: a page left open across a restart sends no command while it still shows the run before. A GDS
+/// without `--database` writes run 1 at every start: the client may name the time the run started as well
+/// (`x-groundkit-started`, `started` of `/status`).
 async fn same_run(State(core): State<Arc<Core>>, request: Request, next: Next) -> Response {
     // Compared as bytes: a value that is not text is another run, not an absent header.
-    match request.headers().get("x-groundkit-run").map(|value| value.as_bytes()) {
-        Some(run) if run != core.run.run.to_string().as_bytes() => {
-            let run = String::from_utf8_lossy(run);
-            let message = format!("the live run is {}, not {}", core.run.run, groundkit_core::visible(&run));
-            axum::response::IntoResponse::into_response(ApiError::new(StatusCode::CONFLICT, "run_changed", message))
+    let Some(message) = another_run(&core, request.headers()) else { return next.run(request).await };
+    axum::response::IntoResponse::into_response(ApiError::new(StatusCode::CONFLICT, "run_changed", message))
+}
+
+/// What to answer a request whose headers name a run, or a start of it, that is not the live one.
+fn another_run(core: &Core, headers: &axum::http::HeaderMap) -> Option<String> {
+    let named = |header| headers.get(header).map(|value| value.as_bytes());
+    let text = |value| groundkit_core::visible(&String::from_utf8_lossy(value)).to_string();
+    let started = core.run.started.to_iso();
+    match (named("x-groundkit-run"), named("x-groundkit-started")) {
+        (Some(run), _) if run != core.run.run.to_string().as_bytes() => {
+            Some(format!("the live run is {}, not {}", core.run.run, text(run)))
         }
-        _ => next.run(request).await,
+        (_, Some(named)) if named != started.as_bytes() => {
+            Some(format!("the live run started at {started}, not at {}", text(named)))
+        }
+        _ => None,
     }
 }
 

@@ -172,6 +172,32 @@ async fn a_request_that_names_another_run_as_the_live_one_is_refused() {
     server.gds.wait_for_link(groundkit_core::LinkState::Disabled).await;
 }
 
+/// A GDS without `--database` writes run 1 at every start: a client that also names the time the run it
+/// takes for the live one started is refused by the GDS started next, whose run has the same number.
+#[tokio::test]
+async fn a_request_that_names_another_start_of_the_live_run_is_refused() {
+    let server = Server::start().await;
+    let started = server.get("/api/v1/status").await.1["started"].as_str().unwrap().to_owned();
+    let post = |started: String| {
+        let request = server.http.post(format!("http://{}/api/v1/link", server.address));
+        request
+            .header("x-groundkit-run", "1")
+            .header("x-groundkit-started", started)
+            .json(&json!({"enabled": false}))
+            .send()
+    };
+    for other in ["2020-01-01T00:00:00.000Z".to_owned(), String::new(), format!("{started}0")] {
+        let refused = post(other).await.unwrap();
+        assert_eq!(refused.status().as_u16(), 409);
+        let error = refused.json::<Value>().await.unwrap();
+        assert_eq!(error["error"]["code"], "run_changed", "{error}");
+        assert!(error["error"]["message"].as_str().unwrap().contains(&started), "{error}");
+    }
+    assert_eq!(server.get("/api/v1/status").await.1["link"]["state"], "connected");
+    assert_eq!(post(started).await.unwrap().status().as_u16(), 200);
+    server.gds.wait_for_link(groundkit_core::LinkState::Disabled).await;
+}
+
 /// A run named with bytes that are not text is not the live run either: refused, not taken for no header.
 #[tokio::test]
 async fn a_run_header_that_is_not_text_is_refused_as_another_run() {

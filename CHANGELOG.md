@@ -341,6 +341,11 @@ First version.
 - `GET /status` has `started`, the time the live run started (`revision` 3 of `GET /version`). A page left
   open while a GDS without `--database` is restarted is loaded again on the new run, as with `--database`:
   it kept showing the run before.
+- A request with the header `x-groundkit-started` that names another time than `started` of `GET /status`
+  answers 409 `run_changed`, as one that names another run in `x-groundkit-run`, which is unchanged. The
+  page sends both: a command pressed in a page left open while a GDS without `--database` is restarted is
+  refused; it was sent until the page read the state of the new GDS. A request without the header is
+  served as before.
 - A record stream asked to start after a sequence number not yet given (`after_seq` kept from another
   database) starts at the last one given, which its `live` message carries; it sent nothing before.
 - `fprime-gk` and `fprime_groundkit` name the API versions (`GET /api`) of a GDS that does not serve theirs.

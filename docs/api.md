@@ -181,7 +181,7 @@ A request that fails answers with its HTTP status and
 | 404 | `not_found`, `unknown_kind`, `unknown_product`, `missing` | No such run, log, file, product, or request kind |
 | 405 | `method_not_allowed` | A route that exists, asked with a method it does not have |
 | 409 | `conflict` | An uplink that cannot be canceled or resumed in its state |
-| 409 | `run_changed` | The request names, in the header `x-groundkit-run`, a run that is not the live one: the GDS was restarted since the client read it. The header is optional |
+| 409 | `run_changed` | The request names, in the header `x-groundkit-run`, a run that is not the live one, or, in the header `x-groundkit-started`, a time that is not `started` of `GET /status`: the GDS was restarted since the client read it. Both headers are optional; a GDS without `--database` writes run 1 at every start, which only the second tells apart |
 | 413 | `too_large`, `payload_too_large` | An upload or a body beyond the limit |
 | 415 | `unsupported_media_type` | A body that is not `application/json` where JSON is expected |
 | 422 | `invalid`, `decode_failed` | A request the dictionary refuses (unknown command, wrong argument); a data product that cannot be decoded |

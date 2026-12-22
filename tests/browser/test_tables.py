@@ -4,6 +4,7 @@ No Ref: the check is the flight side of the link, so that it sends what it needs
 """
 import csv
 import json
+import re
 import socket
 import struct
 import zlib
@@ -13,7 +14,7 @@ from playwright.sync_api import expect
 
 from lib.gds import EVENT, Gds
 from lib.process import wait_for
-from pages import ELEMENTS, NO_OP, rows, show
+from pages import ELEMENTS, NO_OP, choose, flown, open_page, rows, show
 
 MANY = 120000
 
@@ -511,6 +512,33 @@ def test_a_page_open_across_a_restart_without_a_shared_database_moves_to_the_new
         wait_for("the events of the new run", lambda: [r["time"] for r in rows(page, "#events-table")] == [flight(n) for n in range(200, 203)])
         page.close()
         assert not problems, problems
+    finally:
+        gds.stop()
+
+
+def test_a_page_open_across_a_restart_without_a_shared_database_sends_no_command_before_it_says_so(browser, groundkit_bin, dictionary_kept, tmp_path):
+    """The page names the run it takes for the live one in what it sends, and a GDS that writes another run
+    refuses it. Run 1 again after the restart was not another run: a command pressed before the page read
+    the state of the new GDS was sent."""
+    gds = Gds(groundkit_bin, tmp_path, "--framing", "fprime", dictionary=dictionary_kept)
+    try:
+        with socket.create_connection(("127.0.0.1", gds.link_port)):
+            page = open_page(browser, gds.url, [])
+            show(page, "commands")
+            choose(page, NO_OP)
+            # The instant between a restart and the next state the page reads: its state requests get no answer.
+            # The page loaded again names no run in its first request.
+            page.route(re.compile(r"/api/v1/status$"), lambda route: None if "x-groundkit-run" in route.request.headers else route.continue_())
+            gds.stop()
+        gds.start()
+        assert gds.client.status()["run"] == 1
+        with socket.create_connection(("127.0.0.1", gds.link_port)):
+            wait_for("the link", lambda: gds.client.status()["link"]["state"] == "connected")
+            page.click("#command-send")
+            wait_for("the command refused or sent", lambda: page.locator("#notice").is_visible() or flown(gds))
+            assert flown(gds) == [], "the command of a page that shows the GDS before went to the flight software"
+            expect(page.locator("#notice")).to_contain_text("The GDS was restarted: run 1 is over", timeout=30000)
+        page.context.close()
     finally:
         gds.stop()
 
