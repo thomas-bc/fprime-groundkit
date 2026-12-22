@@ -15,8 +15,10 @@ use tokio::sync::mpsc;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Fault {
     None,
-    /// `append` returns an error.
+    /// `append` returns an error, except for an empty batch, which writes nothing.
     Fail,
+    /// `append` returns an error for a batch that holds a record of this kind.
+    FailKind(&'static str),
     /// `append` does not return until the fault is changed; it then does what the new one says.
     Hang,
     /// `append` panics.
@@ -53,7 +55,12 @@ impl Storage for FaultyStorage {
             let now = *fault.borrow_and_update();
             match now {
                 Fault::None => return self.inner.append(batch).await,
+                Fault::Fail if batch.is_empty() => return Ok(()),
                 Fault::Fail => return Err(Error::storage("disk full")),
+                Fault::FailKind(kind) if batch.iter().any(|r| r.kind == kind) => {
+                    return Err(Error::storage("disk full"));
+                }
+                Fault::FailKind(_) => return self.inner.append(batch).await,
                 Fault::Hang => fault.changed().await.map_err(|_| Error::storage("storage dropped"))?,
                 Fault::Panic => panic!("storage bug"),
             }

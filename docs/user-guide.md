@@ -588,7 +588,8 @@ About the database:
   `--storage-sqlite-min-free-mb`.
 - A record waits for storage at most 2 s. After that storage is `failed` in the status and records are shown
   live, marked as not stored. When a commit succeeds again the state is `ok` and the gap is itself a record,
-  listed under Problems in the Advanced tab.
+  listed under Problems in the Advanced tab. A gap record that storage loses in its turn is named by the
+  next one, so the gap records of the database cover every record that is not in it.
 - A database that is no longer at its path (the run directory or the file removed, renamed, or replaced by
   another file during the run) is a failed storage too, from the next record on: the status says
   `failed: <path>: the file was removed or renamed`, the log says so once (as does a warning of the status), and records are shown live, marked
