@@ -25,6 +25,20 @@ def test_each_tab_loads_and_the_header_reports_the_gds_and_the_link(page, gds):
     expect(page.locator("#gds-state")).to_contain_text("running")
 
 
+def test_the_keyboard_goes_through_the_header_in_the_order_it_is_seen(page, gds):
+    """Tab from the top of the page: the first row of the header (run, theme, new window), then the tabs."""
+    expected = ["run-select", "theme", "new-window"] + list(TABS)
+    seen, places = [], []
+    for _ in expected:
+        page.keyboard.press("Tab")
+        seen.append(page.evaluate("document.activeElement.id || document.activeElement.dataset.tab"))
+        places.append(page.evaluate("(({ top, left }) => [Math.round(top), Math.round(left)])(document.activeElement.getBoundingClientRect())"))
+    assert seen == expected, seen
+    # Reading order on the screen: never back to a row above, and left to right within a row.
+    for (top, left), (next_top, next_left) in zip(places, places[1:]):
+        assert next_top > top + 10 or (abs(next_top - top) <= 10 and next_left > left), places
+
+
 def test_the_data_flow_indicator_and_the_address_of_each_tab(page, gds):
     """The new-window button opens the page again; as the Python GDS page, the address names the tab as its
     button does, and such an address opens that tab."""

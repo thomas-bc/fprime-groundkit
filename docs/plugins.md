@@ -281,6 +281,8 @@ and ends with its default export, which names that element: the last line of
   the one button a tab is there for: it alone is filled with the accent. For a box of your own, use
   `var(--radius)` for its corners, `var(--control-height)` for the height of a control and
   `var(--control-border)` for the border of a control (darker than `--border`, to be seen against the page).
+- Sub-tabs of a tab: buttons with `role="tab"` in a `<div class="subtabs" role="tablist">`; the one with `aria-selected="true"` is filled like the tab
+  shown of the page. The colour is `var(--highlight)`, with `var(--on-highlight)` for the text on it.
 - The `hidden` attribute hides an element in every tab, whatever `display` a rule of yours gives it: the page
   has `[hidden] { display: none !important; }`.
 - Add `live: true` to the default export when the tab only makes sense on the live GDS; the shell then shows

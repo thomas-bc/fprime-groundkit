@@ -49,6 +49,8 @@ First version.
 - One table on every tab: filter, sort, pages, follow latest, column choice, CSV export.
 - Run selector: any stored run, read only; the tabs that work on the live GDS only say so.
 - Light and dark themes on every tab.
+- The header has two rows, the tabs on the second; the tab shown, and the sub-tab shown within a tab, is
+  filled with orange (`--highlight` and `--on-highlight` for the tab of a plugin). Text of the page is 14 px.
 - Channels marks a sample older than a minute as stale; its checkbox `Show the last sample received`
   replaces the setting of Advanced.
 - Sequences editor with completion and errors as the text is written.
