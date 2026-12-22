@@ -159,6 +159,14 @@ class ChartsTab extends LitElement {
     }
   }
 
+  // The data window is a number of seconds of at least 1, the `min` of its field, which a typed value is not
+  // held to: anything else is refused, and the field shows the window that is kept.
+  window(chart, field) {
+    const span = Number(field.value);
+    if (Number.isFinite(span) && span >= 1) this.change(chart, { span });
+    else field.value = String(chart.span);
+  }
+
   discard(id) {
     const drawn = this.drawn.get(id);
     if (drawn) drawn.destroy();
@@ -373,7 +381,8 @@ class ChartsTab extends LitElement {
       canvas.addEventListener("wheel", (event) => this.wheel(this.charts.find((c) => c.id === chart.id), event), { passive: false });
       canvas.addEventListener("pointerdown", (event) => this.press(this.charts.find((c) => c.id === chart.id), event));
       canvas.dataset.points = "0";
-      this.show(chart);
+      // Also for a paused chart, which is drawn again after a removal: its samples and its view are the ones it had.
+      this.show(chart, undefined, true);
     }
   }
 
@@ -466,7 +475,7 @@ class ChartsTab extends LitElement {
             </select>
             <label for="chart-span-${chart.id}">Data Window:</label>
             <input class="chart-span" id="chart-span-${chart.id}" type="number" min="1" .value=${String(chart.span)}
-              @change=${(e) => this.change(chart, { span: Number(e.target.value) || 3600 })}>
+              @change=${(e) => this.window(chart, e.target)}>
             <label for="chart-span-${chart.id}">(S)</label>
             <label>Time: <select class="chart-mode" .value=${chart.mode}
               @change=${(e) => this.change(chart, { mode: e.target.value })}>
