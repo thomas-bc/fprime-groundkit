@@ -163,7 +163,8 @@ def test_a_number_of_args_that_would_be_sent_as_another_value_is_refused(page, t
     load(tab, "right.json", json.dumps({"widgets": [button(["4294967295", "-0.0", 1.5, "SINE"])]}))
     tab.locator("gds-widget-command button").click()
     expect(tab.locator("gds-widget-command [role=status]")).to_contain_text("sent (record")
-    sent = gds.records(COMMAND)[-1]
+    # The page has the answer of the send before the record is stored.
+    sent = wait_for("the command stored", lambda: gds.records(COMMAND)[before:])[0]
     assert base64.b64decode(sent["raw"]).endswith(struct.pack(">IffI", 4294967295, -0.0, 1.5, 2)), sent
 
 
