@@ -213,8 +213,15 @@ async fn upload(args: &ArgMatches, api: &Client) -> Result<ExitCode> {
         Some(true) => confirmed(api, after, shown).await,
         Some(false) => Ok(ExitCode::FAILURE),
         None => {
+            // A paused queue sends nothing: without this the wait ends with no reason.
+            let paused = match api.get("/files/uplink", &[]).await {
+                Ok(queue) if queue["paused"] == true => {
+                    ": the uplink queue is paused, `fprime-gk files resume` starts it"
+                }
+                _ => "",
+            };
             groundkit_core::err!(
-                "Error: uplink of '{name}' did not complete within {:?} seconds",
+                "Error: uplink of '{name}' did not complete within {:?} seconds{paused}",
                 timeout.as_secs_f64()
             );
             Ok(ExitCode::FAILURE)

@@ -177,7 +177,8 @@ def test_file_uplink_says_what_happens_and_returns_once_ref_has_the_file(gds):
     gds.cli("files", "pause")
     late = gds.cli("file-uplink", "-t", "2", "local/waited.bin", "late.bin", check=False)
     assert (late.returncode, late.stdout, late.stderr) == (1, "Queued 'local/waited.bin' for uplink to 'late.bin'\n",
-                                                           "Error: uplink of 'waited.bin' did not complete within 2.0 seconds\n")
+                                                           "Error: uplink of 'waited.bin' did not complete within 2.0 seconds: the uplink queue is paused, "
+                                                           "`fprime-gk files resume` starts it\n")
     gds.cli("files", "resume")
     wait_for("the file that was held", lambda: os.path.exists(f"{out}/late.bin") and read(f"{out}/late.bin") == content("waited.bin", 5000), 60)
     missing = gds.cli("file-uplink", "local/none.bin", "none.bin", check=False)
