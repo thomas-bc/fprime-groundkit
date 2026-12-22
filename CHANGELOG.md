@@ -70,7 +70,8 @@ First version.
   record came after the database left its path.
 - A log directory whose file system stops taking writes (a frozen or hung mount) no longer holds the whole GDS:
   the raw log is written by a thread of its own, the link, the API and commanding go on, and storage is `failed`
-  after 2 s as for any commit that does not finish.
+  after 2 s as for any commit that does not finish. Up to 16 MiB of raw log lines wait for the file; the lines
+  beyond are dropped and counted in `raw log not written`, and a stop waits at most 2 s for those that wait.
 - A run directory, a database or a raw log removed, renamed or replaced during a run is reported: storage is
   `failed` in the status and records are marked as not stored, where they were lost while the status said `ok`.
   A storage failure of any cause is now also listed in the `warnings` of the status, until the GDS stops.

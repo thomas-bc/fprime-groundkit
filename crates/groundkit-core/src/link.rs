@@ -66,7 +66,8 @@ struct Shared {
 /// and the link task must not wait for it. `write` only queues; with `RawLog::QUEUED` bytes waiting, a line
 /// is dropped and counted as not written.
 struct RawLog {
-    lines: std::sync::mpsc::Sender<String>,
+    /// `None` once the log is ended: no line is taken any more.
+    lines: std::sync::Mutex<Option<std::sync::mpsc::Sender<String>>>,
     state: Arc<RawLogState>,
     /// Closed by the thread when it has written all it was given.
     done: std::sync::Mutex<std::sync::mpsc::Receiver<()>>,
@@ -134,15 +135,17 @@ impl RawLog {
                             tracing::warn!(error = %e, lines, "raw log not written");
                         }
                     }
-                    Ok(()) => {
+                    // With lines still waiting, the next one may be dropped: it is not written again yet.
+                    Ok(()) if shared.queued.load(Ordering::SeqCst) == 0 => {
                         if let Some(lines) = unwritten.written() {
                             tracing::warn!(lines, "raw log written again");
                         }
                     }
+                    Ok(()) => {}
                 }
             }
         })?;
-        Ok(RawLog { lines, state, done: std::sync::Mutex::new(done) })
+        Ok(RawLog { lines: std::sync::Mutex::new(Some(lines)), state, done: std::sync::Mutex::new(done) })
     }
 
     /// Never waits for the file.
@@ -154,7 +157,12 @@ impl RawLog {
         line.push('\n');
         let length = line.len();
         let taken = self.state.queued.fetch_add(length, Ordering::SeqCst) + length <= Self::QUEUED
-            && self.lines.send(line).is_ok();
+            && self
+                .lines
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .as_ref()
+                .is_some_and(|lines| lines.send(line).is_ok());
         if !taken {
             self.state.queued.fetch_sub(length, Ordering::SeqCst);
             let mut unwritten = self.state.unwritten.lock().unwrap_or_else(|e| e.into_inner());
@@ -165,16 +173,30 @@ impl RawLog {
     }
 }
 
-impl Drop for RawLog {
-    /// The lines queued are written before the run ends, unless the file holds them longer than `END`.
-    fn drop(&mut self) {
-        let (closed, _) = std::sync::mpsc::channel();
-        drop(std::mem::replace(&mut self.lines, closed));
+impl RawLog {
+    /// Takes no more line and waits, at most `END`, for the lines queued to be written. What is lost is said.
+    /// It is called at the stop of the run, and not left to a drop: the process may end with the link still
+    /// held by someone.
+    fn end(&self) {
+        if self.lines.lock().unwrap_or_else(|e| e.into_inner()).take().is_none() {
+            return;
+        }
         let done = self.done.lock().unwrap_or_else(|e| e.into_inner());
-        if done.recv_timeout(Self::END) == Err(std::sync::mpsc::RecvTimeoutError::Timeout) {
-            let bytes = self.state.queued.load(Ordering::SeqCst);
+        let held = done.recv_timeout(Self::END) == Err(std::sync::mpsc::RecvTimeoutError::Timeout);
+        let bytes = self.state.queued.load(Ordering::SeqCst);
+        let lines = self.state.unwritten.lock().unwrap_or_else(|e| e.into_inner()).lines;
+        if lines > 0 {
+            tracing::warn!(lines, "raw log not written");
+        }
+        if held {
             tracing::warn!(bytes, "raw log not written: the file did not take the last lines");
         }
+    }
+}
+
+impl Drop for RawLog {
+    fn drop(&mut self) {
+        self.end();
     }
 }
 
@@ -245,6 +267,14 @@ impl Link {
             records: OnceLock::new(),
             write_timeout_ms: AtomicU64::new(WRITE_TIMEOUT.as_millis() as u64),
         }))
+    }
+
+    /// Ends the raw log: the lines queued are written, unless the file holds them longer than 2 s. It waits
+    /// for the file: not to be called on a thread of the runtime.
+    pub fn end_raw_log(&self) {
+        if let Some(log) = &self.0.raw_log {
+            log.end();
+        }
     }
 
     /// The largest packet the framing layers carry (`max_packet`).
@@ -670,12 +700,43 @@ mod tests {
         // The first of them was said and is not counted any more.
         assert!((3..=5).contains(&dropped), "{dropped}");
 
-        // The file takes writes again: what was queued is written, in order, and the end waits for it.
+        // The file takes writes again: what was queued is written, in order, and the end waits for it. The
+        // log is ended as the stop of a run does it, and not by its drop: the link may outlive the run.
         drop(let_through);
-        drop(log);
+        log.end();
         let lines: Vec<String> = lines.try_iter().collect();
         assert!(lines[0].ends_with(" recv 0102\n") && lines[1].ends_with(" sent 03\n"), "{:?}", &lines[..2]);
         assert_eq!(lines.len() as u64, 2 + 12 - dropped - 1);
+        // A line given after the end is not written, and is said.
+        assert_eq!(log.state.unwritten.lock().unwrap().said, None);
+        log.write("recv", &[4]);
+        assert!(log.state.unwritten.lock().unwrap().said.is_some());
+        assert_eq!(log.state.queued.load(std::sync::atomic::Ordering::SeqCst), 0);
+    }
+
+    /// A file slower than the link: lines are written between the lines dropped. The warning keeps its
+    /// period, and `written again` waits for the queue to be empty.
+    #[test]
+    fn a_line_written_with_others_waiting_does_not_start_the_warnings_again() {
+        let (let_through, stalled) = mpsc::channel();
+        let (written, lines) = mpsc::channel();
+        let log = RawLog::new(Stalled { let_through: stalled, written }, || Ok(())).unwrap();
+        let chunk = vec![0xab_u8; 1 << 20];
+        for _ in 0..12 {
+            log.write("recv", &chunk);
+        }
+        let said = log.state.unwritten.lock().unwrap().said.expect("lines were dropped");
+        // One line gets through; others still wait.
+        let_through.send(()).unwrap();
+        lines.recv_timeout(Duration::from_secs(30)).unwrap();
+        let_through.send(()).unwrap();
+        lines.recv_timeout(Duration::from_secs(30)).unwrap();
+        assert!(log.state.queued.load(std::sync::atomic::Ordering::SeqCst) > 0);
+        assert_eq!(log.state.unwritten.lock().unwrap().said, Some(said));
+        // The queue empties: the period ends, for `written again`.
+        drop(let_through);
+        log.end();
+        assert_eq!(log.state.unwritten.lock().unwrap().said, None);
     }
 
     #[test]

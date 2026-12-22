@@ -240,12 +240,17 @@ impl Core {
             tracing::warn!("plugin tasks still running after {} s are aborted", STOP_TASKS.as_secs());
             aborts.iter().for_each(|task| task.abort());
         }
+        // The link task has ended: what it gave to the raw log is written, while storage closes.
+        let link = self.link.clone();
+        let raw_log = tokio::task::spawn_blocking(move || link.end_raw_log());
         let storage = self.registry.storages[&self.config.storage].1.clone();
         let close = async {
             self.records.stop().await;
             storage.close().await
         };
-        match tokio::time::timeout(STOP_STORAGE, close).await {
+        let closed = tokio::time::timeout(STOP_STORAGE, close).await;
+        let _ = raw_log.await;
+        match closed {
             Ok(result) => result,
             Err(_) => {
                 tracing::error!("storage did not close in time: records not yet written are lost");
