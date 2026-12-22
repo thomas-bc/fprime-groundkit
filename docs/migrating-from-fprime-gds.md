@@ -108,6 +108,10 @@ Output that differs:
   and `nan` in the Python GDS).
 - A boolean is `true` or `false`, in the text of an event too (`filter state. true`), where the Python GDS
   writes `True` and `False`: a test or a script that compares event text sees the difference.
+- A field of a format string that Python refuses is shown, where the Python GDS loses the event or the channel:
+  `{D}`, `{u}`, `{O}` and `{C}` are `{d}`, `{d}`, `{o}` and `{c}`; a `+` writes the sign of a number (`{+d}`); the
+  precision of an integer or a character (`{.2d}`) is ignored. The FPP compiler refuses all of these. A field
+  that does not fit its value (`{c}` with -1) is left as written.
 - `dp decode` writes values: a scalar is its value, an array a list, a structure an object, where `fprime-dp`
   wraps each in a description of its type. Type names are FPP names (`U32`).
 - `prm-decode` writes the values in the shape `prm-write` reads, and the text of a string parameter, which

@@ -123,7 +123,8 @@ pub(crate) fn check_format(template: &str) -> Result<(), String> {
 fn convert(spec: &str, ty: &Type, value: &Value) -> Option<String> {
     let conversion = spec.chars().last()?;
     let mut rest = &spec[..spec.len() - conversion.len_utf8()];
-    let plus = rest.starts_with('+');
+    // Python takes no sign before a character.
+    let plus = rest.starts_with('+') && !matches!(conversion, 'c' | 'C');
     rest = rest.strip_prefix('+').unwrap_or(rest);
     let (width, precision) = match rest.split_once('.') {
         Some((w, p)) => (w, Some(p.parse::<usize>().ok()?)),
@@ -137,6 +138,7 @@ fn convert(spec: &str, ty: &Type, value: &Value) -> Option<String> {
     let int = || match value {
         Value::Number(n) => n.as_i64().map(i128::from).or_else(|| n.as_u64().map(i128::from)),
         Value::String(s) if matches!(ty, Type::Int { .. }) => s.parse::<i128>().ok(),
+        Value::Bool(b) => Some(i128::from(*b)),
         _ => None,
     };
     let number = || match (ty, value) {
@@ -145,7 +147,6 @@ fn convert(spec: &str, ty: &Type, value: &Value) -> Option<String> {
             "-Infinity" => f64::NEG_INFINITY,
             _ => f64::NAN,
         }),
-        (_, Value::String(_)) => None,
         _ => value.as_f64().or_else(|| int().map(|i| i as f64)),
     };
     // Sign and magnitude apart: Python writes -255 as `-ff`, and pads after the sign.
@@ -167,7 +168,7 @@ fn convert(spec: &str, ty: &Type, value: &Value) -> Option<String> {
         'x' => magnitude(int()?, |i| format!("{i:x}")),
         'X' => magnitude(int()?, |i| format!("{i:X}")),
         'o' | 'O' => magnitude(int()?, |i| format!("{i:o}")),
-        'c' | 'C' => return Some(format!("{:<width$}", char::from_u32(u32::try_from(int()?).ok()?)?)),
+        'c' | 'C' => (false, char::from_u32(u32::try_from(int()?).ok()?)?.to_string()),
         'f' | 'F' => float(&|v| format!("{v:.precision_or_6$}"))?,
         'e' | 'E' => float(&|v| exponent(format!("{v:.precision_or_6$e}")))?,
         'g' | 'G' => float(&|v| general(v, precision_or_6, false))?,
@@ -178,7 +179,7 @@ fn convert(spec: &str, ty: &Type, value: &Value) -> Option<String> {
         (false, true) => "+",
         (false, false) => "",
     };
-    // Numbers are right-aligned in their width; zeros go between the sign and the digits.
+    // Numbers and characters are right-aligned in their width; zeros go between the sign and the digits.
     Some(match zero {
         true => format!("{sign}{digits:0>pad$}", pad = width.saturating_sub(sign.len())),
         false => format!("{:>width$}", format!("{sign}{digits}")),
