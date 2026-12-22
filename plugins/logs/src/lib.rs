@@ -2,13 +2,16 @@
 //! (`gds`) for what the GDS itself reports (decode errors, unknown packets, discarded
 //! bytes, plugin faults, storage gaps). Routes `/logs` and `/logs/:name`, and the Logs tab.
 
+use groundkit_core::axum::body::Body;
 use groundkit_core::axum::extract::{Path, Query as UrlQuery, State};
 use groundkit_core::axum::http::{header, StatusCode};
 use groundkit_core::axum::response::{IntoResponse, Response};
 use groundkit_core::axum::routing::get;
 use groundkit_core::axum::{Json, Router};
 use groundkit_core::serde_json::{json, Value};
-use groundkit_core::{ApiError, Context, Manifest, Plugin, Query, Record, Registry, Result, Routes, UiBundle};
+use groundkit_core::{
+    ApiError, Context, Error, Manifest, Page, Plugin, Query, Record, Records, Registry, Result, Routes, UiBundle,
+};
 use std::collections::HashMap;
 
 const FILES: &[(&str, &[u8])] = &[("logs.js", include_bytes!("../ui/logs.js"))];
@@ -62,7 +65,7 @@ async fn list(State(ctx): State<Context>) -> Json<Value> {
 
 /// `GET /api/v1/logs/:name?after_seq=&limit=&format=`: lines of one log after `after_seq`,
 /// oldest first. JSON `{"lines": [{"seq", "text"}], "next"}` by default; `format=text`
-/// answers the lines alone as plain text.
+/// answers the lines alone as plain text, all of them when no `limit` is given.
 async fn lines(
     State(ctx): State<Context>,
     Path(name): Path<String>,
@@ -77,25 +80,50 @@ async fn lines(
             text.parse::<u64>().map(Some).map_err(|_| ApiError::bad_request(format!("{key} is not a number")))
         }
     };
-    let limit = number("limit")?.map_or(DEFAULT_LINES, |n| n.clamp(1, MAX_LINES as u64) as u32);
-    let page = match kinds.is_empty() {
+    let given = number("limit")?.map(|n| n.clamp(1, MAX_LINES as u64) as u32);
+    let format = options.get("format").map(String::as_str);
+    let whole = format == Some("text") && given.is_none();
+    let limit = given.unwrap_or(if whole { MAX_LINES } else { DEFAULT_LINES });
+    // The whole log is the one of now: a log that grows while it is read has an end.
+    let before_seq = whole.then(|| ctx.records.cursor() + 1);
+    let query = Query { kinds, after_seq: number("after_seq")?, before_seq, limit, ..Default::default() };
+    let page = match query.kinds.is_empty() {
         true => Default::default(),
-        false => {
-            ctx.records.query(Query { kinds, after_seq: number("after_seq")?, limit, ..Default::default() }).await?
-        }
+        false => ctx.records.query(query.clone()).await?,
     };
-    match options.get("format").map(String::as_str) {
+    match format {
         None | Some("json") => {
             let lines: Vec<Value> =
                 page.records.iter().map(|r| json!({"seq": r.seq.to_string(), "text": line(r)})).collect();
             Ok(Json(json!({"lines": lines, "next": page.next.map(|seq| seq.to_string())})).into_response())
         }
         Some("text") => {
-            let text: String = page.records.iter().map(|r| line(r) + "\n").collect();
-            Ok(([(header::CONTENT_TYPE, "text/plain; charset=utf-8")], text).into_response())
+            let body = if whole { whole_text(ctx.records.clone(), query, page) } else { Body::from(text(&page)) };
+            Ok(([(header::CONTENT_TYPE, "text/plain; charset=utf-8")], body).into_response())
         }
         Some(other) => Err(ApiError::bad_request(format!("unknown format {other}"))),
     }
+}
+
+fn text(page: &Page) -> String {
+    page.records.iter().map(|r| line(r) + "\n").collect()
+}
+
+/// `first` and the pages after it, each read when the one before is sent: the log is never held in memory.
+/// A page that cannot be read breaks the answer off, so that a cut log is not taken for a whole one.
+fn whole_text(records: Records, query: Query, first: Page) -> Body {
+    let pages = futures_util::stream::try_unfold((Some(first), None), move |(page, next)| {
+        let (records, query) = (records.clone(), query.clone());
+        async move {
+            let page = match (page, next) {
+                (Some(first), _) => first,
+                (None, None) => return Ok(None),
+                (None, after_seq) => records.query(Query { after_seq, ..query }).await?,
+            };
+            Ok::<_, Error>(Some((text(&page), (None, page.next))))
+        }
+    });
+    Body::from_stream(pages)
 }
 
 /// One record as one line: ground time, kind, then what the body holds, with the control

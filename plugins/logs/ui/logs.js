@@ -2,7 +2,7 @@
 // the GDS itself, read from `/api/v1/logs` and followed while the tab is open.
 import { LitElement, html } from "/ui/lit.js";
 
-const KEEP = 20000; // lines kept in the page; the download holds a page from the server
+const KEEP = 20000; // lines kept in the page; the download is the whole log
 const PERIOD = 1000;
 const COLUMNS = [{ key: "line", title: "Line", class: "mono pre", text: (line) => line.text }];
 
@@ -85,7 +85,7 @@ class LogsTab extends LitElement {
               ${this.logs.map((l) => html`<option value=${l.name} ?selected=${l.name === this.selected}>${l.name}</option>`)}
             </select>
           </label>
-          <a class="action secondary" id="logs-download" href=${`/api/v1/logs/${encodeURIComponent(this.selected)}?format=text&limit=10000`}
+          <a class="action secondary" id="logs-download" href=${`/api/v1/logs/${encodeURIComponent(this.selected)}?format=text`}
             download=${`${this.selected}.log`} title=${log ? log.description : ""}>Download</a>
           <span class="error-text" role="alert">${this.problem}</span>`}></gds-table>`;
   }

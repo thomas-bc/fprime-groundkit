@@ -169,7 +169,7 @@ Dashboard, Advanced. What differs:
 | `fprime-gds` | `fprime-gk` |
 |---|---|
 | `<logs>/fprime-gds-<date>/` with `event.log`, `channel.log`, `command.log`, `recv.bin`, `sent.bin` | `<logs>/<start time>/` with `gds.db` (every record), `raw.log` (bytes of the link), `app.log` (output of the application) |
-| Text logs as files, in CSV | Made from the records, in another line format: the Logs tab, `GET /api/v1/logs/<name>?format=text`. The names are `fprime.event`, `fprime.channel` and `fprime.command`. One answer has the 1,000 oldest lines, or up to 10,000 with `limit` (as `Download` of the tab). `fprime-gk events --history --no-follow` and `fprime-gk channels --history --no-follow` print them all |
+| Text logs as files, in CSV | Made from the records, in another line format: the Logs tab, `GET /api/v1/logs/<name>?format=text`. The names are `fprime.event`, `fprime.channel` and `fprime.command`. The answer is the whole log, as `Download` of the tab; `limit` cuts it to its oldest lines, 10,000 at most. `fprime-gk events --history --no-follow` and `fprime-gk channels --history --no-follow` print the records too |
 | `<file storage>/fprime-downlink/`, `fprime-uplink/` | `<run directory>/files/downlink/`, `files/uplink/`, or under `--files-directory` |
 | A downlinked file is named by its flight path with `_` for each `/`: `./DpCat/a.fdp` is `._DpCat_a.fdp`, a hidden file | The same without a leading `./` or `/`: `DpCat_a.fdp`. A name that would still start with a dot takes a `_` before it |
 
