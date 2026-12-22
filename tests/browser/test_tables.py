@@ -595,3 +595,43 @@ def test_the_header_says_so_when_the_link_goes_down(page, gds):
     gds.link.close()
     expect(page.locator("#link-state .badge")).to_have_text("disconnected", timeout=10000)
     expect(page.locator("#link-state .badge")).to_have_class("badge bad")
+
+
+def test_clear_all_hides_no_problem_of_the_next_gds_at_that_address(browser, groundkit_bin, dictionary_kept, tmp_path):
+    """Each run has its own database by default, so the run of the next GDS is run 1 again, numbered from 1:
+    what was cleared in the first hid the problems of the second."""
+    def unknown_packets(count):
+        with socket.create_connection(("127.0.0.1", gds.link_port)) as link:
+            link.sendall(b"".join(frame(struct.pack(">HI", 99, n)) for n in range(count)))
+            wait_for("the problems", lambda: len(gds.records("gds.unknown_packet")) == count)
+
+    def advanced():
+        page = context.new_page()
+        page.goto(gds.url)
+        page.wait_for_selector("body[data-ready=true]")
+        show(page, "advanced")
+        page.wait_for_selector("#advanced-kinds tbody tr")
+        return page
+
+    context = browser.new_context()  # one browser: the pages share what it keeps
+    gds = Gds(groundkit_bin, tmp_path, "--framing", "fprime", dictionary=dictionary_kept)
+    try:
+        unknown_packets(40)
+        page = advanced()
+        expect(page.locator("#advanced-problems tbody tr")).to_have_count(40)
+        page.click("#problems-clear")
+        expect(page.locator("#advanced-problems tbody tr")).to_have_count(0)
+        page.close()
+        gds.stop()
+        gds.start()
+        assert gds.client.status()["run"] == 1
+        unknown_packets(3)
+        page = advanced()
+        expect(page.locator("#advanced-problems tbody tr")).to_have_count(3)
+        page.click("#problems-clear")
+        page.close()
+        page = advanced()  # what is cleared in this run stays cleared
+        expect(page.locator("#advanced-problems tbody tr")).to_have_count(0)
+    finally:
+        gds.stop()
+        context.close()

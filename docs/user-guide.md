@@ -299,7 +299,8 @@ Every table is the same component:
 - **Columns**: which columns are shown, remembered by the browser.
 - **Export CSV**: the rows the filters keep, with the columns shown.
 
-A `Clear` button empties the table of this browser; the records stay in the GDS.
+A `Clear` button empties the table of this browser; the records stay in the GDS. `Clear All` of the problems
+of Advanced is remembered by the browser for that run: another GDS at the same address shows its own problems.
 
 ### Tabs
 

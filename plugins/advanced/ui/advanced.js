@@ -47,10 +47,12 @@ class AdvancedTab extends LitElement {
       { key: "plugins", title: "Plugins", text: (r) => (r.plugins || []).join(", ") },
     ];
     // "Clear" hides the problems up to the last one shown, in this browser; the GDS keeps its records.
-    const cleared = () => this.gds.settings.get(`advanced.cleared.${this.gds.run.number}`, 0);
+    // A run number is that of one database: with its start, the run is not that of another GDS at this address.
+    const key = `advanced.cleared.${this.gds.run.number}.${this.gds.run.started}`;
+    const cleared = () => this.gds.settings.get(key, 0);
     this.clear = () => {
       const last = this.problems.at(-1);
-      if (last) this.gds.settings.set(`advanced.cleared.${this.gds.run.number}`, last.seq);
+      if (last) this.gds.settings.set(key, last.seq);
       this.problems = [];
     };
     this.stopProblems = this.gds.records.follow({ kinds: PROBLEMS, afterSeq: 0 }, (records) => {

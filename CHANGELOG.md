@@ -140,6 +140,8 @@ First version.
   longer ends the tab; `Resend` sends its row whatever the Command String holds; the Command String writes a
   `\` of a text as `\\`, and refuses a member the structure does not have, more elements than the array has
   and an array or a structure given for one value.
+- `Clear All` of the problems of Advanced is kept for the run it was made in: it no longer hides the
+  problems of another GDS at the same address whose run has the same number. `gds.run` has `started`.
 
 ### Tools
 
