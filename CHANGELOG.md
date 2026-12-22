@@ -51,6 +51,10 @@ First version.
 - Bytes that wait for the rest of a frame when a connection ends, and with CCSDS framing the parts of a
   packet that a lost or wrong TM frame leaves without its start or its end, are `raw.discarded` records
   with a reason and are in `bytes_discarded`; they were in no record.
+- A dictionary with a number in escaped braces in a format string (`{{0..1023}}`) loads: it was refused as a
+  field with a width above 512.
+- A field of a format string that does not fit its value (`{c}` with -1) is left as written, and the fields
+  after it are filled: they were left as written too.
 
 ### Page
 
