@@ -73,7 +73,7 @@ stored `fprime.file.uplink` and `fprime.file.downlink` records.
 | Route | Answer |
 |---|---|
 | `GET /version` | Versions of the API (`api`, and `revision`, raised with each addition to this version), the GDS, the dictionary and each plugin |
-| `GET /status` | Link (`state`, `peer`, `error`, `last_received`: the ground time, ISO 8601 UTC, at which bytes were last read from the link in this run, `null` before the first; kept when the link is lost), storage (`state`, `gap`, `unstored`, `size_bytes`, `free_bytes`, `low_space`), `warnings`, `counters`, the state of each plugin, `run`, `cursor` |
+| `GET /status` | Link (`state`, `peer`, `error`, `last_received`: the ground time, ISO 8601 UTC, at which bytes were last read from the link in this run, `null` before the first; kept when the link is lost), storage (`state`, `gap`, `unstored`, `size_bytes`, `free_bytes`, `low_space`), `warnings`, `counters`, the state of each plugin, `run`, `started` (the `started` of that run in `GET /runs`: it tells a GDS started again without `--database`, whose run has the same number), `cursor` |
 | `GET /dictionary?run=` | The dictionary of the run, as the file given to `--dictionary` |
 | `GET /runs` | The runs of the database: number, start, versions, plugins, first sequence number |
 | `GET /kinds` | The record kinds: `id`, `description`, `schema`, `transient` (sent to the streams, never stored), `has_entities`, `fields` (what `filter` accepts), `text_fields` (what `text` searches) |

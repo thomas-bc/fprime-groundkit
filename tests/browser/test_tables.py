@@ -415,6 +415,41 @@ def test_a_stream_the_server_ends_is_opened_again_after_the_last_record_delivere
     assert page.evaluate("window.opened")[2] == "kind=fprime.file.downlink&after_seq=9"
 
 
+def test_a_page_open_across_a_restart_without_a_shared_database_moves_to_the_new_run(browser, groundkit_bin, dictionary_kept, tmp_path):
+    """Each run has its own database by default, so the run after a restart is run 1 again: the page kept
+    the events of the run that was over as the live ones and dropped those of the new run."""
+    with open(dictionary_kept) as file:
+        no_op = next(e for e in json.load(file)["events"] if e["name"] == "CdhCore.cmdDisp.NoOpReceived")["id"]
+
+    def send(seconds):
+        with socket.create_connection(("127.0.0.1", gds.link_port)) as link:
+            link.sendall(b"".join(event(no_op, n) for n in seconds))
+            wait_for("the events", lambda: event_count(gds) == len(seconds))
+
+    gds = Gds(groundkit_bin, tmp_path, "--framing", "fprime", dictionary=dictionary_kept)
+    try:
+        send(range(100, 110))
+        problems = []
+        page = browser.new_page()
+        page.on("pageerror", lambda error: problems.append(str(error)))
+        page.goto(gds.url)
+        page.wait_for_selector("body[data-ready=true]")
+        events_loaded(page)
+        assert [r["time"] for r in rows(page, "#events-table")] == [flight(n) for n in range(100, 110)]
+        gds.stop()
+        gds.start()
+        assert gds.client.status()["run"] == 1
+        send(range(200, 203))
+        expect(page.locator("#notice")).to_contain_text("The GDS was restarted: run 1 is over", timeout=30000)
+        page.wait_for_selector("body[data-ready=true]")
+        events_loaded(page)
+        wait_for("the events of the new run", lambda: [r["time"] for r in rows(page, "#events-table")] == [flight(n) for n in range(200, 203)])
+        page.close()
+        assert not problems, problems
+    finally:
+        gds.stop()
+
+
 def test_a_gds_without_the_events_plugin_has_a_page_that_asks_for_no_event(browser, groundkit_bin, dictionary_kept, tmp_path):
     """The top bar counts events and the dashboard shows them: without their kind, neither asks the GDS for any."""
     (tmp_path / "off.toml").write_text('disabled_plugins = ["events", "files", "sequences", "online", "repl"]\n')

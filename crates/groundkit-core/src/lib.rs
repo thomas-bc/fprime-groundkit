@@ -40,7 +40,7 @@ pub use registry::{Registry, CORE_ROUTES};
 pub const API_VERSION: u32 = 1;
 /// Raised with each route, parameter or field added to this version of the API, so that a client can
 /// ask for what it needs; `revision` of `GET /version`.
-pub const API_REVISION: u32 = 2;
+pub const API_REVISION: u32 = 3;
 /// The path every route of the API is under.
 pub const API_PATH: &str = "/api/v1";
 pub use router::keep_decoded;

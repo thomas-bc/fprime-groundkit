@@ -151,6 +151,7 @@ async fn version_status_kinds_runs_and_dictionary_are_served() {
     assert!(ids.contains(&"t.sample") && ids.contains(&"gds.plugin_fault"));
     let (_, runs) = server.get("/api/v1/runs").await;
     assert_eq!(runs[0]["run"], 1);
+    assert_eq!((&status["run"], &status["started"]), (&runs[0]["run"], &runs[0]["started"]));
     assert_eq!(server.get("/api/v1/dictionary").await.1["commands"], json!([]));
 }
 
