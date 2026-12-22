@@ -331,6 +331,8 @@ First version.
 - `POST /files/uplink`: the rest of a refused body is read (up to 1 GiB) so that the client reads the refusal,
   a 413 for a file above `max-upload-bytes`, and not a closed connection. The copies of the uplinks that
   still wait when the GDS stops are removed, and an upload that ends after that answers 503 `stopped`.
+- A stop of the GDS sends nothing of the files that wait in the uplink queue. Over CFDP it sent a Metadata
+  PDU and a cancel for the first of them, and the flight software emptied their destinations.
 - A request with the header `x-groundkit-run` that names a run that is no longer the live one answers 409
   `run_changed`; a file route of a GDS that has no directory for files answers 507 `no_directory`.
 - Page modules: a tab module exports `{ element, live? }`; `gds.records.follow` is the one way to read

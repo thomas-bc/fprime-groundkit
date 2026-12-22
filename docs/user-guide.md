@@ -356,6 +356,9 @@ A file of the queue starts when the flight software has answered for the one bef
 sends no `FileReceived` (a deployment whose events are filtered, for one), each file starts up to 2 s after
 the one before.
 
+When the GDS stops, the file being sent is canceled, as a pause does, and nothing is sent of the files that
+wait: the queue is not kept, so they are uploaded again after the next start.
+
 When the link drops, the file being sent fails and the queue is paused. It stays paused when the link is back,
 until `fprime-gk files resume` or `Unpause` in the Uplink tab: a file queued meanwhile is not sent, and
 `fprime-gk file-uplink` ends after 60 s without progress, or at its `--timeout`, and says that the queue is paused. `fprime-gk files queue` and the
