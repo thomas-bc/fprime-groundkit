@@ -710,7 +710,11 @@ a sequence number.
 - By default each run has its own database, `gds.db` in its run directory.
 - `--database <file>` keeps one database across runs. The run selector of the page then offers the earlier
   runs, and `--storage-sqlite-keep-runs <n>` deletes, at start, the runs before the last `n`.
-- `--storage memory` keeps the records in memory only (`--storage-memory-max-records`).
+- `--storage memory` keeps the records in memory only, at most `--storage-memory-max-records` (1,000,000).
+  Beyond that the oldest are dropped, with one warning in the log and none in the status. A client that asks
+  for the records after a number that was dropped gets the oldest ones still held, with nothing that says
+  some are missing; the current state (the Channels tab, `/records/latest`) no longer has a value whose last
+  record was dropped.
 - `fprime-gk run --replay <database>` serves the runs of a database with no link and without writing to it, with
   the dictionary stored with its last run. The page and the API work as on a stored run: no run is labelled
   `(live)`, and Send Command and the tabs of the live GDS (Uplink among them) are not available. Such a tab
@@ -744,6 +748,11 @@ About the database:
   as another type or in another order (`not a database this GDS reads: the table `records` has no column
   `body`; it is left as it is: restore a copy or name another file`). A table that is missing is not made
   again. Tables and indexes of yours beside those of the GDS are accepted.
+- So is one with a value no GDS writes: a number outside its type, a text or bytes where the other is read
+  (`not a database this GDS reads: the record 3 has an `id` that a GDS does not write; it is left as it is:
+  restore a copy or name another file`). Every row is read for it: 0.5 s more for a million records, measured
+  on one machine. A file whose sequence numbers are within 1,000,000 of the last one SQLite holds (2^63 - 1)
+  is refused for a run (`no sequence number is left for a run`) and still read with `--replay`.
 - While a GDS runs, and after one that was killed, what it stored is in `<file>-wal` beside the database (the
   whole run, up to about 4 MB), not yet in the database file. Copy, archive or attach the two together.
   `gds.db` alone is then a database with no table, or one that lacks its last records: `--replay` refuses the
@@ -763,6 +772,8 @@ About the database:
   next one, so the gap records of the database cover every record that is not in it. The key
   `commit_timeout_ms` of the configuration file changes the 2 s (2000): 1 or more; 0 is refused at start and
   by `check`, since no commit would be in time.
+- When storage is still failed as the GDS stops, there is no gap record: `fprime-gk.log` has the line
+  `stopped while storage is failed`, with the first and last sequence number lost and their count.
 - A database that is no longer at its path (the run directory or the file removed, renamed, or replaced by
   another file during the run) is a failed storage too, from the next record on: the status says
   `failed: <path>: the file was removed or renamed`, the log says so once (as does a warning of the status), and records are shown live, marked

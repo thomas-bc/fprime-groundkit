@@ -163,6 +163,16 @@ no overflow, and where it drops them was not found.
   end of the GDS, the next run on the database uses their numbers again; a warning in the status and the log
   says when the reservation is passed. After a GDS that was killed, or that stopped while storage had failed,
   the numbers of the next run start up to 1,000,000,000,000 higher.
+- When storage is still failed as the GDS stops, the database holds no gap record and no hole in the sequence
+  numbers shows the loss: only `fprime-gk.log` of the run names it (`stopped while storage is failed`, the
+  first and last sequence number and the count). A GDS that is killed in that state does not write that line, and
+  a batch that storage still held at the stop is not counted in it.
+- Memory storage at `--storage-memory-max-records` drops the oldest records with one warning in the log and
+  none in the status. A request or a stream for the records after a dropped number starts at the oldest one
+  held, with no gap record and no `lagged` message; the current state forgets a channel or a status whose
+  last record was dropped.
+- The check of the values of a database, when it is opened, reads every row: 0.5 s more for a million
+  records (0.3 s to 0.8 s, a file of 253 MB, measured on one machine).
 - The text logs are served for the live run only.
 - A database replaced during a run has the write-ahead log of the lost one beside it until the next record
   arrives or the GDS stops, and the GDS puts that log aside: a program that opens the replacement in between

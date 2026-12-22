@@ -396,3 +396,79 @@ async fn a_read_that_storage_does_not_answer_is_refused_after_a_bounded_wait() {
     let page = records.query(Query::default()).await.unwrap();
     assert_eq!(page.records.iter().map(|r| r.seq).collect::<Vec<_>>(), [1, 2]);
 }
+
+/// The error lines of the log, as `message field=value ...`.
+#[derive(Clone, Default)]
+struct ErrorLog(Arc<std::sync::Mutex<Vec<String>>>);
+
+impl tracing::Subscriber for ErrorLog {
+    fn enabled(&self, metadata: &tracing::Metadata<'_>) -> bool {
+        *metadata.level() == tracing::Level::ERROR
+    }
+    fn event(&self, event: &tracing::Event<'_>) {
+        struct Line(String, String);
+        impl tracing::field::Visit for Line {
+            fn record_debug(&mut self, field: &tracing::field::Field, value: &dyn std::fmt::Debug) {
+                match field.name() {
+                    "message" => self.0 = format!("{value:?}"),
+                    name => self.1 += &format!(" {name}={value:?}"),
+                }
+            }
+        }
+        let mut line = Line(String::new(), String::new());
+        event.record(&mut line);
+        self.0.lock().unwrap().push(line.0 + &line.1);
+    }
+    fn new_span(&self, _: &tracing::span::Attributes<'_>) -> tracing::span::Id {
+        tracing::span::Id::from_u64(1)
+    }
+    fn record(&self, _: &tracing::span::Id, _: &tracing::span::Record<'_>) {}
+    fn record_follows_from(&self, _: &tracing::span::Id, _: &tracing::span::Id) {}
+    fn enter(&self, _: &tracing::span::Id) {}
+    fn exit(&self, _: &tracing::span::Id) {}
+}
+
+/// A gap is a record, and a record needs storage: when storage is still failed at the stop, the database
+/// has nothing that names the loss, and the log is the one place left to say it.
+#[tokio::test(start_paused = true)]
+async fn a_storage_still_failed_at_the_stop_leaves_the_lost_records_in_the_log() {
+    let log = ErrorLog::default();
+    let _logged = tracing::subscriber::set_default(log.clone());
+    let (storage, records, status) = start().await;
+    let mut live = records.subscribe(Filter::default(), None);
+    assert_eq!(publish(&records, 1).await, 1);
+    assert!(live.next().await.unwrap().stored);
+    storage.set(Fault::Fail);
+    for n in 2..=4 {
+        assert_eq!(publish(&records, n).await, n);
+        assert!(!live.next().await.unwrap().stored);
+    }
+    records.stop().await;
+    assert_eq!(status.snapshot()["storage"]["gap"], json!({"first_seq": "2", "last_seq": "4"}));
+    let lines = log.0.lock().unwrap().clone();
+    let stopped: Vec<&String> =
+        lines.iter().filter(|line| line.starts_with("stopped while storage is failed")).collect();
+    assert_eq!(stopped.len(), 1, "{lines:?}");
+    assert!(stopped[0].ends_with(" first_seq=2 last_seq=4 records=3"), "{lines:?}");
+    // The database holds the record before the failure and no gap.
+    storage.set(Fault::None);
+    let page = records.query(Query { all_runs: true, ..Default::default() }).await.unwrap();
+    assert_eq!(page.records.iter().map(|r| (r.seq, r.kind.as_str())).collect::<Vec<_>>(), [(1, "t.kind")]);
+}
+
+/// A storage that recovered before the stop has its gap as a record: the stop adds no line.
+#[tokio::test(start_paused = true)]
+async fn a_storage_that_recovered_before_the_stop_adds_no_line_to_the_log() {
+    let log = ErrorLog::default();
+    let _logged = tracing::subscriber::set_default(log.clone());
+    let (storage, records, _status) = start().await;
+    storage.set(Fault::Fail);
+    publish(&records, 1).await;
+    records.flush().await;
+    storage.set(Fault::None);
+    publish(&records, 2).await;
+    records.stop().await;
+    let lines = log.0.lock().unwrap().clone();
+    assert!(lines.iter().any(|line| line.starts_with("storage recovered")), "{lines:?}");
+    assert!(!lines.iter().any(|line| line.starts_with("stopped while storage is failed")), "{lines:?}");
+}

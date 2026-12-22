@@ -892,6 +892,125 @@ async fn a_replay_follows_a_gds_that_starts_on_its_database() {
     assert_eq!(replay.query(&all).await.unwrap().records[0].seq, next.first_seq);
 }
 
+/// One value that is not of the type a GDS writes fails every page that reaches its row, for as long as
+/// the GDS runs, and the integrity check of SQLite does not see it.
+#[tokio::test]
+async fn a_database_with_a_value_a_gds_does_not_write_is_refused_by_name_and_left_as_it_is() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("gds.db");
+    let storage = make();
+    let run = storage.open(&config(&dir)).await.unwrap();
+    let plain = Record { flight_time: None, id: None, entity: None, ..record(run.first_seq + 5, run.run) };
+    let mut batch: Vec<Record> = (0..5).map(|n| record(run.first_seq + n, run.run)).collect();
+    batch.push(plain);
+    storage.append(&batch).await.unwrap();
+    storage.close().await.unwrap();
+    drop(storage);
+    let sound = std::fs::read(&path).unwrap();
+    for (statement, reason) in [
+        ("UPDATE records SET id = -1 WHERE seq = 3", "the record 3 has an `id`"),
+        ("UPDATE records SET id = 4294967296 WHERE seq = 3", "the record 3 has an `id`"),
+        ("UPDATE records SET id = 'one' WHERE seq = 3", "the record 3 has an `id`"),
+        ("UPDATE records SET run = 4294967296 WHERE seq = 3", "the record 3 has a `run`"),
+        ("UPDATE records SET seq = -3 WHERE seq = 3", "the record -3 has a `seq`"),
+        ("UPDATE records SET raw = 'text' WHERE seq = 3", "the record 3 has a `raw`"),
+        ("UPDATE records SET kind = CAST(x'ff' AS TEXT) WHERE seq = 3", "the record 3 has a `kind`"),
+        ("UPDATE records SET kind = x'00' WHERE seq = 3", "the record 3 has a `kind`"),
+        ("UPDATE records SET entity = x'07' WHERE seq = 3", "the record 3 has an `entity`"),
+        ("UPDATE records SET ground_time = 'now' WHERE seq = 3", "the record 3 has a `ground_time`"),
+        ("UPDATE records SET ground_time = 1.5 WHERE seq = 3", "the record 3 has a `ground_time`"),
+        ("UPDATE records SET flight_base = 2 WHERE seq = 6", "the record 6 has a `flight_context`"),
+        ("UPDATE records SET flight_seconds = -1 WHERE seq = 3", "the record 3 has a `flight_seconds`"),
+        ("UPDATE records SET flight_microseconds = NULL WHERE seq = 3", "the record 3 has a `flight_microseconds`"),
+        ("UPDATE records SET meta = x'7b7d' WHERE seq = 3", "the record 3 has a `meta`"),
+        ("UPDATE records SET body = CAST(x'22c322' AS TEXT) WHERE seq = 3", "the record 3 has a `body`"),
+        ("UPDATE runs SET started = 'now'", "the run 1 has a `started`"),
+        ("UPDATE runs SET run = 4294967296", "the run 4294967296 has a `run`"),
+        ("UPDATE runs SET plugins = x'05'", "the run 1 has a `plugins`"),
+        ("UPDATE runs SET first_seq = -1", "the run 1 has a `first_seq`"),
+        ("UPDATE dictionaries SET json = 'text'", "a dictionary has a `json`"),
+    ] {
+        std::fs::write(&path, &sound).unwrap();
+        rusqlite::Connection::open(&path).unwrap().execute_batch(statement).unwrap();
+        let before = std::fs::read(&path).unwrap();
+        for read_only in [true, false] {
+            let opened = make().open(&StorageConfig { read_only, ..config(&dir) }).await;
+            let refused = opened.map(|_| ()).expect_err(statement);
+            assert!(matches!(refused, Error::Config(_)), "{statement}: {refused}");
+            let refused = refused.to_string();
+            assert!(refused.contains("gds.db: not a database this GDS reads: "), "{refused}");
+            assert!(refused.contains(reason) && refused.contains("it is left as it is"), "{statement}: {refused}");
+            assert_eq!(std::fs::read(&path).unwrap(), before, "{statement}");
+        }
+    }
+    // Every value a GDS writes is accepted: the ends of each type, and the columns that may be empty.
+    std::fs::write(&path, &sound).unwrap();
+    for read_only in [true, false] {
+        let storage = make();
+        storage.open(&StorageConfig { read_only, ..config(&dir) }).await.unwrap();
+        let page = storage.query(&Query { limit: 10, all_runs: true, ..Default::default() }).await.unwrap();
+        assert_eq!(page.records, batch);
+        storage.close().await.unwrap();
+    }
+}
+
+/// SQLite holds a sequence number in 63 bits. A run that starts needs numbers after the last one reserved
+/// or stored: a file that has none left is refused, and no record is stored under a negative number.
+#[tokio::test]
+async fn a_database_with_no_sequence_number_left_is_refused_by_name() {
+    for (statement, left) in [
+        ("UPDATE records SET seq = 9223372036854775807", false),
+        ("UPDATE meta SET value = 9223372036854775807 WHERE key = 'reserved_seq'", false),
+        ("UPDATE meta SET value = 9223372036853775808 WHERE key = 'reserved_seq'", false),
+        ("UPDATE meta SET value = 9223372036853775807 WHERE key = 'reserved_seq'", true),
+        ("UPDATE meta SET value = -1 WHERE key = 'reserved_seq'", true),
+        ("UPDATE meta SET value = -9223372036854775808 WHERE key = 'reserved_seq'", true),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("gds.db");
+        let storage = make();
+        let run = storage.open(&config(&dir)).await.unwrap();
+        storage.append(&[record(run.first_seq, run.run)]).await.unwrap();
+        storage.close().await.unwrap();
+        drop(storage);
+        rusqlite::Connection::open(&path).unwrap().execute_batch(statement).unwrap();
+        let before = std::fs::read(&path).unwrap();
+        let storage = make();
+        match storage.open(&config(&dir)).await {
+            Ok(run) => {
+                assert!(left, "{statement}: opened with first_seq {}", run.first_seq);
+                assert!(run.first_seq <= run.reserved_seq && run.reserved_seq <= i64::MAX as u64, "{statement}");
+                // What a client does that follows the run: the records after the last one it has.
+                let next = record(run.first_seq, run.run);
+                storage.append(std::slice::from_ref(&next)).await.unwrap();
+                let after = Query { limit: 10, after_seq: Some(run.first_seq - 1), ..Default::default() };
+                assert_eq!(storage.query(&after).await.unwrap().records, [next], "{statement}");
+                // The numbers end at the last one SQLite holds: nothing is reserved or stored beyond it.
+                let beyond = i64::MAX as u64 + 1;
+                let refused = storage.reserve(beyond).await.expect_err(statement).to_string();
+                assert!(refused.contains("gds.db") && refused.contains("sequence number"), "{refused}");
+                let refused = storage.append(&[record(beyond, run.run)]).await.expect_err(statement).to_string();
+                assert!(refused.contains("gds.db") && refused.contains("sequence number"), "{refused}");
+                assert_eq!(storage.query(&after).await.unwrap().records.len(), 1, "{statement}");
+                storage.close().await.unwrap();
+            }
+            Err(refused) => {
+                assert!(!left, "{statement}: {refused}");
+                assert!(matches!(refused, Error::Config(_)), "{statement}: {refused}");
+                let refused = refused.to_string();
+                assert!(refused.contains("gds.db: no sequence number is left for a run"), "{refused}");
+                assert_eq!(std::fs::read(&path).unwrap(), before, "{statement}");
+                // The runs it holds are still read.
+                let storage = make();
+                storage.open(&StorageConfig { read_only: true, ..config(&dir) }).await.unwrap();
+                let page = storage.query(&Query { limit: 10, all_runs: true, ..Default::default() }).await.unwrap();
+                assert_eq!(page.records.len(), 1, "{statement}");
+                storage.close().await.unwrap();
+            }
+        }
+    }
+}
+
 #[tokio::test]
 async fn the_status_of_the_store_is_its_size_and_the_room_left() {
     let dir = tempfile::tempdir().unwrap();

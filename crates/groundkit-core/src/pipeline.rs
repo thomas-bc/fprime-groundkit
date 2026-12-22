@@ -167,14 +167,17 @@ impl Records {
     /// storage answers, never the time-out alone. While storage is failed, one batch at a time is
     /// still offered to it, which is the retry, and nothing queues behind that batch: it and every
     /// record queued are broadcast with `stored = false`. What storage did not take is counted in
-    /// the status and reported as a gap when storage accepts a batch again.
+    /// the status and reported as a gap when storage accepts a batch again. When it never does, there is
+    /// no storage to hold a gap: the log names what was lost when the pipeline stops.
     async fn commit_loop(self) {
         // First and last sequence number not stored.
         let mut gap: Option<(u64, u64)> = None;
+        // How many records of the gap.
+        let mut lost = 0;
         let mut failed = false;
         let mut info_read = Instant::now();
         loop {
-            let Some((batch, accepted)) = self.take(BATCH) else { return };
+            let Some((batch, accepted)) = self.take(BATCH) else { return Self::stopped_failed(gap, lost) };
             let Some(accepted) = accepted else {
                 self.0.work.notified().await;
                 continue;
@@ -203,11 +206,11 @@ impl Records {
                 self.broadcast(waiting.take().unwrap_or_default(), false);
                 match self.take(usize::MAX) {
                     Some((more, _)) => {
-                        self.lost(&mut gap, &more);
+                        lost += self.lost(&mut gap, &more);
                         self.broadcast(more, false);
                     }
                     // Stopped while storage holds a commit: it is not waited for.
-                    None => return,
+                    None => return Self::stopped_failed(gap, lost),
                 }
             };
             self.state().unsettled.clear();
@@ -217,6 +220,7 @@ impl Records {
                     // A batch of transient records only wrote nothing: it says nothing of storage.
                     if !to_store.is_empty() && std::mem::take(&mut failed) {
                         self.recovered(gap.take());
+                        lost = 0;
                     }
                     self.reserve_ahead().await;
                     if info_read.elapsed() >= INFO_INTERVAL {
@@ -226,7 +230,7 @@ impl Records {
                 }
                 Err(e) => {
                     self.fail(&mut failed, &e);
-                    self.lost(&mut gap, &to_store);
+                    lost += self.lost(&mut gap, &to_store);
                     self.broadcast(waiting.unwrap_or_default(), false);
                 }
             }
@@ -250,8 +254,8 @@ impl Records {
         self.0.space.notify_waiters();
     }
 
-    /// Count records that storage did not take in the gap and the status (STO-9).
-    fn lost(&self, gap: &mut Option<(u64, u64)>, batch: &[Record]) {
+    /// Count records that storage did not take in the gap and the status (STO-9); how many they are.
+    fn lost(&self, gap: &mut Option<(u64, u64)>, batch: &[Record]) -> u64 {
         let lost: Vec<u64> = batch.iter().filter(|r| !self.transient(r)).map(|r| r.seq).collect();
         if let Some((first, last)) = lost.first().zip(lost.last()) {
             // A gap record that is lost itself: the next one names what it named as well.
@@ -260,6 +264,20 @@ impl Records {
             let first = named.map_or(*first, |n| n.min(*first));
             *gap = Some((gap.map_or(first, |g| g.0.min(first)), gap.map_or(*last, |g| g.1.max(*last))));
             self.0.status.add_unstored(lost.len() as u64, *gap);
+        }
+        lost.len() as u64
+    }
+
+    /// The pipeline stops while storage is failed: no gap record is stored, so the log is the one place
+    /// that names what the database of this run does not hold.
+    fn stopped_failed(gap: Option<(u64, u64)>, lost: u64) {
+        if let Some((first, last)) = gap {
+            tracing::error!(
+                first_seq = first,
+                last_seq = last,
+                records = lost,
+                "stopped while storage is failed; these records were not stored and the database holds no gap for them"
+            );
         }
     }
 

@@ -360,6 +360,84 @@ fn check_tables(conn: &Connection, path: &Path, new: bool) -> Result<()> {
     }
 }
 
+/// Refuse a file that holds a value a GDS does not write, with the row and the column: a number outside
+/// its type, a text that is not UTF-8, a value of another type. SQLite keeps what it is given whatever the
+/// column is declared, the integrity check does not look at it, and each page that reaches the row would
+/// fail for as long as the GDS runs. One pass over the tables, which stops at the first such value.
+fn check_values(conn: &Connection, path: &Path) -> Result<()> {
+    use rusqlite::functions::FunctionFlags;
+    let sqlite = |e: rusqlite::Error| Error::Config(format!("{}: {e}", path.display()));
+    let text = |ctx: &mut rusqlite::functions::Context<'_>| {
+        Ok(matches!(ctx.get_raw(0), rusqlite::types::ValueRef::Text(bytes) if std::str::from_utf8(bytes).is_ok()))
+    };
+    conn.create_scalar_function("gds_text", 1, FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DETERMINISTIC, text)
+        .map_err(sqlite)?;
+    // Each is true for a value read without an error.
+    let u32_ = |column: &str| format!("(typeof({column}) = 'integer' AND {column} BETWEEN 0 AND 4294967295)");
+    let i64_ = |column: &str| format!("typeof({column}) = 'integer'");
+    let seq = |column: &str| format!("(typeof({column}) = 'integer' AND {column} >= 0)");
+    let text = |column: &str| format!("gds_text({column})");
+    let blob = |column: &str| format!("typeof({column}) = 'blob'");
+    let or_null = |read: String, column: &str| format!("({column} IS NULL OR {read})");
+    // The time of the flight software is read only when it has a base.
+    let time = |column: &str| or_null(u32_(column), "flight_base");
+    let tables = [
+        (
+            "records",
+            "'record ' || seq",
+            vec![
+                ("seq", seq("seq")),
+                ("run", u32_("run")),
+                ("ground_time", i64_("ground_time")),
+                ("kind", text("kind")),
+                ("id", or_null(u32_("id"), "id")),
+                ("entity", or_null(text("entity"), "entity")),
+                ("flight_base", time("flight_base")),
+                ("flight_context", time("flight_context")),
+                ("flight_seconds", time("flight_seconds")),
+                ("flight_microseconds", time("flight_microseconds")),
+                ("raw", blob("raw")),
+                ("meta", text("meta")),
+                ("body", text("body")),
+            ],
+        ),
+        (
+            "runs",
+            "'run ' || run",
+            vec![
+                ("run", u32_("run")),
+                ("started", i64_("started")),
+                ("gds_version", text("gds_version")),
+                ("dictionary_version", text("dictionary_version")),
+                ("dictionary_hash", text("dictionary_hash")),
+                ("plugins", text("plugins")),
+                ("first_seq", seq("first_seq")),
+            ],
+        ),
+        ("dictionaries", "'dictionary'", vec![("json", blob("json"))]),
+    ];
+    let selects = tables.iter().map(|(table, row, columns)| {
+        let cases: String = columns.iter().map(|(name, read)| format!(" WHEN NOT {read} THEN '{name}'")).collect();
+        format!("SELECT * FROM (SELECT {row}, CASE{cases} END AS other FROM {table} WHERE other IS NOT NULL LIMIT 1)")
+    });
+    let select = format!("{} LIMIT 1", selects.collect::<Vec<_>>().join(" UNION ALL "));
+    let found: rusqlite::Result<Option<(String, String)>> =
+        conn.query_row(&select, [], |row| Ok((row.get(0)?, row.get(1)?))).optional();
+    conn.remove_function("gds_text", 1).map_err(sqlite)?;
+    match found.map_err(sqlite)? {
+        None => Ok(()),
+        Some((row, column)) => {
+            let article = if row.starts_with("dictionary") { "a" } else { "the" };
+            let a = if column.starts_with(['a', 'e', 'i', 'o', 'u']) { "an" } else { "a" };
+            Err(Error::Config(format!(
+                "{}: not a database this GDS reads: {article} {row} has {a} `{column}` that a GDS does not write; \
+                 it is left as it is: restore a copy or name another file",
+                path.display()
+            )))
+        }
+    }
+}
+
 /// Delete the runs before the `keep` latest, with their records and dictionaries. The pages they
 /// held are reused by new records; the file does not shrink.
 fn delete_old_runs(conn: &Connection, last: u32, keep: u32) -> Result<()> {
@@ -518,6 +596,7 @@ impl Open {
         }
         check_tables(&conn, &path, true)?;
         if written {
+            check_values(&conn, &path)?;
             warn_unreadable(&conn, &path)?;
         }
         let tx = conn.transaction().map_err(sql)?;
@@ -527,7 +606,15 @@ impl Open {
         // whatever happened to the run before (STO-14).
         let reserved = meta(&tx, "reserved_seq")?.unwrap_or(0);
         let stored: i64 = tx.query_row("SELECT ifnull(max(seq), 0) FROM records", [], |r| r.get(0)).map_err(sql)?;
-        let first_seq = reserved.max(stored) as u64 + 1;
+        // SQLite holds a number in 63 bits: beyond them a record would be stored under a negative number.
+        let last = reserved.max(stored);
+        if last > i64::MAX - RESERVE_BLOCK as i64 {
+            return Err(at(&format!(
+                "no sequence number is left for a run (the last one is {last}); the runs it holds are read \
+                 with --replay: name another file"
+            )));
+        }
+        let first_seq = last as u64 + 1;
         let reserved_seq = first_seq - 1 + RESERVE_BLOCK;
         set_meta(&tx, "reserved_seq", reserved_seq as i64)?;
         let run: u32 = tx.query_row("SELECT ifnull(max(run), 0) + 1 FROM runs", [], |r| r.get(0)).map_err(sql)?;
@@ -640,6 +727,7 @@ impl Open {
             }
             check_integrity(&reader, &path, true)?;
             check_tables(&reader, &path, false)?;
+            check_values(&reader, &path)?;
             warn_unreadable(&reader, &path)?;
             read_runs(&reader)?.pop().ok_or_else(|| at(&"the database holds no run"))?
         };
@@ -742,6 +830,13 @@ impl Open {
         Error::storage(&*said)
     }
 
+    /// A sequence number as SQLite holds it, in 63 bits.
+    fn seq(&self, seq: u64) -> Result<i64> {
+        let beyond =
+            |_| format!("{}: sequence number {seq} is beyond the last one a database holds", self.path.display());
+        i64::try_from(seq).map_err(beyond).map_err(Error::storage)
+    }
+
     fn append(&self, batch: &[Record]) -> Result<()> {
         // SQLite goes on writing to a file that was removed: a commit there is a record lost.
         if let Some(opened) = &self.opened {
@@ -772,9 +867,10 @@ impl Open {
             let mut stored = tx.prepare_cached(&stored).map_err(sql)?;
             for record in batch {
                 let time = record.flight_time;
+                let seq = self.seq(record.seq)?;
                 let inserted = insert
                     .execute(params![
-                        record.seq as i64,
+                        seq,
                         record.run,
                         record.ground_time.0,
                         record.kind,
@@ -790,7 +886,7 @@ impl Open {
                     ])
                     .map_err(sql)?;
                 if inserted == 0 {
-                    let existing = stored.query_row([record.seq as i64], record_from).map_err(sql)?;
+                    let existing = stored.query_row([seq], record_from).map_err(sql)?;
                     if existing != (Record { stored: true, ..record.clone() }) {
                         return Err(Error::storage(format!(
                             "sequence number {} is already stored with another record; is the database written \
@@ -811,10 +907,11 @@ impl Open {
             return Ok(());
         }
         self.shortened()?;
+        let through = self.seq(through)?;
         let conn = self.writer()?;
         // Never below what is stored: a number is not given twice.
         let stored: i64 = conn.query_row("SELECT ifnull(max(seq), 0) FROM records", [], |r| r.get(0)).map_err(sql)?;
-        set_meta(&conn, "reserved_seq", stored.max(through as i64))?;
+        set_meta(&conn, "reserved_seq", stored.max(through))?;
         self.written();
         Ok(())
     }
