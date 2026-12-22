@@ -37,7 +37,7 @@ pub async fn history(
             }
             *after = at;
             if let Some(lost) = gap(record) {
-                eprintln!("{lost}");
+                groundkit_core::err!("{lost}");
             } else if accepts(record) {
                 if let Some(earliest) = window.push(record.take()) {
                     on_record(&earliest);
@@ -97,7 +97,7 @@ pub async fn follow(
                     if let Some(at) = seq(&record["seq"]).filter(|at| at > after) {
                         *after = at;
                         if let Some(lost) = gap(&record) {
-                            eprintln!("{lost}");
+                            groundkit_core::err!("{lost}");
                         } else if accepts(&record) {
                             due = due.or(Some(tokio::time::Instant::now() + HOLD));
                             earliest = window.push(record);

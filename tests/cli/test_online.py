@@ -1,5 +1,6 @@
 """The subcommands of `fprime-gk` that talk to a running GDS, against Ref: what they print, where, and how they end."""
 import json
+import os
 import shutil
 import socket
 import struct
@@ -283,6 +284,37 @@ def test_a_wait_that_fails_after_the_send_says_the_command_was_sent(groundkit_bi
         assert cli.returncode == 1 and stdout == "", (stdout, stderr)
         assert "nothing was reported: A.b.GO was sent, its outcome could not be followed: " in stderr, stderr
         assert [path for path, _ in fake.posts] == ["/commands"], fake.posts
+
+
+def test_a_gap_of_storage_is_said_on_an_error_output_that_is_closed(groundkit_bin, out):
+    """`events 2>&1 | head` leaves an error output nobody reads: the warning of a gap is dropped there, the
+    command goes on and ends as it would have (it ended with 101, a panic)."""
+    gap = {"kind": "gds.storage_gap", "body": {"first_seq": "1", "last_seq": "3"}}
+    fake = fake_gds.Fake(free_port(), fake_gds.dictionary(), kinds=(*fake_gds.KINDS, "gds.storage_gap"))
+    unread, closed = os.pipe()
+    os.close(unread)
+    events = [str(groundkit_bin), "events", "--url", fake.url]
+    try:
+        # Stored.
+        fake.emit(gap)
+        done = subprocess.run([*events, "--history", "--no-follow"], stdout=subprocess.PIPE, stderr=closed, text=True, cwd=out, timeout=60)
+        assert (done.returncode, done.stdout) == (0, ""), done
+        # On the stream, before the event waited for.
+        cli = subprocess.Popen([*events, "--timeout", "30"], stdout=subprocess.PIPE, stderr=closed, text=True, cwd=out)
+        try:
+            wait_for("the stream of the command", lambda: fake.streams)
+            live = json.dumps({"type": "live", "seq": "1"}).encode()
+            with fake.lock:
+                fake.streams[0].sendall(b"\x81" + bytes([len(live)]) + live)
+            fake.emit(gap)
+            fake.emit(fake_gds.event("A.b.Done", "it is done"))
+            stdout, _ = cli.communicate(timeout=60)
+        finally:
+            cli.kill()
+        assert cli.returncode == 0 and stdout.count("\n") == 1 and "it is done" in stdout, (cli.returncode, stdout)
+    finally:
+        os.close(closed)
+        fake.stop()
 
 
 def test_a_wait_that_is_refused_its_streams_sends_nothing(groundkit_bin, dictionary_kept, out):
