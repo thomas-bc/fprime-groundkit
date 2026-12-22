@@ -49,6 +49,58 @@ pub struct ParamDictionary {
     types: Dictionary,
     /// Size in bytes of the parameter identifier in a record: that of `FwPrmIdType`, as `Svc::PrmDb` reads it.
     id_size: usize,
+    /// What a `.dat` file starts with, by the F Prime version of the dictionary.
+    checksum: Checksum,
+}
+
+/// The checksum of the records at the start of a `.dat` file, as the `Svc::PrmDb` of an F Prime version
+/// writes and reads it.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Checksum {
+    /// Before v4.2: the file starts at the first record.
+    None,
+    /// v4.2 (from the development commit `v4.1.1-47` to `v4.2.0-6`, and the releases v4.2.x): in the byte order of the processor of the flight software. Written little-endian, read in
+    /// either order.
+    Native,
+    /// From v4.3: big-endian.
+    BigEndian,
+}
+
+impl Checksum {
+    /// By the `frameworkVersion` of the dictionary: a release (`v3.6.0`, `4.2.1`, `v4.2.0a1`) or what
+    /// `git describe` gives between two (`v4.2.0-719-g921de8e2bc`: 719 commits after v4.2.0). The checksum came
+    /// with the commit `v4.1.1-47` and is big-endian from `v4.2.0-7`; the releases v4.2.x after v4.2.0 do
+    /// not have that second commit. Big-endian when it is not a version number.
+    fn of(json: &serde_json::Value) -> Checksum {
+        let version = json["metadata"]["frameworkVersion"].as_str().unwrap_or("");
+        let mut parts = version.trim_start_matches('v').splitn(3, '.');
+        let mut number = || parts.next().and_then(|part| part.parse::<u32>().ok());
+        let (Some(major), Some(minor)) = (number(), number()) else {
+            return Checksum::BigEndian;
+        };
+        // The third number and, of a described version, the count of commits after its release.
+        let mut rest = parts.next().unwrap_or("").split('-');
+        let patch = rest.next().unwrap_or("");
+        let commits = match (rest.next(), rest.next()) {
+            (Some(count), Some(hash)) if hash.starts_with('g') => count.parse::<u32>().unwrap_or(0),
+            _ => 0,
+        };
+        match (major, minor, patch) {
+            (4, 1, "1") if commits >= 47 => Checksum::Native,
+            (4, 2, "0") if commits >= 7 => Checksum::BigEndian,
+            (4, 2, _) => Checksum::Native,
+            _ if (major, minor) < (4, 2) => Checksum::None,
+            _ => Checksum::BigEndian,
+        }
+    }
+
+    fn size(self) -> usize {
+        if self == Checksum::None {
+            0
+        } else {
+            4
+        }
+    }
 }
 
 impl ParamDictionary {
@@ -58,6 +110,7 @@ impl ParamDictionary {
 
     pub fn from_json(file: &str, mut json: serde_json::Value) -> std::result::Result<Self, String> {
         let list = json["parameters"].as_array().cloned().unwrap_or_default();
+        let checksum = Checksum::of(&json);
         // The dictionary loader resolves the types of commands: hand it each parameter as one.
         let commands: Vec<serde_json::Value> = list
             .iter()
@@ -99,7 +152,7 @@ impl ParamDictionary {
         }
         // The order of a `.dat` file: by qualified name.
         params.sort_by_key(Param::full_name);
-        Ok(ParamDictionary { params, types, id_size: usize::from(id_bits / 8) })
+        Ok(ParamDictionary { params, types, id_size: usize::from(id_bits / 8), checksum })
     }
 
     /// The parameters to write and their values: those of the JSON file, by qualified
@@ -131,7 +184,7 @@ impl ParamDictionary {
         Ok(selected)
     }
 
-    /// The bytes of a `.dat` file with these values.
+    /// The bytes of a `.dat` file with these values, after the checksum that the F Prime of the dictionary reads.
     pub fn to_dat(&self, values: &[(&Param, serde_json::Value)]) -> std::result::Result<Vec<u8>, String> {
         let mut data = Vec::new();
         for (param, value) in values {
@@ -146,7 +199,12 @@ impl ParamDictionary {
             data.extend_from_slice(&param.id.to_be_bytes()[8 - self.id_size..]);
             data.extend_from_slice(&bytes);
         }
-        let mut out = checksum(&data).to_be_bytes().to_vec();
+        let sum = checksum(&data);
+        let mut out = match self.checksum {
+            Checksum::None => Vec::new(),
+            Checksum::Native => sum.to_le_bytes().to_vec(),
+            Checksum::BigEndian => sum.to_be_bytes().to_vec(),
+        };
         out.extend_from_slice(&data);
         Ok(out)
     }
