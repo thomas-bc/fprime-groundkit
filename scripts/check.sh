@@ -28,6 +28,13 @@ for level in $levels; do
     case "$level" in fast | ref | compare | setup) ;; *) echo "usage: scripts/check.sh [fast] [ref] [compare] | setup"; exit 2 ;; esac
 done
 out=target/check
+# One run in a tree at a time: a second would remove the output and the temporary directory of the first.
+mkdir -p target
+exec 9> target/check.lock
+flock --nonblock 9 || {
+    echo "check.sh: another scripts/check.sh runs in this tree, or a process one started is still running (target/check.lock is held)" >&2
+    exit 1
+}
 rm -rf "$out"
 mkdir -p "$out/tmp"
 # What a check writes outside its own directory is written here, not in the temporary directory of the machine.

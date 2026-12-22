@@ -225,8 +225,17 @@ async fn add_note(State(ctx): State<Context>, Json(body): Json<Value>) -> std::r
 
 /// `GET /api/v1/notes`: the text of every note of this run, oldest first.
 async fn list_notes(State(ctx): State<Context>) -> std::result::Result<Json<Value>, ApiError> {
-    let page = ctx.records.query(Query { kinds: vec![NOTE.into()], ..Default::default() }).await?;
-    Ok(Json(page.records.iter().map(|r| r.body["text"].clone()).collect()))
+    let mut texts = Vec::new();
+    let mut after_seq = None;
+    // A query answers one page (1000 records unless `limit` says another number) and where the next starts.
+    loop {
+        let page = ctx.records.query(Query { kinds: vec![NOTE.into()], after_seq, ..Default::default() }).await?;
+        texts.extend(page.records.iter().map(|r| r.body["text"].clone()));
+        after_seq = page.next;
+        if after_seq.is_none() {
+            return Ok(Json(texts.into()));
+        }
+    }
 }
 
 /// `custom-gds kinds`: an offline subcommand listing the record kinds of this binary.

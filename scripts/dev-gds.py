@@ -5,7 +5,7 @@
 
 It starts both with the harness of the tests (tests/lib), writes `gds.json` in its directory once telemetry
 arrives (the address, the directories, the process), and runs until SIGTERM or SIGINT, which stops what it
-started. SIGUSR1 pauses the link, SIGUSR2 resumes it (with `--link`).
+started. SIGUSR1 pauses the link, SIGUSR2 resumes it (with `--link`; without it they do nothing and say so).
 
 It needs `scripts/check.sh setup` (or `ref`) to have built `fprime-gk` and `Ref`.
 """
@@ -65,6 +65,10 @@ def main():
     ended = threading.Event()
     for number in (signal.SIGTERM, signal.SIGINT):
         signal.signal(number, lambda *_: ended.set())
+    # Without --link there is no link to pause, and a signal left to its default action would end this process
+    # and leave fprime-gk and Ref running.
+    for number in (signal.SIGUSR1, signal.SIGUSR2):
+        signal.signal(number, lambda *_: print("no --link: nothing to pause or resume", file=sys.stderr, flush=True))
     state = {"pid": os.getpid(), "directory": str(out), "gds_log": f"{out}/fprime-gk.log"}
     ref = proxy = None
     if args.replay:

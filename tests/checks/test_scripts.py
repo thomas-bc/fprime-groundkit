@@ -323,3 +323,24 @@ def test_check_sh_builds_ref_with_the_tools_of_a_checkout_named_by_a_relative_pa
     done = bash(function + "flight_software\n", out / "gk", env=env)
     assert done.returncode == 0, f"exit {done.returncode}: {done.stderr.strip()}"
     assert (out / "gk/target/ref-ccsds" / BUILT).read_text() == FPRIME[f"{TOP}/topology.fpp"]
+
+
+def test_a_second_check_sh_in_a_tree_is_refused_and_removes_nothing(out):
+    out = Path(out)
+    start = part(r"^out=target/check\n.*?^export TMPDIR=.*?\n")
+    (out / "tree").mkdir()
+    # The first run: started, then waiting for a line with its output written.
+    script = start + 'echo output > "$out/fast.log"; echo started; read -r _; ls "$TMPDIR" "$out/fast.log"'
+    first = subprocess.Popen(["bash", "-euo", "pipefail", "-c", script], cwd=out / "tree", text=True,
+                             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    try:
+        assert first.stdout.readline() == "started\n", first.stderr.read()
+        second = bash(start, out / "tree")
+        _, errors = first.communicate("go on\n", timeout=60)
+    finally:
+        if first.poll() is None:
+            first.kill()
+    assert first.returncode == 0, f"the first run lost its files to the second: {errors.strip()}"
+    assert second.returncode == 1 and "another scripts/check.sh runs in this tree" in second.stderr, second
+    # The first has ended: the next one starts.
+    assert bash(start, out / "tree").returncode == 0

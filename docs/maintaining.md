@@ -91,7 +91,8 @@ platform and attaches them with `SHA256SUMS` to a new GitHub release. Nothing go
    (`cargo update --workspace`), `CHANGELOG.md`, and each line of the documents that writes the version. No check
    reads those: `grep -rn '<old version>' README.md docs` lists them (the install addresses of `README.md` and of
    the user guide, which hold it twice each; the `tag` lines of `docs/plugins.md`; the sentences that say what the
-   version does). A change of `Cargo.toml` builds and runs the four wheels. For the first release the version is
+   version does). The tests take the version from the build, so none names it: `grep -rn '<old version>' crates
+   plugins examples python tests` shows what a later change added. A change of `Cargo.toml` builds and runs the four wheels. For the first release the version is
    there already: run the workflow by hand on `main` (Actions, release, Run workflow).
 2. Merge it, with the three levels of `scripts/check.sh` passed on that commit, `compare` included (Actions, check,
    Run workflow).
