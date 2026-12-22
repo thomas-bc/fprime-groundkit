@@ -8,7 +8,9 @@ use groundkit_core::clap::{ArgMatches, Command};
 use groundkit_core::kinds::{self, ChannelBody, EventBody};
 use groundkit_core::serde_json::Value;
 use groundkit_core::{CliEnv, Error, Result, Subcommand};
-use ratatui::crossterm::event::{self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
+use ratatui::crossterm::event::{
+    self, DisableBracketedPaste, EnableBracketedPaste, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers,
+};
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::Line;
@@ -284,6 +286,16 @@ impl Editor {
         self.offers = found;
     }
 
+    /// A paste, given whole by the terminal (bracketed paste). No character of it is a key: by
+    /// `show::pasted` a line break or a tab is a space, so nothing pasted runs before Enter.
+    fn paste(&mut self, text: &str) {
+        self.offers.clear();
+        for c in text.chars().filter_map(show::pasted) {
+            self.line.insert(self.pos, c);
+            self.pos += c.len_utf8();
+        }
+    }
+
     fn key(&mut self, key: KeyEvent, names: &Names) -> Asked {
         let control = key.modifiers.contains(KeyModifiers::CONTROL);
         let alt = key.modifiers.contains(KeyModifiers::ALT);
@@ -459,10 +471,14 @@ fn screen(session: &Arc<Session>, terminal: &mut ratatui::DefaultTerminal) -> st
         }
         // Every key that is there before the next drawing: pasted text is drawn once.
         while event::poll(Duration::ZERO)? {
-            let Event::Key(key) = event::read()? else { continue };
-            if key.kind == KeyEventKind::Release {
-                continue;
-            }
+            let key = match event::read()? {
+                Event::Key(key) if key.kind != KeyEventKind::Release => key,
+                Event::Paste(text) => {
+                    editor.paste(&text);
+                    continue;
+                }
+                _ => continue,
+            };
             let half = |pane: usize| isize::try_from(pane / 2).unwrap_or(1).max(1);
             let line = match editor.key(key, &loaded(&session.dictionary).names) {
                 Asked::Nothing => continue,
@@ -525,6 +541,12 @@ impl Subcommand for Tui {
     }
 }
 
+/// Puts the terminal back as it was: bracketed paste off, then what `ratatui::init` changed.
+fn restore() {
+    let _ = ratatui::crossterm::execute!(std::io::stdout(), DisableBracketedPaste);
+    ratatui::restore();
+}
+
 fn tui(args: &ArgMatches, env: &CliEnv) -> Result<ExitCode> {
     {
         if !std::io::stdin().is_terminal() || !std::io::stdout().is_terminal() {
@@ -535,12 +557,22 @@ fn tui(args: &ArgMatches, env: &CliEnv) -> Result<ExitCode> {
         // The lock keeps the thread of the screen from drawing after the terminal is put back.
         crate::restore_on_signal(|| {
             let _drawing = std::io::stdout().lock();
-            ratatui::restore();
+            restore();
         });
-        // `init` also puts the terminal back when the program panics.
+        // `init` also puts the terminal back when the program panics; bracketed paste is put back here.
+        let panicked = std::panic::take_hook();
+        std::panic::set_hook(Box::new(move |panic| {
+            let _ = ratatui::crossterm::execute!(std::io::stdout(), DisableBracketedPaste);
+            panicked(panic);
+        }));
         let mut terminal = ratatui::try_init().map_err(Error::Io)?;
+        // The terminal marks a paste: `Editor::paste` takes it, and no line break of it is Enter.
+        if let Err(error) = ratatui::crossterm::execute!(std::io::stdout(), EnableBracketedPaste) {
+            restore();
+            return Err(Error::Io(error));
+        }
         let ended = screen(&session, &mut terminal);
-        ratatui::restore();
+        restore();
         // The process ends here without waiting for that answer.
         if let Some(line) = ended.map_err(Error::Io)? {
             eprintln!(
@@ -717,6 +749,20 @@ mod tests {
         assert!(matches!(editor.key(KeyEvent::new(KeyCode::Char('d'), KeyModifiers::CONTROL), &names()), Asked::Quit));
         assert!(matches!(press(&mut editor, KeyCode::PageUp), Asked::Events(1)));
         assert!(matches!(editor.key(KeyEvent::new(KeyCode::Down, KeyModifiers::ALT), &names()), Asked::Channels(1)));
+    }
+
+    #[test]
+    fn a_paste_is_one_line_and_runs_nothing() {
+        let mut editor = Editor::default();
+        typed(&mut editor, "cmd ");
+        editor.paste("A.disp.GO\rcmd\tA.disp.CMD_NO_OP\r\n\x1b[2J\u{202e}é\\");
+        assert_eq!(editor.line, "cmd A.disp.GO cmd A.disp.CMD_NO_OP  [2Jé\\");
+        assert_eq!(editor.pos, editor.line.len());
+        // It goes where the cursor is.
+        press(&mut editor, KeyCode::Home);
+        editor.paste("help\n");
+        assert!(editor.line.starts_with("help cmd A.disp.GO"));
+        assert!(matches!(press(&mut editor, KeyCode::Enter), Asked::Run(line) if line.starts_with("help cmd ")));
     }
 
     #[test]

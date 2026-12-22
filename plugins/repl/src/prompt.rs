@@ -116,13 +116,18 @@ impl rustyline::ConditionalEventHandler for Typed {
             }
             _ if pasting.is_some() => {
                 *pasting = Some(Instant::now());
-                return match key {
-                    KeyEvent(KeyCode::Char(c), Modifiers::NONE | Modifiers::SHIFT) if show::typed(*c) => None,
-                    KeyEvent(KeyCode::Enter | KeyCode::Tab, _)
-                    | KeyEvent(KeyCode::Char('J' | 'M' | 'I'), Modifiers::CTRL) => {
-                        Some(Cmd::Insert(1, " ".to_string()))
-                    }
-                    _ => Some(Cmd::Noop),
+                // The character the key was in the pasted text; `show::pasted` says what it puts in the line.
+                let character = match key {
+                    KeyEvent(KeyCode::Char(c), Modifiers::NONE | Modifiers::SHIFT) => Some(*c),
+                    KeyEvent(KeyCode::Enter, _) | KeyEvent(KeyCode::Char('M'), Modifiers::CTRL) => Some('\r'),
+                    KeyEvent(KeyCode::Char('J'), Modifiers::CTRL) => Some('\n'),
+                    KeyEvent(KeyCode::Tab, _) | KeyEvent(KeyCode::Char('I'), Modifiers::CTRL) => Some('\t'),
+                    _ => None,
+                };
+                return match (character, character.and_then(show::pasted)) {
+                    (Some(c), Some(put)) if c == put => None,
+                    (_, Some(put)) => Some(Cmd::Insert(1, put.to_string())),
+                    (_, None) => Some(Cmd::Noop),
                 };
             }
             _ => {}

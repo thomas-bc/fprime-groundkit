@@ -50,36 +50,50 @@ pub enum Line {
 
 /// The words of a line. Quotes (`"` or `'`) keep spaces in a word; `\` keeps the next character.
 pub fn words(line: &str) -> Result<Vec<String>, String> {
-    let (mut words, mut word, mut open, mut quote) = (Vec::new(), String::new(), false, None);
-    let mut chars = line.chars();
-    while let Some(c) = chars.next() {
+    let (words, last) = split(line);
+    let Some((_, word, unfinished)) = last else { return Ok(words) };
+    match unfinished {
+        Some(reason) => Err(reason),
+        None => Ok(words.into_iter().chain([word]).collect()),
+    }
+}
+
+/// The word at the end of a line: where it starts, what it holds, why it is not whole.
+pub type Last = (usize, String, Option<String>);
+
+/// The words a space ended, and the one at the end of `line` if any: where it starts, what it
+/// holds, and why it is not whole (an open quote, a last `\`). Completion reads the typed line with it.
+pub fn split(line: &str) -> (Vec<String>, Option<Last>) {
+    let (mut words, mut word, mut open, mut quote) = (Vec::new(), String::new(), None, None);
+    let mut unfinished = None;
+    let mut chars = line.char_indices();
+    while let Some((at, c)) = chars.next() {
         match (c, quote) {
             ('\\', Some('"') | None) => {
-                word.push(chars.next().ok_or("a `\\` ends the line")?);
-                open = true;
+                open = open.or(Some(at));
+                match chars.next() {
+                    Some((_, kept)) => word.push(kept),
+                    None => unfinished = Some("a `\\` ends the line".to_string()),
+                }
             }
             (c, Some(q)) if c == q => quote = None,
             (c, Some(_)) => word.push(c),
-            ('"' | '\'', None) => (quote, open) = (Some(c), true),
+            ('"' | '\'', None) => (quote, open) = (Some(c), open.or(Some(at))),
             (c, None) if c.is_whitespace() => {
-                if open {
+                if open.take().is_some() {
                     words.push(std::mem::take(&mut word));
                 }
-                open = false;
             }
             (c, None) => {
                 word.push(c);
-                open = true;
+                open = open.or(Some(at));
             }
         }
     }
     if let Some(quote) = quote {
-        return Err(format!("a {quote} is not closed"));
+        unfinished = Some(format!("a {quote} is not closed"));
     }
-    if open {
-        words.push(word);
-    }
-    Ok(words)
+    (words, open.map(|start| (start, word, unfinished)))
 }
 
 fn hex(text: &str) -> Result<Vec<u8>, String> {
@@ -169,6 +183,8 @@ mod tests {
         );
         assert_eq!(words(r#"x "a \" b""#).unwrap(), ["x", "a \" b"]);
         assert_eq!(words(r#"x '{"a": [1, 2]}'"#).unwrap(), ["x", r#"{"a": [1, 2]}"#]);
+        // A backslash is kept when doubled, or between single quotes.
+        assert_eq!(words(r"x C:\\dir 'C:\dir' C:\dir").unwrap(), ["x", r"C:\dir", r"C:\dir", "C:dir"]);
         assert!(words("").unwrap().is_empty());
         assert!(words("cmd \"open").is_err());
         assert!(words("cmd \\").is_err());
