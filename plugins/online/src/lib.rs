@@ -654,4 +654,56 @@ mod tests {
         let api = stored(vec![send(1, now)]).await;
         assert_eq!(sends_ahead(&api, 0x100, groundkit_core::Timestamp(now), limit, 2).await.unwrap(), 1);
     }
+
+    /// A stand-in for a GDS whose storage has failed since before the send: a stream opened without
+    /// `after_seq` is given `live`, the records that are made while it is open; one opened with `after_seq`
+    /// reads what is stored, which is nothing; `/records` holds nothing either.
+    async fn storage_failed(live: Vec<Value>) -> Client {
+        use groundkit_core::axum::extract::ws::{Message, WebSocketUpgrade};
+        use groundkit_core::axum::extract::Query;
+        use groundkit_core::axum::routing::get;
+        use std::collections::HashMap;
+        let stream = move |Query(query): Query<HashMap<String, String>>, upgrade: WebSocketUpgrade| async move {
+            upgrade.on_upgrade(move |mut socket| async move {
+                let text = |message: Value| Message::Text(message.to_string().into());
+                socket.send(text(json!({"type": "live", "seq": "1"}))).await.unwrap();
+                let kinds = query.get("kind").cloned().unwrap_or_default();
+                if !query.contains_key("after_seq") {
+                    for record in live.iter().filter(|record| kinds.split(',').any(|kind| record["kind"] == kind)) {
+                        socket.send(text(json!({"type": "record", "record": record}))).await.unwrap();
+                    }
+                }
+                std::future::pending::<()>().await;
+            })
+        };
+        let page = || async { groundkit_core::axum::Json(json!({"records": [], "next": null})) };
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let api = Client::new(format!("http://{}/api/v1", listener.local_addr().unwrap()), "test".into());
+        let router = groundkit_core::axum::Router::new()
+            .route("/api/v1/stream", get(stream))
+            .route("/api/v1/records", get(page));
+        tokio::spawn(async move { groundkit_core::axum::serve(listener, router).await.unwrap() });
+        api
+    }
+
+    #[tokio::test]
+    async fn a_wait_takes_an_outcome_that_storage_did_not_keep() {
+        // Storage fails after record 1. The send is record 2 and its completion record 3: both are given
+        // once, to the streams that are open, and can not be read again.
+        let time = "2027-01-15T08:00:00.000000Z";
+        let flight_time = json!({"seconds": 102, "microseconds": 0});
+        let send = json!({"seq": "2", "ground_time": time, "kind": kinds::COMMAND, "id": 0x100, "entity": "T.c.NO_OP",
+            "stored": false, "body": {"outcome": "sent"}});
+        let completion = json!({"seq": "3", "ground_time": time, "kind": kinds::EVENT, "flight_time": flight_time,
+            "stored": false, "body": {"name": "T.d.OpCodeCompleted", "args": {"opcode": 0x100}}});
+        let api = storage_failed(vec![send, completion]).await;
+        // Opened before the send, as `command-send --wait` does.
+        let streams =
+            (api.stream(kinds::COMMAND, None).await.unwrap(), api.stream(kinds::EVENT, None).await.unwrap(), 1);
+        let sent = json!({"seq": "2", "entity": "T.c.NO_OP"});
+        let limit = std::time::Duration::from_secs(30);
+        let event = tokio::time::timeout(limit, outcome(&api, streams, &sent, limit)).await;
+        let event = event.expect("the outcome is on the streams opened before the send").unwrap();
+        assert!(completed(&event) && event["stored"] == false, "{event}");
+    }
 }
