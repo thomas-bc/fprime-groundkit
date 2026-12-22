@@ -8,6 +8,9 @@ First version.
 
 ### GDS
 
+- A GDS that stops in order writes `event.log`, `channel.log` and `command.log` in the directory of its run.
+  A GDS that is killed, or whose stop has no time left for them, writes none: `fprime-gk export-logs` makes
+  them from its database.
 - `fprime-gk run`: one process holding the flight link, the storage, the HTTP API and the page.
 - A stop that is not finished 5 s after the signal ends the process all the same (plugin code that blocks,
   a storage that is slow): the flight application is killed and the records not written are counted in the log.
@@ -261,6 +264,9 @@ First version.
 
 ### Tools
 
+- `fprime-gk export-logs --database <gds.db>` writes `event.log`, `channel.log` and `command.log` of a stored
+  run, one line per record in the columns of the files of the Python GDS; `--run` takes another run than
+  the last, `--output` another directory than that of the database. No GDS is started.
 - `prm-write seq` writes the value of an array or structure parameter as a quoted JSON text, so that
   `seqgen` compiles the sequence.
 - `prm-write seq` sets a string parameter to the text `prm-write dat` writes when it has a quote, a `\`
@@ -377,6 +383,10 @@ First version.
 
 ### Interfaces
 
+- `Registry::add_after_stop` with `AfterStop`, `AfterStopRun` and `Stopped`: what a plugin does with the
+  records of a run when the GDS stops in order, within the time limit of the stop
+  ([docs/plugins.md](docs/plugins.md#after-the-stop)). `Registry` has the field `after_stops`. A plugin has
+  nothing to change.
 - A send asked while the GDS stops, once its tasks have ended (a request still open then), is refused with 503 `stopping`
   before a byte is written: the command was written to the link and executed, answered 502 `send_failed`
   and had no record. `SendError::Stopping` and `LinkError::Stopping` are new.

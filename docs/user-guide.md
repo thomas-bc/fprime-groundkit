@@ -424,6 +424,7 @@ is printed after them. With `--json`, `seq` gives the order of arrival.
 | `fprime-gk prm-decode <dat>` | Decode a parameter database file (`--format json`, `text` or `csv`). |
 | `fprime-gk dp decode`, `fprime-gk dp validate` | Decode a data product file to JSON; check its header and checksums. Without `--dictionary` both read the dictionary of the configuration file; `dp validate` guesses the size of the header when there is none, or with `--guess-size`. |
 | `fprime-gk merge-dictionary <first> <second>` | Merge two dictionaries into one. |
+| `fprime-gk export-logs --database <gds.db>` | Write `event.log`, `channel.log` and `command.log` of a stored run: [Text logs](#text-logs). |
 
 Those that need the dictionary take `--dictionary` (`-d` for `prm-write`, `prm-decode` and `dp`, as in the
 Python tools).
@@ -736,9 +737,43 @@ With `--logs <directory>` (default `logs`) every run has its own directory, `<lo
 |---|---|
 | `gds.db` | The records, unless `--database` names another file |
 | `raw.log` | The bytes received from and sent to the link |
+| `event.log`, `channel.log`, `command.log` | Once the GDS has stopped in order: one line per event, channel value and command sent (see below) |
 | `app.log` | The output of the application started with `--app` or `--deployment` |
 | `files/downlink/` | Downlinked files. The name is the path the flight software gives, without a leading `./` or `/` and with `_` for each `/` (`./DpCat/a.fdp` is `DpCat_a.fdp`); a name that would start with a dot takes a `_` before it |
 | `files/uplink/` | Each file uploaded through the page or the API while it waits and is sent; removed when its uplink ends |
+
+### Text logs
+
+`event.log`, `channel.log` and `command.log` have one line per record, in the columns of the files of the
+same names of the Python GDS:
+
+```
+event.log     <time received, UTC>,<flight time>,<name>,<identifier>,<severity>,<text>
+channel.log   <time received, UTC>,<flight time>,<name>,<identifier>,<value as displayed>
+command.log   <time received, UTC>,,<name>,<opcode>,<arguments as JSON>
+
+2026-12-22T19:52:26.744279Z,(2(0)-1797969145:830259),CdhCore.cmdDisp.NoOpStringReceived,16777224,ACTIVITY_HI,Received a NO-OP string=hello, you
+2026-12-22T19:52:25.745207Z,(2(0)-1797969144:741671),FileHandling.prmDb.PrmFileLoadStatus,83898368,FAILED
+2026-12-22T19:52:25.830209Z,,CdhCore.cmdDisp.CMD_NO_OP_STRING,16777217,{"arg1":"hello, you"}
+```
+
+A text is not quoted, so it may hold commas; a control character is written out (`\n`), so a record is one
+line. `command.log` has the commands that were sent, not those refused.
+
+- **A GDS that stops in order** (Ctrl-C, `SIGTERM`, the end of `--app`) writes the three files in the
+  directory of its run, from the stored records, as its last act before it closes the database.
+- **A GDS that is killed** (`kill -9`, out of memory, power loss) writes none. Neither does a stop that has
+  no time left: the files have at most 0.8 s of the 5 s of a stop (150,000 events on the machine it was
+  measured on, [known limitations](known-limitations.md#storage)), and the log then
+  says `event.log, channel.log and command.log are not written`. The stop itself does not fail.
+- **Afterwards**, `fprime-gk export-logs --database <gds.db>` writes them from what the database holds (keep
+  `gds.db-wal` beside it after a kill), in the directory of the database or in `--output <directory>`, for
+  its last run or `--run <number>`. It starts no GDS; 1,000,000 records take about 9 s.
+- A GDS started with `--replay` or `--read-only` writes none: nothing is written beside a database that is
+  only read.
+- A file is written under `<name>.tmp` and renamed when the three are complete: after a full disk or any
+  other failure a `.log` file is whole or absent, never cut short. Records that were not stored (a storage
+  failure) are not in the files.
 
 `--files-directory <directory>` keeps the files of every run in one place instead. At most 100 files or 1 GiB
 wait in the uplink queue; an upload beyond that is refused. The queue is not kept when the GDS stops: the files
@@ -762,8 +797,9 @@ stopped with Ctrl-S) the GDS goes on: 10,000 lines wait, the next ones are dropp
 and the counter `log_lines_dropped`, and the log says how many lines are missing where they are missing once it is
 read again. A stop gives the reader 1 s to take the last lines.
 
-The text logs of events, channels and commands are not files: they
-are made from the stored records of the live run by the Logs tab and `GET /api/v1/logs/<name>`.
+During the run the text logs of events, channels and commands are not files: they
+are made from the stored records of the live run by the Logs tab and `GET /api/v1/logs/<name>`. The files
+are written at the stop ([Text logs](#text-logs)).
 
 ## Scripting and integration tests
 

@@ -7,6 +7,9 @@ use crate::{
 use async_trait::async_trait;
 use bytes::{Bytes, BytesMut};
 use groundkit_dictionary::Dictionary;
+use std::future::Future;
+use std::path::PathBuf;
+use std::pin::Pin;
 use std::process::ExitCode;
 use std::sync::Arc;
 
@@ -300,6 +303,25 @@ pub struct CliEnv<'a> {
     /// Open the configured database read-only, for offline tools: the storage and its last run.
     pub storage: &'a dyn Fn() -> Result<(Arc<dyn Storage>, RunInfo)>,
     pub client: &'a dyn Fn() -> Result<ApiClient>,
+}
+
+/// What `AfterStop::run` gives: its work, which the core runs and may end at any point where it waits.
+pub type AfterStopRun = Pin<Box<dyn Future<Output = Result<()>> + Send>>;
+
+/// What a plugin does with the records of a run when it stops (`Registry::add_after_stop`).
+pub struct AfterStop {
+    /// Begins the one line the log gets when `run` fails or is not done in time: what is missing, and how to get it.
+    pub failed: &'static str,
+    pub run: Arc<dyn Fn(Stopped) -> AfterStopRun + Send + Sync>,
+}
+
+/// A run that stops in order: its last record is stored, and the storage is still open.
+pub struct Stopped {
+    /// The log directory of the run.
+    pub run_dir: PathBuf,
+    /// The storage of the run: to read, not to write.
+    pub storage: Arc<dyn Storage>,
+    pub run: RunInfo,
 }
 
 pub type AdapterFactory = Arc<dyn Fn(&PluginConfig) -> Result<Box<dyn Adapter>> + Send + Sync>;

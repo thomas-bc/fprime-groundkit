@@ -529,6 +529,21 @@ dictionary on demand, and a client of a running GDS for the tools that need one.
 offline example; `plugins/online` holds the ones that talk to a running GDS, with the client of
 `crates/groundkit-client` (`url_arg`, `Client::for_cli`, `block_on`).
 
+## After the stop
+
+`reg.add_after_stop(AfterStop { failed, run })` gives the core what the plugin does with the records of a run
+that ends: `run` takes `Stopped` (the log directory of the run, its storage to read, its `RunInfo`) and
+returns its work. The core calls it when the GDS stops in order, once the last record is stored and before
+the storage closes; never for a GDS that is read-only or has no log directory, and never when the GDS is
+killed. All the registered functions together have the time the plugin tasks left of their 2 s, 1 s at most,
+so that the stop keeps its limit of 5 s; they run one after the other in the order of registration, so one
+that uses the time leaves none to those after it, which are then not called. When the time is up the work is
+ended where it waits and its future is dropped, for which the last 0.2 s are kept: what it must not leave
+(a file half written) is removed in a `Drop`, on the thread that drops it, and the stop goes on when that is
+done. An error, a panic, the time being up or no time being left is one warning in the log that begins with
+`failed`, which says what is missing and how to get it; the stop does not fail.
+[`plugins/logs/src/export.rs`](../plugins/logs/src/export.rs) is the example.
+
 ## Testing a plugin
 
 `groundkit::core::testing` holds the doubles: `FakeGds` is a core running on a scripted link, a length-prefix

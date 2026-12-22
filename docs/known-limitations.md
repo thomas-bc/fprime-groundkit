@@ -164,6 +164,19 @@ no overflow, and where it drops them was not found.
   says when the reservation is passed. After a GDS that was killed, or that stopped while storage had failed,
   the numbers of the next run start up to 1,000,000,000,000 higher.
 - The text logs are served for the live run only.
+- `event.log`, `channel.log` and `command.log` are written when the GDS stops in order, not during the run.
+  A GDS that is killed (`kill -9`, out of memory, power loss) leaves none, and neither does a stop that has
+  no time left for them: they have what the plugin tasks left of their 2 s, 0.8 s at most. Measured at the
+  stop of a release build on 8 cores, 150,000 events were written 3 times of 3 and 200,000 events 2 times
+  of 3. The log then says
+  `event.log, channel.log and command.log are not written`, and
+  `fprime-gk export-logs --database <gds.db>` writes them afterwards from what the database holds, with its
+  `gds.db-wal`. Records that were not stored (a storage failure) are in neither. A GDS started with
+  `--replay` or `--read-only` writes none. The three files take their names one after the other, not in one
+  step: an export that is killed, or a stop whose time ends, between two of them leaves the first ones only,
+  each whole. An `export-logs` that is killed may leave `<name>.log.tmp` files, which the next one replaces;
+  a stop whose time ends has removed them before the GDS exits, unless the file system takes no call: the
+  stop then goes on at the end of its time and they stay.
 - `raw.log` is written by a thread of its own, from a queue of at most 16 MiB of lines. While the file system
   of the log directory takes no write, the lines beyond that are not written: the log says `raw log not written`
   with their number, then `raw log written again` once no line waits any more. Until the queue is full

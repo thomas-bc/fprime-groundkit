@@ -13,8 +13,10 @@ workspace = true
 [dependencies]
 groundkit-core = { workspace = true }
 futures-util = { workspace = true }
+tokio = { workspace = true, features = ["fs"] }
 
 [dev-dependencies]
+groundkit-storage-sqlite = { workspace = true }
+tempfile = { workspace = true }
 groundkit-shell = { workspace = true }
 reqwest = { workspace = true }
-tokio = { workspace = true }
