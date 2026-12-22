@@ -60,7 +60,8 @@ def test_a_database_emptied_during_the_run_is_reported_and_reads_are_refused_as_
         assert state.startswith("failed") and f"{file}: the file was made shorter" in state, status
         assert status["storage"]["unstored"] >= 1 and status["storage"]["gap"]["first_seq"] == since["seq"], status
         assert any(w.startswith("storage failed") and file in w for w in status["warnings"]), status
-        assert "storage failed: records are delivered unstored" in gds.log_text()
+        # The log is written by a thread of its own, after the status is set.
+        wait_for("the failure in the log", lambda: "storage failed: records are delivered unstored" in gds.log_text(), 10)
 
         for path in READS:
             code, body, _ = gds.fetch(path)
