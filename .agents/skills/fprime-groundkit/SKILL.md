@@ -75,7 +75,7 @@ kill <pid>                 # SIGTERM to the GDS: it stops, and the flight softwa
 printf 'R00:00:00 CdhCore.cmdDisp.CMD_NO_OP\nR00:00:01 CdhCore.cmdDisp.CMD_NO_OP_STRING "from a sequence"\n' > demo.seq
 fprime-gk seqgen demo.seq -d <dictionary.json>
 fprime-gk file-uplink demo.bin demo-fsw.bin
-fprime-gk command-send Ref.cmdSeq.CS_RUN --arguments demo-fsw.bin BLOCK --wait    # BLOCK: completed when the sequence ended
+fprime-gk command-send Ref.cmdSeq.CS_RUN --arguments demo-fsw.bin BLOCK --wait    # BLOCK: completed when the sequence ended (`--wait 60` for a long one)
 ```
 
 ## Waiting for the outcome of a command
@@ -127,12 +127,13 @@ from fprime_groundkit import TestApi
 
 with TestApi("http://127.0.0.1:5000") as api:
     api.send_and_assert_command("CdhCore.cmdDisp.CMD_NO_OP", max_delay=5)
-    print(api.await_telemetry("CdhCore.cmdDisp.CommandsDispatched", timeout=10).get_val())
+    print(api.assert_telemetry("CdhCore.cmdDisp.CommandsDispatched", timeout=10).get_val())
 ```
 
 - With pytest installed next to the package, the fixture `groundkit_api` is that object, on the GDS at
   the URL of `$GROUNDKIT_URL` (default `http://127.0.0.1:5000`); nothing is imported or registered. `help(TestApi)` lists
-  the methods, which are those of the test API of `fprime-gds`.
+  the methods, which are those of the test API of `fprime-gds`: `assert_*` fails the test when nothing matches
+  in `timeout`, `await_*` returns `None` instead and asserts nothing.
 
 ```python
 def test_no_op(groundkit_api):
