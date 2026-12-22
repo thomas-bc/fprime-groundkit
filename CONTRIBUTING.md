@@ -82,8 +82,9 @@ following; compare each with upstream at each release:
 
 `fast` also runs `scripts/check-manifests.py` (every dependency is declared in `[workspace.dependencies]`, a
 plugin depends on no other plugin) and `scripts/check-docs.py`: each Rust block of
-[docs/plugins.md](docs/plugins.md) is an excerpt of a `.rs` file of the tree, with `// ...` where lines are
-left out. Change the example and the guide together.
+[docs/plugins.md](docs/plugins.md) is an excerpt of a `.rs` file a target of the workspace is built from, and
+each JavaScript block an excerpt of the `.js` file its first line names, with `// ...` where lines are left
+out. Change the example and the guide together.
 
 One test file alone, once `scripts/check.sh fast` has run (a test against `Ref` needs `scripts/check.sh ref`
 to have run):

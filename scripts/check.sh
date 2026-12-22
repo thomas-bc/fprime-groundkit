@@ -112,7 +112,7 @@ fast() {
     python3 examples/custom-gds/check.py target/debug tests/data/dictionary.json "$PWD/$out/example"
     run_tests fast
     python3 scripts/check-docs.py
-    echo "  ok: the Rust of docs/plugins.md is excerpts of code that compiles; the files docs/requirements.md names exist"
+    echo "  ok: the Rust and JavaScript of docs/plugins.md are excerpts of code that is built or served; the files docs/requirements.md names exist"
 }
 
 ref() {
