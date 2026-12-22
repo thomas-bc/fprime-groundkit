@@ -1,9 +1,10 @@
 //! What `fprime-gk run` starts beside the GDS: the flight application of a deployment (`--app`,
 //! `--deployment`) and the browser (`--open`).
 
-use groundkit_core::{Error, Result};
+use groundkit_core::{Error, Result, Status};
 use std::future::Future;
 use std::os::unix::fs::PermissionsExt;
+use std::os::unix::process::ExitStatusExt;
 use std::path::{Path, PathBuf};
 use std::process::{ExitStatus, Stdio};
 use std::sync::{Arc, Mutex};
@@ -141,8 +142,17 @@ fn not_one(dir: &Path, what: &str, found: &[PathBuf]) -> Error {
 /// The flight application, running as a child of the GDS.
 pub struct App {
     alive: Alive,
+    told: Arc<Mutex<Told>>,
     stop: oneshot::Sender<()>,
     task: JoinHandle<()>,
+}
+
+/// What the status is told of the application: the status may be made after the application started.
+#[derive(Default)]
+struct Told {
+    status: Option<Status>,
+    /// The exit code and the signal, once it ended by itself.
+    ended: Option<(Option<i32>, Option<i32>)>,
 }
 
 impl App {
@@ -167,6 +177,8 @@ impl App {
         tracing::info!(app = %path.display(), ?arguments, "flight application started");
         let alive = Alive(Arc::new(Mutex::new(child.id())));
         let (stop, stopped) = oneshot::channel();
+        let told = Arc::new(Mutex::new(Told::default()));
+        let ended = told.clone();
         let name = path.display().to_string();
         // In this order, which is the one they are dropped in: a task that is dropped forgets the process first.
         let mut held = (Forget(alive.clone()), child);
@@ -174,9 +186,17 @@ impl App {
             let (alive, child) = (&held.0, &mut held.1);
             tokio::select! {
                 // The GDS keeps running: its records stay readable and the link waits for an application.
-                status = alive.0.wait(child) => match status {
-                    Ok(status) => tracing::error!(app = %name, %status, "the flight application ended"),
-                    Err(e) => tracing::error!(app = %name, error = %e, "the flight application is lost"),
+                status = alive.0.wait(child) => {
+                    match &status {
+                        Ok(status) => tracing::error!(app = %name, %status, "the flight application ended"),
+                        Err(e) => tracing::error!(app = %name, error = %e, "the flight application is lost"),
+                    }
+                    let how = status.map(|status| (status.code(), status.signal())).unwrap_or_default();
+                    let mut told = ended.lock().unwrap_or_else(|e| e.into_inner());
+                    told.ended = Some(how);
+                    if let Some(status) = &told.status {
+                        status.set_application_ended(how.0, how.1);
+                    }
                 },
                 _ = stopped => {
                     let deadline = tokio::time::Instant::now() + STOP_APP;
@@ -195,7 +215,17 @@ impl App {
                 }
             }
         });
-        Ok(App { alive, stop, task })
+        Ok(App { alive, told, stop, task })
+    }
+
+    /// Keep `application` of the status: running, or ended by itself and how (LNK-13).
+    pub fn tell(&self, status: &Status) {
+        let mut told = self.told.lock().unwrap_or_else(|e| e.into_inner());
+        match told.ended {
+            Some((exit_code, signal)) => status.set_application_ended(exit_code, signal),
+            None => status.set_application_running(),
+        }
+        told.status = Some(status.clone());
     }
 
     /// Ask the application to end and wait until it has, at most `STOP_APP` (LNK-14).
@@ -449,6 +479,25 @@ mod tests {
         (&mut app.task).await.unwrap();
         assert_eq!(*alive.0.lock().unwrap(), None);
         assert!(!alive.kill());
+
+        // How it ended is in the status, told before or after the end; one that is stopped is not said ended.
+        let status = Status::default();
+        let said = |status: &Status| status.snapshot()["application"].to_string();
+        assert_eq!(said(&status), "null");
+        app.tell(&status);
+        assert_eq!(said(&status), r#"{"state":"ended","exit_code":3,"signal":null}"#);
+        let mut app = App::start(Path::new("/bin/sh"), &["-c".into(), "kill -SEGV $$".into()], None).unwrap();
+        // The status may be told on either side of its end.
+        let status = Status::default();
+        app.tell(&status);
+        assert_eq!(status.snapshot()["application"]["state"], if app.task.is_finished() { "ended" } else { "running" });
+        (&mut app.task).await.unwrap();
+        assert_eq!(said(&status), r#"{"state":"ended","exit_code":null,"signal":11}"#);
+        let app = App::start(Path::new("/bin/sh"), &["-c".into(), "sleep 60".into()], None).unwrap();
+        let status = Status::default();
+        app.tell(&status);
+        app.stop().await;
+        assert_eq!(status.snapshot()["application"]["state"], "running");
 
         // The same after an ordinary stop, and when the task is dropped before the application ends.
         let app = App::start(Path::new("/bin/sh"), &["-c".into(), "sleep 60".into()], None).unwrap();

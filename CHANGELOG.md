@@ -20,6 +20,9 @@ First version.
   waited for the reader. The records not printed yet are not printed, and the last line can be cut.
 - `--deployment` finds the dictionary and starts the flight application; `--app`, `--no-app`, `--open`.
   Only an executable file of `bin/` is an application: a `PrmDb.dat` saved there no longer refuses the deployment.
+- `GET /status` has `application`: whether the application the GDS started (`--app`, `--deployment`) runs,
+  or the exit code or signal it ended with; `null` when the GDS started none. The header of the page says
+  `application ended` beside the link state.
 - `fprime-gk run` and `check` without a dictionary find the deployment of the F Prime project they are
   started in, under `build-artifacts`; when none or several fit, the error names what was found.
 - Adapters `tcp-server`, `tcp-client`, `udp`, `uart`; framing profiles `ccsds`, `ccsds-space-packet`, `fprime`.

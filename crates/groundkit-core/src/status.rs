@@ -36,6 +36,7 @@ struct Data {
     peer: Option<String>,
     link_error: Option<String>,
     last_received: Option<Timestamp>,
+    application: Option<Value>,
     storage: String,
     gap: Option<(u64, u64)>,
     unstored: u64,
@@ -85,6 +86,16 @@ impl Status {
     /// When bytes were last read from the link in this run; `None` before the first.
     pub fn last_received(&self) -> Option<Timestamp> {
         self.with(|d| d.last_received)
+    }
+
+    /// The flight application the GDS started runs (LNK-13).
+    pub fn set_application_running(&self) {
+        self.with(|d| d.application = Some(json!({"state": "running", "exit_code": null, "signal": null})));
+    }
+
+    /// The flight application the GDS started ended by itself: with an exit code, or by a signal.
+    pub fn set_application_ended(&self, exit_code: Option<i32>, signal: Option<i32>) {
+        self.with(|d| d.application = Some(json!({"state": "ended", "exit_code": exit_code, "signal": signal})));
     }
 
     pub fn set_storage(&self, state: &str) {
@@ -149,6 +160,7 @@ impl Status {
                     "error": d.link_error,
                     "last_received": d.last_received.map(Timestamp::to_iso),
                 },
+                "application": d.application,
                 "storage": {
                     "state": d.storage,
                     "gap": d.gap.map(|(first, last)| json!({"first_seq": first.to_string(), "last_seq": last.to_string()})),

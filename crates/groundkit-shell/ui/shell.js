@@ -385,10 +385,14 @@ function renderStatus() {
   const known = (value) => (gone ? "unknown" : value);
   // `projectVersion` and `frameworkVersion` of the metadata, `unknown` without.
   const metadata = (gds.dictionary && gds.dictionary.metadata) || {};
+  // The application the GDS started ended by itself: why no flight software is connected.
+  const app = !status.error && s && s.application && s.application.state === "ended" ? s.application : null;
+  const ended = !app ? "" : `application ended (${app.signal !== null ? `signal ${app.signal}`
+    : app.exit_code !== null ? `exit code ${app.exit_code}` : "status unknown"})`;
   // In the header, always in sight: is the GDS answering, and is the flight software connected to it.
   render(html`
     <span id="gds-state" title=${silent ? "The GDS is running but does not answer: what is shown is not current" : "The GDS answers this page"}>GDS ${badge(silent ? "not answering" : status.error ? "unreachable" : "running", !status.error)}</span>
-    <span id="link-state" title=${(s && (s.link.error || s.link.peer)) || ""}>Link ${badge(link, link === "connected")}</span>
+    <span id="link-state" title=${(s && (s.link.error || s.link.peer)) || ""}>Link ${badge(link, link === "connected")} <span id="app-state">${ended}</span></span>
   `, document.querySelector("#health"));
   render(html`
     ${item("Link peer", known((s && s.link.peer) || "none"))}

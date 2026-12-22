@@ -141,7 +141,9 @@ starts the flight software. Ctrl-C in the terminal reaches the GDS alone, not th
 it once the link is stopped, as for the other signals.
 A GDS that only reads a database (`--replay`, `--read-only`, `read_only` in the file) has no link: it refuses
 `--app`, and `--deployment` without `--no-app`.
-What it prints is in `app.log` of the run directory. If it ends, the GDS says so in its log and keeps running.
+What it prints is in `app.log` of the run directory. If it ends, the GDS says so in its log and keeps running:
+`application` of `GET /api/v1/status` has its exit code or signal, and the header of the page says
+`application ended` beside the link state.
 Ctrl-C, SIGTERM, SIGHUP (the terminal is closed) or SIGQUIT stops the link, stores what was accepted, then asks the application to end and kills it after 2 s. The whole stop has 5 s: when it is not finished by then (a storage that is slow to write what is left, plugin code that blocks) the GDS exits all the same, kills the application and logs how many records were not written; it waits half a second more for that line when its log is not read.
 A GDS that a script started in the background (`fprime-gk run ... &`) is started by the shell ignoring SIGINT,
 as any such process is: `kill -INT <pid>` does not stop it. Stop it with SIGTERM (`kill <pid>`), which does

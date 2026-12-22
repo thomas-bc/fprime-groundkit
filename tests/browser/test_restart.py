@@ -188,6 +188,30 @@ def test_a_gds_that_does_not_answer_is_shown_so_and_a_command_pressed_meanwhile_
     expect(page.locator("#command-history tbody tr")).to_have_count(len(flown(gds)))
 
 
+def test_an_application_the_gds_started_that_ends_is_said_by_the_status_and_the_header(browser, groundkit_bin, dictionary, module_out):
+    """`--app`: the application ends by itself, with a code and then by a signal. The GDS keeps running and says how."""
+    for script, application, shown in (("exit 3", {"state": "ended", "exit_code": 3, "signal": None}, "application ended (exit code 3)"),
+                                       ("kill -SEGV $$", {"state": "ended", "exit_code": None, "signal": 11}, "application ended (signal 11)")):
+        out = f"{module_out}/app-{application['signal'] or 'code'}"
+        os.makedirs(out)
+        # It waits to be let go, so that it is seen running first.
+        with open(f"{out}/app.sh", "w") as file:
+            file.write(f"#!/bin/sh\nuntil [ -e {out}/go ]; do sleep 0.05; done\n{script}\n")
+        os.chmod(f"{out}/app.sh", 0o755)
+        gds = Gds(groundkit_bin, out, "--app", f"{out}/app.sh", dictionary=dictionary)
+        try:
+            assert gds.client.status()["application"] == {"state": "running", "exit_code": None, "signal": None}
+            page = open_page(browser, gds.url, [])
+            expect(page.locator("#link-state .badge")).to_have_text("disconnected")
+            expect(page.locator("#app-state")).to_have_text("")
+            open(f"{out}/go", "w").close()
+            wait_for("the end of the application in the status", lambda: gds.client.status()["application"] == application)
+            expect(page.locator("#link-state")).to_have_text(f"Link disconnected {shown}", timeout=10000)
+            page.context.close()
+        finally:
+            gds.stop()
+
+
 def test_a_gds_that_only_serves_a_database_has_no_live_run_and_sends_nothing(browser, gds, groundkit_bin, module_out):
     """Under `--replay` the last run was labelled `(live)`, and Send Command and Uplink looked available."""
     gds.stop()
