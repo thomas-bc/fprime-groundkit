@@ -95,7 +95,7 @@ h3 { font-size: 13px; font-weight: 600; margin: 14px 0 6px; }
 button, input, select, textarea { font: inherit; }
 button:enabled, summary, #run-select, th.sortable, tr.choice { cursor: pointer; }
 /* One control: the same height, border and radius for a button, an input, a select and the Columns menu. */
-input[type="text"], input[type="search"], input[type="number"], select, textarea, main button, a.action, details.columns summary {
+input:not([type]), input[type="text"], input[type="search"], input[type="number"], select, textarea, main button, a.action, details.columns summary {
   height: var(--control-height); border: 1px solid var(--control-border); border-radius: var(--radius); padding: 0 8px;
   background: var(--page); color: var(--text);
 }
