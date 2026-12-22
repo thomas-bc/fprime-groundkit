@@ -5,7 +5,7 @@
 | Level | Needs | What runs | On every push |
 |---|---|---|---|
 | `scripts/check.sh fast` | the Rust toolchain, `cargo-deny`, `cargo-about`, Chromium of Playwright (fetched) ([CONTRIBUTING.md](../CONTRIBUTING.md#checks)), Python 3 | format, lints, `cargo deny`, `cargo test`, `python/tests/unit`, the tests here that use the binaries only (the page in Chromium among them), and that the Rust of `docs/plugins.md` is excerpts of compiled code | yes |
-| `scripts/check.sh ref` | F Prime, fetched into `target/fprime` at the revision of `scripts/fprime.rev` | the tests here that run against the `Ref` deployment, the browser tests included | yes |
+| `scripts/check.sh ref` | F Prime, fetched into `target/fprime` at the branch `scripts/fprime.rev` names | the tests here that run against the `Ref` deployment, the browser tests included | yes |
 | `scripts/check.sh compare` | the same, with the Python GDS of that revision | `compare/` and `seq/`: what `fprime-gk` sends and decodes, compared with the Python GDS | no: nightly and on request |
 
 The tests are pytest files (`test_*.py`). A test is in the level of what it asks for: one that takes the
@@ -41,9 +41,12 @@ target/test-venv/bin/pytest -c tests/pytest.ini tests/browser/test_commanding.py
 
 ## The F Prime revision
 
-`scripts/fprime.rev` holds the commit of `nasa/fprime` the checks build `Ref` from; the workflow and
-`scripts/check.sh` use it. To move to a newer F Prime, change that line and run `scripts/check.sh ref`.
-`FPRIME=<checkout>` runs the checks against another checkout (it must have its `fprime-venv`).
+`scripts/fprime.rev` names what the checks build `Ref` from: `devel`, the development branch of
+`nasa/fprime`, as it is when the checks run (a commit there instead pins one revision). So a change of F Prime
+can fail `ref` with no change here; what it most often asks for is written in the failure:
+`fixtures/dictionary/RefTopologyDictionary.json` copied again from the `Ref` just built, or the numbers of
+`tests/cli/test_ref_integration.py`. `FPRIME=<checkout>` runs the checks against another checkout (it must
+have its `fprime-venv`).
 
 ## The comparison with the Python GDS
 

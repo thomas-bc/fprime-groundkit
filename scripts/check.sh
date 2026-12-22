@@ -9,8 +9,9 @@
 #
 # Usage: scripts/check.sh [fast] [ref] [compare]        (no level: all three)
 #
-# `ref` and `compare` need F Prime at the revision of scripts/fprime.rev. Without FPRIME it is fetched
-# into target/fprime with its tools (scripts/fprime.sh); FPRIME names another checkout that has its
+# `ref` and `compare` need F Prime: the branch scripts/fprime.rev names (devel of nasa/fprime), as it is now.
+# Without FPRIME it is fetched into target/fprime with its tools (scripts/fprime.sh), and fetched again when
+# the branch has moved; FPRIME names another checkout that has its
 # virtual environment in fprime-venv. Ref is built from copies of the checkout, once per revision: as
 # it is (CCSDS framing, under target/ref-ccsds) and with F Prime framing (under target/ref).
 #
@@ -56,9 +57,6 @@ flight_software() {
     export FPRIME
     venv=${FPRIME_VENV:-$FPRIME/fprime-venv}
     revision=$(git -C "$FPRIME" rev-parse HEAD)
-    if [ "$revision" != "$(cat scripts/fprime.rev)" ]; then
-        echo "  note: $FPRIME is at $revision, the checks are made against $(cat scripts/fprime.rev) (scripts/fprime.rev)"
-    fi
     echo "== Ref of F Prime $revision, as it is (CCSDS framing) and with F Prime framing"
     PATH="$venv/bin:$PATH" scripts/build-ref.sh "$FPRIME" target/ref-ccsds ccsds
     PATH="$venv/bin:$PATH" scripts/build-ref.sh "$FPRIME" target/ref fprime
@@ -109,7 +107,7 @@ import json, sys
 kept, built = (json.load(open(path)) for path in sys.argv[1:])
 for dictionary in (kept, built):
     del dictionary["metadata"]["projectVersion"], dictionary["metadata"]["frameworkVersion"]
-sys.exit(0 if kept == built else f"{sys.argv[1]} is not the dictionary of Ref at scripts/fprime.rev: copy {sys.argv[2]} there")
+sys.exit(0 if kept == built else f"{sys.argv[1]} is not the dictionary of Ref of this F Prime: copy {sys.argv[2]} there")
 EOF
     cargo build --locked --workspace --quiet
     "$tools/bin/playwright" install chromium >/dev/null

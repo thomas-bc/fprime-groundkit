@@ -15,7 +15,7 @@ from lib.gds import flight
 ROOT = Path(__file__).resolve().parents[2]
 # Needs fprime-fpyc with llvmlite, which the environment of F Prime does not have: it fails before reaching any GDS.
 DESELECTED = "test_fpy.py::test_fpy_sequence"
-# What F Prime at the revision of scripts/fprime.rev holds besides: the cases that run, and those of test_rust.py,
+# What F Prime (scripts/fprime.rev) held besides when this was last changed: the cases that run, and those of test_rust.py,
 # which skips itself without fprime-wasm. A change of either number is a change of F Prime or of the environment.
 RUN, SKIPPED = 13, 14
 

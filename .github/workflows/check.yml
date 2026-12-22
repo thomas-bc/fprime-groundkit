@@ -5,11 +5,13 @@ name: check
 # GDS) and `deep` (the property test of the framing layers, with many more cases) run each night and on
 # request (`gh workflow run check.yml --ref <branch>`), and gate no change.
 #
+# `ref` and `compare` fetch nasa/fprime at the branch scripts/fprime.rev names (devel) and build Ref from it
+# on every run. The only cache is the one of Cargo.
+#
 # Actions are pinned by commit, with the release in a comment; .github/dependabot.yml moves them
 # (CONTRIBUTING.md).
 on:
   push:
-    branches: [main]
   pull_request:
   schedule:
     - cron: "17 7 * * *"
@@ -43,16 +45,6 @@ jobs:
             target/debug
           key: cargo-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
           restore-keys: cargo-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml') }}-
-      - name: Test tools (tests/requirements.txt)
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: target/test-venv
-          key: test-venv-${{ runner.os }}-${{ hashFiles('tests/requirements.txt') }}
-      - name: Chromium of Playwright
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ hashFiles('tests/requirements.txt') }}
       - uses: taiki-e/install-action@17db32337b3715288dea8304bf85edea507ed2df # v2.91.4
         with:
           tool: cargo-deny@0.22.3,cargo-about@0.9.3
@@ -96,28 +88,6 @@ jobs:
             target/debug
           key: cargo-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
           restore-keys: cargo-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml') }}-
-      - name: Test tools (tests/requirements.txt)
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: target/test-venv
-          key: test-venv-${{ runner.os }}-${{ hashFiles('tests/requirements.txt') }}
-      - name: F Prime at scripts/fprime.rev, with its tools
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: target/fprime
-          key: fprime-${{ runner.os }}-${{ hashFiles('scripts/fprime.rev', 'scripts/fprime.sh') }}
-      - name: Ref built from that revision, with each framing
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            target/ref
-            target/ref-ccsds
-          key: ref-${{ runner.os }}-${{ hashFiles('scripts/fprime.rev', 'scripts/build-ref.sh') }}
-      - name: Chromium of Playwright
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ hashFiles('tests/requirements.txt') }}
       - run: scripts/check.sh ref
       - name: Output of the checks
         if: failure()
@@ -161,23 +131,6 @@ jobs:
             target/debug
           key: cargo-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
           restore-keys: cargo-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml') }}-
-      - name: Test tools (tests/requirements.txt)
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: target/test-venv
-          key: test-venv-${{ runner.os }}-${{ hashFiles('tests/requirements.txt') }}
-      - name: F Prime at scripts/fprime.rev, with its tools
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: target/fprime
-          key: fprime-${{ runner.os }}-${{ hashFiles('scripts/fprime.rev', 'scripts/fprime.sh') }}
-      - name: Ref built from that revision, with each framing
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            target/ref
-            target/ref-ccsds
-          key: ref-${{ runner.os }}-${{ hashFiles('scripts/fprime.rev', 'scripts/build-ref.sh') }}
       - run: scripts/check.sh compare
       - name: Output of the checks
         if: failure()

@@ -75,8 +75,8 @@ following; compare each with upstream at each release:
 
 - the vendored JavaScript ([THIRD_PARTY.md](THIRD_PARTY.md));
 - `cargo-deny` and `cargo-about`, whose versions are in `.github/workflows/check.yml` and above;
-- the F Prime revision the checks build `Ref` from (`scripts/fprime.rev`), and its `requirements.txt`, which
-  `scripts/fprime.sh` installs without hashes.
+- the `requirements.txt` of F Prime, which `scripts/fprime.sh` installs without hashes. F Prime itself is not
+  pinned: the checks build `Ref` from the `devel` branch of `nasa/fprime` (`scripts/fprime.rev`).
 
 `fast` also runs `scripts/check-manifests.py` (every dependency is declared in `[workspace.dependencies]`, a
 plugin depends on no other plugin) and `scripts/check-docs.py`: each Rust block of
