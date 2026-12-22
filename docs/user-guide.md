@@ -422,11 +422,16 @@ link: do not send it again for that.
 (503 `storage_failed`), the command is not sent and the refusal says so.
 
 The flight software does not say which send an outcome belongs to: the event names the opcode only. So
-`--wait` counts. Of the sends of this command that the GDS recorded in the time of the wait before this one
-(by its clock: one recorded with a later time, before the clock was put back, is not counted),
-those that no outcome answered yet take the next outcomes, in order, and this send takes the one after. It is
+`--wait` counts. Of the sends of this command that the GDS recorded in this run before this one, however
+long ago (by its clock: one recorded with a later time, before the clock was put back, is not counted),
+those that no outcome answered yet take the next outcomes, in order, and this send takes the one after: an
+outcome that comes late is the one of the earlier send. The sends and the outcomes are matched in the order
+the GDS numbered them, each outcome to the oldest send not answered yet; an outcome that finds none is the
+one of the next send when that send was recorded within 1 s of it, and of something else otherwise. It is
 wrong when something the GDS does not record sends the same command at the same time (a sequence on board,
-another ground system), or when an earlier send that is still counted was lost and is never answered.
+another ground system). An earlier send that was lost and is never answered stays counted until the GDS is
+started again: each later `--wait` of that command then takes the outcome of the send before it, and says
+of the last one that nothing was reported.
 The outcome is read from a stream opened before the send, so it is found while storage has failed too
 (the record then says `"stored": false`); the earlier sends are counted from what is stored.
 The GDS numbers a send once it is written to the link, so an outcome can have a number before the one of

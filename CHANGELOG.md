@@ -310,6 +310,10 @@ First version.
 - `command-send --wait` reads an outcome that the GDS numbered before the send it answers (the GDS numbers
   a send after it wrote it to the link): it said that the flight software said nothing, and exited 1,
   although the command had completed.
+- `command-send --wait` counts every earlier send of the command in the run that no outcome answered yet, not
+  only those of the time of the wait before it: with `--wait 5`, the late `OpCodeCompleted` of a send made
+  12 s earlier was reported as the outcome, exit 0, of a send that then failed. A send that is never answered
+  now holds back every later `--wait` of that command until the GDS is started again.
 - `fprime-gk command-send --wait` says that the command was sent when the wait fails after the send (the
   GDS stopped, or could not be read): `nothing was reported: <name> was sent, its outcome could not be
   followed: <why>`, exit 1. It printed only the error, as if nothing had been sent.

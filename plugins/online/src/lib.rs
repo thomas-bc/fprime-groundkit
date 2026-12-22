@@ -378,7 +378,7 @@ impl Subcommand for CommandSend {
                 }
                 Ok(sent) => {
                     if let (Some(limit), Some(streams)) = (wait, streams.take()) {
-                        return match tokio::time::timeout(limit, outcome(&api, streams, &sent, limit)).await {
+                        return match tokio::time::timeout(limit, outcome(&api, streams, &sent)).await {
                             // The command is on the link: an error of the wait is not one of the send.
                             Ok(Err(error)) => Ok(not_done(
                                 "reported",
@@ -431,56 +431,93 @@ fn opcode_of(record: &Value) -> Option<u64> {
     args.get("opcode").or_else(|| args.get("Opcode")).and_then(Value::as_u64).filter(|_| ended)
 }
 
-/// Of the sends of `opcode` that the GDS recorded in the `limit` before the one it recorded at `sent_at`
-/// with the sequence number `before`, those that no outcome answered yet.
-async fn sends_ahead(
-    api: &Client,
-    opcode: u64,
-    sent_at: groundkit_core::Timestamp,
-    limit: std::time::Duration,
-    before: u64,
-) -> Result<u64> {
-    let from = sent_at.0.saturating_sub(i64::try_from(limit.as_micros()).unwrap_or(i64::MAX)).to_string();
+/// An outcome answers the send recorded after it within this long: the GDS records a send once it is written
+/// to the link, and the flight software can have answered by then.
+const RECORDED_AFTER: i64 = 1_000_000;
+
+/// Every record of this run that `query` asks for with a sequence number after `after`, a page at a time,
+/// given to `each`.
+async fn earlier(api: &Client, query: &[(&str, &str)], mut after: String, each: &mut impl FnMut(&Value)) -> Result<()> {
+    loop {
+        let query = [query, &[("after_seq", after.as_str())]].concat();
+        let page = api.get("/records", &query).await?;
+        page["records"].as_array().into_iter().flatten().for_each(&mut *each);
+        match groundkit_client::seq(&page["next"]) {
+            Some(next) => after = next.to_string(),
+            None => return Ok(()),
+        }
+    }
+}
+
+/// Of the sends of `opcode` that the GDS recorded in this run before the one it recorded at `sent_at` with
+/// the sequence number `before`, those that no outcome answered yet: however long ago a send was, its
+/// outcome can still come, and is not the one of a later send.
+///
+/// The sends and the outcomes of the opcode are taken in the order of their sequence numbers. A send waits
+/// for an outcome; an outcome answers the oldest send that waits. An outcome that finds none answers the
+/// next send when that one is recorded within `RECORDED_AFTER` of it, and no send otherwise (something else
+/// sent the command).
+///
+/// The sends are asked for by their opcode. Without one nothing else is read; with some, the events from
+/// the first of them on.
+async fn sends_ahead(api: &Client, opcode: u64, sent_at: groundkit_core::Timestamp, before: u64) -> Result<u64> {
+    let time = |record: &Value| record["ground_time"].as_str().and_then(groundkit_core::Timestamp::from_iso);
+    let place = |record: &Value| Some((groundkit_client::seq(&record["seq"])?, time(record)?.0));
     // Up to the time of this send: one recorded with a later time, by a clock that was put back since, is
     // not earlier, and would be counted for as long as the clock has not passed it. `to` is exclusive.
     let to = sent_at.0.saturating_add(1).to_string();
-    let before = before.to_string();
-    let kinds = format!("{},{}", kinds::COMMAND, kinds::EVENT);
-    let (mut ahead, mut after) = (0u64, "0".to_string());
-    loop {
-        let query =
-            [("kind", kinds.as_str()), ("from", &from), ("to", &to), ("before_seq", &before), ("after_seq", &after)];
-        let page = api.get("/records", &query).await?;
-        for earlier in page["records"].as_array().into_iter().flatten() {
-            match (opcode_of(earlier) == Some(opcode), earlier["kind"] == kinds::COMMAND) {
-                (true, true) => ahead += 1,
-                (true, false) => ahead = ahead.saturating_sub(1),
-                _ => {}
+    let (before, id) = (before.to_string(), opcode.to_string());
+    let mut sends = Vec::new();
+    let query = [("kind", kinds::COMMAND), ("id", id.as_str()), ("to", to.as_str()), ("before_seq", before.as_str())];
+    earlier(api, &query, "0".into(), &mut |send| {
+        sends.extend(place(send).filter(|_| opcode_of(send) == Some(opcode)));
+    })
+    .await?;
+    let Some((first, _)) = sends.first() else { return Ok(0) };
+    // From a little before the first send: its outcome can be numbered before it.
+    let mut outcomes = Vec::new();
+    let query = [("kind", kinds::EVENT), ("before_seq", before.as_str())];
+    earlier(api, &query, first.saturating_sub(RECORDS_BEFORE).to_string(), &mut |event| {
+        outcomes.extend(place(event).filter(|_| opcode_of(event) == Some(opcode)));
+    })
+    .await?;
+    Ok(unanswered(&sends, &outcomes))
+}
+
+/// An outcome that is numbered before its send is at most this many records before it.
+const RECORDS_BEFORE: u64 = 1_000;
+
+/// How many of `sends` no one of `outcomes` answered: each is the sequence number and the ground time, in
+/// microseconds, of a record, in the order of the numbers.
+fn unanswered(sends: &[(u64, i64)], outcomes: &[(u64, i64)]) -> u64 {
+    let (mut waiting, mut early) = (0u64, None::<i64>);
+    let mut outcomes = outcomes.iter().peekable();
+    for (send, sent) in sends {
+        while let Some((_, at)) = outcomes.next_if(|(outcome, _)| outcome < send) {
+            match waiting {
+                0 => early = Some(*at),
+                _ => waiting -= 1,
             }
         }
-        match groundkit_client::seq(&page["next"]) {
-            Some(next) => after = next.to_string(),
-            None => break,
+        match early.take() {
+            Some(at) if sent.saturating_sub(at) <= RECORDED_AFTER => {}
+            _ => waiting += 1,
         }
     }
-    Ok(ahead)
+    // Those after the last send: one that finds no send answers none.
+    outcomes.fold(waiting, |waiting, _| waiting.saturating_sub(1))
 }
 
 /// The event by which the flight software says how the command of the answer `sent` of `POST /commands`
 /// ended. The event names the opcode and not the send, so the sends are counted: of the sends of this
-/// opcode in the `limit` before this one, those that no `OpCodeCompleted`, `OpCodeError` or `InvalidCommand` answered yet
-/// take the next ones, and this send takes the one after. Whoever else sends the opcode at the same time
+/// opcode in the run before this one, those that no `OpCodeCompleted`, `OpCodeError` or `InvalidCommand`
+/// answered yet take the next ones, and this send takes the one after. Whoever else sends the opcode at the same time
 /// (a sequence on board, another ground system) makes it wrong, and so does an earlier send that storage
 /// did not keep. `streams` are those of the commands and of the events, opened before the send, and `from`
 /// the last record made before it. The GDS numbers a send after it wrote it to the link, so the answer of
 /// flight software can have a number before the one of its send: the events are read from `from`, and the
 /// sends of this opcode that the GDS numbered between `from` and this one are ahead of it too.
-async fn outcome(
-    api: &Client,
-    (commands, events, from): (Stream, Stream, u64),
-    sent: &Value,
-    limit: std::time::Duration,
-) -> Result<Value> {
+async fn outcome(api: &Client, (commands, events, from): (Stream, Stream, u64), sent: &Value) -> Result<Value> {
     let lost = || Error::Server("the GDS did not answer with the record of the command it sent".into());
     let at = groundkit_client::seq(&sent["seq"]).ok_or_else(lost)?;
     // The record of the send, and the sends numbered since `from` before it.
@@ -499,7 +536,7 @@ async fn outcome(
     let (Some(opcode), Some(sent_at), true) = (opcode_of(&record), sent_at, record["entity"] == sent["entity"]) else {
         return Err(lost());
     };
-    let mut ahead = sends_ahead(api, opcode, sent_at, limit, from + 1).await?;
+    let mut ahead = sends_ahead(api, opcode, sent_at, from + 1).await?;
     ahead += since.iter().filter(|other| **other == Some(opcode)).count() as u64;
     let mut after = from;
     let mut found = Value::Null;
@@ -616,42 +653,118 @@ mod tests {
         assert_eq!(hex_bytes("de 0x1").unwrap_err(), "the group \"0x1\" is not a whole number of bytes");
     }
 
-    /// A stand-in for the GDS that holds `records`: `/records` with the time and sequence bounds of the API.
-    async fn stored(records: Vec<Value>) -> Client {
+    const SECOND: i64 = 1_000_000;
+    const NOW: i64 = 1_800_000_000 * SECOND;
+    const OPCODE: u64 = 0x100;
+
+    fn iso(time: i64) -> String {
+        groundkit_core::Timestamp(time).to_iso()
+    }
+
+    /// The record of a command written to the link, and of the event by which the flight software answers.
+    fn send(seq: u64, time: i64, opcode: u64) -> Value {
+        json!({"seq": seq.to_string(), "ground_time": iso(time), "kind": kinds::COMMAND, "id": opcode,
+               "body": {"outcome": "sent"}})
+    }
+
+    fn answer(seq: u64, time: i64, opcode: u64) -> Value {
+        json!({"seq": seq.to_string(), "ground_time": iso(time), "kind": kinds::EVENT, "id": 2,
+               "body": {"name": "c.d.OpCodeCompleted", "args": {"opcode": opcode}}})
+    }
+
+    /// A stand-in for the GDS that holds `records`: `/records` with the kind, identifier, time and sequence
+    /// bounds of the API, `page` records at a time.
+    async fn stored(records: Vec<Value>, page: usize) -> Client {
         use groundkit_core::axum::extract::Query;
-        use std::collections::HashMap;
-        let page = move |Query(query): Query<HashMap<String, String>>| async move {
-            let bound = |key: &str, least: i64| query.get(key).map_or(least, |value| value.parse().unwrap());
+        let answer = move |Query(query): Query<Vec<(String, String)>>| async move {
+            let given = |key: &str| query.iter().find(|(name, _)| name == key).map(|(_, value)| value.as_str());
+            let bound = |key: &str, least: i64| given(key).map_or(least, |value| value.parse().unwrap());
             let (from, to) = (bound("from", i64::MIN), bound("to", i64::MAX));
             let (after, before) = (bound("after_seq", 0), bound("before_seq", i64::MAX));
             let kept = |record: &&Value| {
-                let (seq, time) = (record["seq"].as_i64().unwrap(), record["ground_time"].as_i64().unwrap());
-                after < seq && seq < before && from <= time && time < to
+                let seq: i64 = record["seq"].as_str().unwrap().parse().unwrap();
+                let time = groundkit_core::Timestamp::from_iso(record["ground_time"].as_str().unwrap()).unwrap().0;
+                let kind = given("kind").is_none_or(|kinds| kinds.split(',').any(|kind| record["kind"] == kind));
+                let id = given("id").is_none_or(|id| record["id"].as_u64().is_some_and(|own| own.to_string() == id));
+                kind && id && after < seq && seq < before && from <= time && time < to
             };
             let kept: Vec<&Value> = records.iter().filter(kept).collect();
-            groundkit_core::axum::Json(json!({"records": kept, "next": null}))
+            let next = kept.get(page).map(|_| kept[page - 1]["seq"].clone());
+            let kept: Vec<&Value> = kept.into_iter().take(page).collect();
+            groundkit_core::axum::Json(json!({"records": kept, "next": next}))
         };
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let api = Client::new(format!("http://{}/api/v1", listener.local_addr().unwrap()), "test".into());
         let router =
-            groundkit_core::axum::Router::new().route("/api/v1/records", groundkit_core::axum::routing::get(page));
+            groundkit_core::axum::Router::new().route("/api/v1/records", groundkit_core::axum::routing::get(answer));
         tokio::spawn(async move { groundkit_core::axum::serve(listener, router).await.unwrap() });
         api
     }
 
+    async fn ahead(records: Vec<Value>, before: u64) -> u64 {
+        sends_ahead(&stored(records, 2).await, OPCODE, groundkit_core::Timestamp(NOW), before).await.unwrap()
+    }
+
     #[tokio::test]
     async fn a_send_recorded_with_a_later_time_is_not_ahead_of_this_one() {
-        const SECOND: i64 = 1_000_000;
-        let now = 1_800_000_000 * SECOND;
-        let send = |seq: u64, time: i64| json!({"seq": seq, "ground_time": time, "kind": kinds::COMMAND, "id": 0x100, "body": {"outcome": "sent"}});
         // The clock of the GDS was three days ahead when it recorded the first send, which nothing answered,
-        // and was put back since. The second is one second old and not answered yet; the fourth is this one.
-        let records = vec![send(1, now + 3 * 86400 * SECOND), send(2, now - SECOND), send(3, now - 60 * SECOND)];
-        let api = stored(records).await;
-        let limit = std::time::Duration::from_secs(10);
-        assert_eq!(sends_ahead(&api, 0x100, groundkit_core::Timestamp(now), limit, 4).await.unwrap(), 1);
+        // and was put back since. The two others are not answered yet; the fourth is this one.
+        let records = vec![
+            send(1, NOW + 3 * 86400 * SECOND, OPCODE),
+            send(2, NOW - SECOND, OPCODE),
+            send(3, NOW - 60 * SECOND, OPCODE),
+        ];
+        assert_eq!(ahead(records, 4).await, 2);
         // A send recorded in the same microsecond as this one, before it, is ahead of it.
-        let api = stored(vec![send(1, now)]).await;
-        assert_eq!(sends_ahead(&api, 0x100, groundkit_core::Timestamp(now), limit, 2).await.unwrap(), 1);
+        assert_eq!(ahead(vec![send(1, NOW, OPCODE)], 2).await, 1);
+    }
+
+    /// A send that nothing answered yet is ahead of this one however long ago it was: its outcome, when it
+    /// comes, is not the one of this send. One of 12 s ago was left out by a wait of 5 s.
+    #[tokio::test]
+    async fn an_earlier_send_is_ahead_until_it_is_answered_however_old_it_is() {
+        for age in [12, 3600, 30 * 86400] {
+            assert_eq!(ahead(vec![send(5, NOW - age * SECOND, OPCODE)], 9).await, 1, "{age} s ago");
+        }
+        // Answered since, or of another command, or not written to the link: not ahead.
+        let hour = NOW - 3600 * SECOND;
+        let mut refused = send(7, hour, OPCODE);
+        refused["body"]["outcome"] = json!("rejected");
+        let records = vec![
+            send(5, hour, OPCODE),
+            send(6, hour, OPCODE + 1),
+            refused,
+            answer(8, hour + SECOND, OPCODE + 1),
+            answer(9, hour + 2 * SECOND, OPCODE),
+            answer(10, hour + 3 * SECOND, OPCODE),
+            send(11, NOW - 30 * SECOND, OPCODE),
+            send(12, NOW - 20 * SECOND, OPCODE),
+            answer(13, NOW - 10 * SECOND, OPCODE),
+        ];
+        assert_eq!(ahead(records.clone(), 14).await, 1);
+        // Nothing after this send is read.
+        assert_eq!(ahead(records, 9).await, 1);
+        assert_eq!(ahead(Vec::new(), 9).await, 0);
+    }
+
+    /// The GDS numbers a send after it wrote it: an outcome numbered just before a send is its own.
+    #[tokio::test]
+    async fn an_outcome_numbered_before_its_send_answers_it() {
+        let hour = NOW - 3600 * SECOND;
+        assert_eq!(ahead(vec![answer(4, hour, OPCODE), send(5, hour + 1000, OPCODE)], 9).await, 0);
+        // One of long before answers no send: something else sent the command.
+        assert_eq!(ahead(vec![answer(4, hour, OPCODE), send(5, hour + 2 * SECOND, OPCODE)], 9).await, 1);
+    }
+
+    #[test]
+    fn outcomes_answer_the_sends_in_order() {
+        let (s, hour) = (SECOND, 3600 * SECOND);
+        assert_eq!(unanswered(&[], &[(1, 0)]), 0);
+        assert_eq!(unanswered(&[(1, 0), (2, s), (3, 2 * s)], &[]), 3);
+        assert_eq!(unanswered(&[(1, 0), (2, s), (3, 2 * s)], &[(4, hour), (5, hour)]), 1);
+        // An outcome with no send to answer is not kept for a later one.
+        assert_eq!(unanswered(&[(1, 0), (5, hour)], &[(2, s), (3, 2 * s), (4, 3 * s)]), 1);
+        assert_eq!(unanswered(&[(3, s)], &[(1, 0), (2, 0)]), 0);
+        assert_eq!(unanswered(&[(2, 1), (4, 3)], &[(1, 0), (3, 2)]), 0);
     }
 }
