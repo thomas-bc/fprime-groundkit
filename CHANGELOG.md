@@ -446,6 +446,9 @@ First version.
 - `fprime_groundkit`, `Client`: a boolean argument read from an event is sent as the boolean (`TypeError`);
   an address that ends with `/api` is taken (`/api/api/v1` was asked); `upload` no longer names a wait for a
   file of the same name, which the GDS never asked for (`wait` is not read).
+- `fprime_groundkit`: a failed `send_and_assert_command`, `assert_event_sequence` or `assert_telemetry_sequence`
+  says, before the text of the predicate it said (`F(1), where F(x) evaluates x == 3`), the names searched in
+  order, the ones found, and the first not found with its predicate. The test log has the same lines.
 - A timeout or cooldown above 1e9 s is refused. A link address that is not of this machine is a warning of
   the status, for TCP and UDP.
 - Page: `gds.api.post(path, body, query)` sends bytes as they are; `gds.records.follow` leaves out kinds

@@ -120,6 +120,39 @@ def test_send_and_assert_command_fails_without_completion(gds, api):
     assert "Sequence search timed out" in log_text(api)
 
 
+def test_a_failed_sequence_names_what_was_searched_and_what_was_found(gds, api):
+    """Before the text of the predicate, kept as it was: the names in the order searched, the ones found, the first missing."""
+    def lines(failed):  # as pytest gives the message of an assertion of a plugin: its lines indented, `assert False` last
+        return [line.strip() for line in str(failed.value).splitlines()]
+
+    gds.on_command = lambda name, args: (gds.event("a.cmdDisp.OpCodeDispatched", {"opcode": 0x11, "port": 1}),
+                                         gds.channel("a.b.Count", 5))
+    with pytest.raises(AssertionError, match=r"\n\s*F\(1\), where F\(x\) evaluates\n\s*x == 3\n") as failed:
+        api.send_and_assert_command("a.b.RUN", timeout=0.3, events=[api.get_event_pred("Done", [3])])
+    assert lines(failed)[:3] == [
+        "searched, in order: a.cmdDisp.OpCodeDispatched, a.b.Done, a.cmdDisp.OpCodeCompleted",
+        "found: a.cmdDisp.OpCodeDispatched",
+        f"not found: a.b.Done ({api.get_event_pred('Done', [3])})",
+    ], str(failed.value)
+    assert "found: a.cmdDisp.OpCodeDispatched\nnot found: a.b.Done" in log_text(api), "the test log says it too"
+    # Nothing found; a search for one of several, and one that names no identifier, are given by their text.
+    several = api.get_event_pred(predicates.is_a_member_of([0x101, 0x21]))
+    by_severity = api.get_event_pred(severity=EventSeverity.WARNING_HI)
+    with pytest.raises(AssertionError) as failed:
+        api.assert_event_sequence([several, by_severity], start="NOW")
+    assert lines(failed)[:3] == [
+        f"searched, in order: a.b.Done or a.cmdDisp.OpCodeCompleted, {by_severity}",
+        "found: nothing",
+        f"not found: a.b.Done or a.cmdDisp.OpCodeCompleted ({several})",
+    ], str(failed.value)
+    # Channels as events.
+    api.assert_telemetry("a.b.Count", timeout=5)
+    with pytest.raises(AssertionError) as failed:
+        api.assert_telemetry_sequence(["Count", "Mode"])
+    assert lines(failed)[:2] == ["searched, in order: a.b.Count, a.b.Mode", "found: a.b.Count"], str(failed.value)
+    assert lines(failed)[2].startswith("not found: a.b.Mode (True IFF: x is a ChData object")
+
+
 def test_send_and_await_event_and_telemetry(gds, api):
     gds.on_command = lambda name, args: (gds.channel("a.b.Count", 5), gds.event("a.b.Done", {"code": 1}))
     assert api.send_and_await_event("a.b.RUN", events="a.b.Done").get_args() == [1]

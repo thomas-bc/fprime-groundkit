@@ -394,6 +394,26 @@ class TestApi:
         last = "\n".join(f"    {item.get_str()}" for item in same[-5:])
         return f"no {named} satisfied the assertion in {timeout} s of waiting; {len(same)} arrived, the last:\n{last}"
 
+    def __sequence_missing(self, preds, results, by_id):
+        """What a sequence search looked for, in order, what it found, and the first it did not find."""
+
+        def named(pred):
+            # By the names of the dictionary where the search is for identifiers, else by the text of the predicate.
+            ids = getattr(pred, "id_pred", None)
+            wanted = [ids.value] if isinstance(ids, predicates.equal_to) else None
+            wanted = list(ids.set) if isinstance(ids, predicates.is_a_member_of) else wanted
+            if wanted and all(identifier in by_id for identifier in wanted):
+                return " or ".join(by_id[identifier]["name"] for identifier in wanted)
+            return str(pred)
+
+        found = ", ".join(str(item.get_name()) for item in results) or "nothing"
+        lines = [f"searched, in order: {', '.join(named(pred) for pred in preds)}", f"found: {found}"]
+        if len(results) < len(preds):
+            first = preds[len(results)]
+            text = str(first)
+            lines.append(f"not found: {named(first)}" + ("" if named(first) == text else f" ({text})"))
+        return "\n".join(lines)
+
     # Histories.
 
     @property
@@ -595,7 +615,8 @@ class TestApi:
 
     def assert_telemetry_sequence(self, channels: Any, history: Optional[History] = None, start: Start = None, timeout: float = 0) -> List[ChData]:
         results = self.await_telemetry_sequence(channels, history, start, timeout)
-        self.__assert_pred("Telemetry sequence", predicates.equal_to(len(channels)), len(results), "checks if sequence search found every update")
+        missing = lambda: self.__sequence_missing([self.get_telemetry_pred(channel) for channel in channels], results, self._dictionaries.channel_id)  # noqa: E731
+        self.__assert_pred("Telemetry sequence", predicates.equal_to(len(channels)), len(results), "checks if sequence search found every update", missing=missing)
         return results
 
     def assert_telemetry_count(self, count: Union[int, Predicate], channels: Any = None, history: Optional[History] = None, start: Start = None, timeout: float = 0) -> List[ChData]:
@@ -641,7 +662,8 @@ class TestApi:
 
     def assert_event_sequence(self, events: Any, history: Optional[History] = None, start: Start = None, timeout: float = 0) -> List[EventData]:
         results = self.await_event_sequence(events, history, start, timeout)
-        self.__assert_pred("Event sequence", predicates.equal_to(len(events)), len(results), "checks if sequence search found every event")
+        missing = lambda: self.__sequence_missing([self.get_event_pred(event) for event in events], results, self._dictionaries.event_id)  # noqa: E731
+        self.__assert_pred("Event sequence", predicates.equal_to(len(events)), len(results), "checks if sequence search found every event", missing=missing)
         return results
 
     def assert_event_count(self, count: Union[int, Predicate], events: Any = None, history: Optional[History] = None, start: Start = None, timeout: float = 0) -> List[EventData]:
