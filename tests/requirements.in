@@ -1,7 +1,7 @@
 # What the checks under tests/ run with. requirements.txt is this file resolved, with the hash of every
 # package: pip-compile --generate-hashes --strip-extras tests/requirements.in   (pip-tools, Python 3.12)
-pytest==8.4.2
-pytest-xdist==3.8.0
+pytest==9.2.0
+pytest-xdist==3.9.0
 pytest-timeout==2.4.0
-pytest-playwright==0.7.1
-playwright==1.60.0
+pytest-playwright==0.10.0
+playwright==1.66.1
