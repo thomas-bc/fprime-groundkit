@@ -29,9 +29,6 @@ What `fprime-gk` 0.1.0 does not do. Differences from the Python GDS that are del
 
 ## Command line
 
-- `fprime-gk file-uplink` shows its destination as optional (`[destination]`) and refuses an uplink without
-  one, with exit code 1. That refusal and `File not found` are printed on the standard output, not the error
-  output.
 - `fprime-gk dp validate` reads a dictionary given with `--dictionary` only, not the one of the configuration
   file: without one it guesses the size of the header.
 

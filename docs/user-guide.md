@@ -232,7 +232,7 @@ These reach the GDS at `--url` (default: the address of `--bind`).
 | `fprime-gk commands` | List the commands of the dictionary. |
 | `fprime-gk command-send <name> --arguments ...` | Send a command. A refusal (unknown name, wrong argument, link down) prints the reason on the error output, followed for a known command by its arguments and description, and exits 1. `--dry-run` prints the packet and sends nothing. `--wait [seconds]` waits for the outcome, see below. |
 | `fprime-gk send-raw` | Send the bytes of `--hex-string` or `--bin-path` as one packet. |
-| `fprime-gk file-uplink <file> [destination]` | Uplink a file and wait until the flight software confirms it. `--file-uplink-cooldown <seconds>` is the pause between two packets of this file; `--files-cooldown` of the GDS (0.05) otherwise. |
+| `fprime-gk file-uplink <file> <destination>` | Uplink a file and wait until the flight software confirms it. A file that is not there, a value the GDS refuses and an uplink that failed, was not confirmed or did not end in `--timeout` print the reason on the error output and exit 1; without a destination it is a wrong usage, exit 2. `--file-uplink-cooldown <seconds>` is the pause between two packets of this file; `--files-cooldown` of the GDS (0.05) otherwise. |
 | `fprime-gk files` | `upload`, `queue`, `pause`, `resume`, `cancel`, `list`, `download`: the uplink queue and the downlinked files. |
 | `fprime-gk repl` | An interactive prompt: [repl.md](repl.md). |
 | `fprime-gk tui` | The same prompt on a screen of three panes: [tui.md](tui.md). |

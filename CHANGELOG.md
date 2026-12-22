@@ -64,6 +64,9 @@ First version.
 - `-d` is the short form of `--dictionary` on every subcommand that takes a dictionary.
 - `fprime-gk check` refuses an address of `--bind` that `run` refuses; a name of `[tab_order]` that is no tab
   is refused; `dp decode` without `--dictionary` reads the dictionary of the configuration file.
+- `file-uplink` and `files upload` need a destination, and their usage says so: without one they exit 2 as
+  any wrong usage. A refusal, a failed or unconfirmed uplink and a time-out are printed on the error output,
+  exit 1; the standard output keeps the progress and the receipt.
 - `file-uplink` names the receipt event of the protocol in use when an uplink is not confirmed:
   `no 'FileReceived' event received`, or `no 'RxFileTransferCompleted' event received` over CFDP, where it
   follows the state of its own transfer.

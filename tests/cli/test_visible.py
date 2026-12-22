@@ -170,7 +170,7 @@ def test_online_subcommands_print_no_control_character(groundkit_bin, ref_bin, d
         shutil.copy(f"{hostile}/file.bin", f"{marked}/file.bin")
         run("file-uplink", "file-uplink", f"{marked}/file.bin", "up.bin", *url, shows=["Queued '", "m\\\\\\u{202e}\\u{200b}/file.bin", "Flight software confirmed receipt"])
         run("file-uplink, source", "file-uplink", f"{hostile}/file.bin", "up.bin", *url)
-        run("file-uplink, no file", "file-uplink", f"{hostile}/absent.bin", *url, shows=["\\x1b"])
+        run("file-uplink, no file", "file-uplink", f"{hostile}/absent.bin", "up.bin", *url, shows=["\\x1b"])
         run("file-uplink, destination", "file-uplink", f"{hostile}/file.bin", f"up{HOSTILE}", *url)
         run("file-uplink, non-ASCII", "file-uplink", f"{marked}/file.bin", "\u00e9\u200b.bin", *url, shows=["\\u{200b}"])
         run("files upload", "files", "upload", f"{marked}/file.bin", "-d", "up2.bin", *url, shows=["\\u{202e}"])

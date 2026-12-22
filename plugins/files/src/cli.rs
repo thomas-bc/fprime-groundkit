@@ -21,7 +21,13 @@ impl Subcommand for Files {
                 Command::new("upload")
                     .about("Uplink a file and wait for the flight software to confirm it")
                     .arg(Arg::new("file").required(true).help("File on this machine"))
-                    .arg(Arg::new("destination").short('d').long("destination").help("Path on the spacecraft"))
+                    .arg(
+                        Arg::new("destination")
+                            .short('d')
+                            .long("destination")
+                            .required(true)
+                            .help("Path on the spacecraft"),
+                    )
                     .args(wait_args()),
             )
             .subcommand(Command::new("queue").about("Show the uplink queue"))
@@ -76,7 +82,7 @@ impl Subcommand for FileUplink {
             .about("Uplink a file through a running GDS and wait for the flight software to confirm it")
             .arg(url_arg())
             .arg(Arg::new("file").value_name("file-path").required(true).help("Path to the local file to uplink"))
-            .arg(Arg::new("destination").help("Destination path on the spacecraft"))
+            .arg(Arg::new("destination").required(true).help("Destination path on the spacecraft"))
             .args(wait_args())
             .arg(
                 Arg::new("file-uplink-chunk-size")
@@ -148,10 +154,7 @@ fn request(args: &ArgMatches) -> Result<std::result::Result<Request, String>> {
     }
     let content = std::fs::read(file).map_err(|e| Error::Invalid(format!("{}: {e}", file.display())))?;
     let name = file.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-    let Some(destination) = args.get_one::<String>("destination") else {
-        return Ok(Err(format!("Error: no destination on the spacecraft is given for {name}")));
-    };
-    let mut query = vec![("name", name.clone()), ("destination", destination.clone())];
+    let mut query = vec![("name", name.clone()), ("destination", text(args, "destination").to_string())];
     if let Some(chunk) = args.try_get_one::<u16>("file-uplink-chunk-size").ok().flatten() {
         query.push(("chunk", chunk.to_string()));
     }
@@ -174,7 +177,7 @@ async fn upload(args: &ArgMatches, api: &Client) -> Result<ExitCode> {
     let Request { name, content, query, timeout } = match request(args)? {
         Ok(request) => request,
         Err(refused) => {
-            groundkit_core::out!("{refused}");
+            groundkit_core::err!("{refused}");
             return Ok(ExitCode::FAILURE);
         }
     };
@@ -187,7 +190,7 @@ async fn upload(args: &ArgMatches, api: &Client) -> Result<ExitCode> {
     let json = match api.post_bytes("/files/uplink", &query, content).await {
         Ok(json) => json,
         Err(error) => {
-            groundkit_core::out!("Error starting file uplink: {}", refusal(error)?);
+            groundkit_core::err!("Error starting file uplink: {}", refusal(error)?);
             return Ok(ExitCode::FAILURE);
         }
     };
@@ -210,7 +213,7 @@ async fn upload(args: &ArgMatches, api: &Client) -> Result<ExitCode> {
         Some(true) => confirmed(api, after, shown).await,
         Some(false) => Ok(ExitCode::FAILURE),
         None => {
-            groundkit_core::out!(
+            groundkit_core::err!(
                 "Error: uplink of '{name}' did not complete within {:?} seconds",
                 timeout.as_secs_f64()
             );
@@ -232,7 +235,7 @@ async fn wait_sent(
     while tokio::time::Instant::now() < deadline {
         let queue = api.get("/files/uplink", &[]).await?;
         let Some(entry) = queue["files"].as_array().into_iter().flatten().find(|t| t["id"] == id) else {
-            groundkit_core::out!("Error: '{name}' is no longer tracked by the uplinker");
+            groundkit_core::err!("Error: '{name}' is no longer tracked by the uplinker");
             return Ok(Some(false));
         };
         let percent = entry["done"].as_u64().unwrap_or(0) * 100 / entry["size"].as_u64().unwrap_or(0).max(1);
@@ -251,16 +254,16 @@ async fn wait_sent(
             }
             // Every packet is sent and the flight software said nothing about the file.
             Some(TransferState::Sent) => {
-                groundkit_core::out!("{}", unconfirmed(cfdp, &format!("for '{name}'")));
+                groundkit_core::err!("{}", unconfirmed(cfdp, &format!("for '{name}'")));
                 return Ok(Some(false));
             }
             Some(state @ (TransferState::Failed | TransferState::Canceled | TransferState::Removed)) => {
                 let state = state.as_str();
                 match entry["reason"].as_str() {
                     Some(reason) => {
-                        groundkit_core::out!("Uplink of '{name}' {state}: {}", groundkit_core::visible(reason))
+                        groundkit_core::err!("Uplink of '{name}' {state}: {}", groundkit_core::visible(reason))
                     }
-                    None => groundkit_core::out!("Uplink of '{name}' {state}"),
+                    None => groundkit_core::err!("Uplink of '{name}' {state}"),
                 }
                 return Ok(Some(false));
             }
@@ -395,7 +398,9 @@ mod tests {
         assert_eq!(queued.query, query.map(|(name, value)| (name, value.to_string())));
 
         assert_eq!(asked(&["no/such.bin", "/a"]), Err("Error: File not found at no/such.bin".into()));
-        assert_eq!(asked(&[file]), Err("Error: no destination on the spacecraft is given for Cargo.toml".into()));
+        let usage = FileUplink.command().try_get_matches_from(["file-uplink", file]).unwrap_err();
+        assert_eq!(usage.kind(), groundkit_core::clap::error::ErrorKind::MissingRequiredArgument);
+        assert!(FileUplink.command().render_usage().to_string().ends_with("<file-path> <destination>"));
         // A time that cannot be waited is refused before the file is queued; 1e19 s was a panic.
         for timeout in ["-1", "NaN", "inf", "1e19", "1e30"] {
             let refused = asked(&[file, "/a", &format!("--timeout={timeout}")]).unwrap_err();

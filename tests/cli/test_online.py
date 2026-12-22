@@ -185,9 +185,9 @@ def test_file_uplink_reports_what_ref_did(gds):
     with open(f"{gds.out}/cli-up.bin", "rb") as file:
         assert file.read() == CONTENT
     done = gds.cli("file-uplink", "up.bin", check=False)
-    assert done.returncode == 1 and "no destination on the spacecraft" in done.stdout
+    assert (done.returncode, done.stdout) == (2, "") and "<destination>" in done.stderr, done
     done = gds.cli("file-uplink", "up.bin", "/nonexistent-dir/sub/up.bin", check=False)
-    assert done.returncode == 1 and "failed: " in done.stdout and "FileOpenError" in done.stdout
+    assert done.returncode == 1 and "failed: " in done.stderr and "FileOpenError" in done.stderr
     states = {f["destination"]: (f["state"], f["reason"]) for f in gds.client.get("files/uplink")["files"]}
     assert states["cli-up.bin"] == ("finished", None)
     failed = states["/nonexistent-dir/sub/up.bin"]
