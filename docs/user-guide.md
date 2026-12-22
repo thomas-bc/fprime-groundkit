@@ -367,7 +367,10 @@ for each new percentage on a terminal, and at most once a second when its output
 
 A file of the queue starts when the flight software has answered for the one before. When the flight software
 sends no `FileReceived` (a deployment whose events are filtered, for one), each file starts up to 2 s after
-the one before.
+the one before. Such a file ends `sent`, and the next `FileReceived` or refusal that names its destination is
+taken as its late answer: it says nothing of a later file sent there
+([Known limitations](known-limitations.md#uplink-queue)). A refusal that comes after the receipt of a file,
+until 2 s after its end packet or until the next file starts, makes that file `failed`.
 
 When the GDS stops, the file being sent is canceled, as a pause does, and nothing is sent of the files that
 wait: the queue is not kept, so they are uploaded again after the next start.

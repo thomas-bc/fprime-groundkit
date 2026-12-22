@@ -4,6 +4,7 @@ The routes alone (names refused, packets that are wrong, cancel, pause, a list o
 `plugins/files/tests/routes.rs` without Ref.
 """
 import base64
+import concurrent.futures
 import json
 import os
 import socket
@@ -13,6 +14,7 @@ import re
 import pytest
 
 from fprime_groundkit import ApiError, TestApi
+import lib.gds
 from lib import wire
 from lib.gds import EVENT, Gds, start_ref
 from lib.process import stop, wait_for
@@ -276,6 +278,46 @@ def test_file_content_is_in_files_only(gds):
     progress = gds.records(["fprime.file.uplink", "fprime.file.downlink"])
     assert {r["body"]["state"] for r in progress} >= {"queued", "transferring", "finished"}
     assert all(r["entity"] for r in progress)
+
+
+@pytest.mark.parametrize("destinations", [("same.bin", "same.bin"), ("first.bin", "second.bin")], ids=["same", "other"])
+def test_a_late_receipt_does_not_confirm_the_next_file(groundkit_bin, ref_bin, dictionary, out, monkeypatch, destinations):
+    """The receipt of a file comes after the end packet of the next one, which lost a data packet on the way.
+
+    The events of Ref name the destination only. To the same destination the late receipt is that of the
+    first file and the second one is failed by the refusal that follows; to another one it is no one's.
+    """
+    held, lossy = wire.Faults(), wire.DropFilePacket(wire.spacecraft_id(dictionary))
+    monkeypatch.setattr(lib.gds, "Proxy", lambda port: wire.Proxy(port, held, up=lossy))
+    first, second = destinations
+    with files_gds(groundkit_bin, ref_bin, dictionary, out) as gds:
+        write(f"{gds.out}/local/a.bin", content("a", 2000))
+        write(f"{gds.out}/local/b.bin", content("b", 20000))
+        held.pause()
+        try:
+            upload(gds, "local/a.bin", "--destination", first)
+            wait_for("a.bin to end without its receipt", lambda: uplink(gds, "a.bin")["state"] == "sent", 30)
+            with concurrent.futures.ThreadPoolExecutor(1) as pool:
+                waiting = pool.submit(gds.cli, "files", "upload", "local/b.bin", "--destination", second, check=False)
+                sending = lambda: [f for f in gds.client.get("files/uplink")["files"] if f["name"] == "b.bin" and f["done"] >= 6000]
+                wait_for("the first packets of b.bin", sending, 30)
+                lossy.arm()
+                wait_for("the end packet of b.bin", lambda: sum(p[2] == 2 for p in file_packets(gds)) == 2, 60)
+                assert lossy.dropped, "no data packet of b.bin was lost"
+                held.resume()
+                answer = waiting.result()
+        finally:
+            held.resume()
+        ended = wait_for("b.bin to end", lambda: uplink(gds, "b.bin")["state"] not in ("queued", "transferring") and uplink(gds, "b.bin"), 30)
+        assert ended["state"] == "failed" and "PacketOutOfOrder" in ended["reason"], ended
+        assert answer.returncode == 1 and "PacketOutOfOrder" in answer.stderr, (answer.stdout, answer.stderr)
+        assert "confirmed receipt" not in answer.stdout, answer.stdout
+        events = lambda: [r["body"]["name"].rsplit(".", 1)[1] for r in gds.records(EVENT) if ".fileUplink." in r["body"]["name"]]
+        names = wait_for("the refusal of b.bin at its end packet", lambda: "BadChecksum" in events() and events(), 30)
+        assert names.count("FileReceived") == 1 and names.index("FileReceived") < names.index("PacketOutOfOrder"), names
+        assert uplink(gds, "b.bin")["state"] == "failed" and uplink(gds, "a.bin")["state"] == "sent"
+        assert read(f"{gds.ref_dir}/{second}") != content("b", 20000)
+        gds.healthy()
 
 
 def test_a_link_lost_during_an_uplink_fails_it_and_pauses_the_queue(groundkit_bin, ref_bin, dictionary, out):

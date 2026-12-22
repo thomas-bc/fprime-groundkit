@@ -33,6 +33,9 @@ const CFDP_CONFIRM: Duration = Duration::from_secs(5);
 const CFDP_HELD: usize = 5;
 const CFDP_HOLD: Duration = Duration::from_secs(5);
 
+/// How many destinations of files that ended `sent` are remembered; the oldest are forgotten.
+const OWED: usize = 500;
+
 /// The warnings of `Svc.FileUplink` that say a file is not received as sent.
 const REFUSALS: [&str; 7] = [
     "BadChecksum",
@@ -77,6 +80,31 @@ pub(crate) fn seen(record: &Record, destination: &str) -> Option<Seen> {
     (warning && file.is_none_or(|file| names(file, destination))).then(reason)
 }
 
+/// The file a `FileReceived` or a refusal of `Svc.FileUplink` names: the answer to one file sent there.
+fn answered(record: &Record) -> Option<String> {
+    if record.kind != kinds::EVENT {
+        return None;
+    }
+    let event: EventBody = kinds::read(&record.body);
+    let short = event.name.rsplit('.').next().unwrap_or_default();
+    let answer = short == "FileReceived" || (event.severity == "WARNING_HI" && REFUSALS.contains(&short));
+    event.args["fileName"].as_str().filter(|_| answer).map(str::to_string)
+}
+
+/// Whether the record is a `FileReceived`.
+fn receipt(record: &Record) -> bool {
+    record.kind == kinds::EVENT && kinds::read::<EventBody>(&record.body).name.ends_with(".FileReceived")
+}
+
+/// Whether the record is a warning of `REFUSALS`; a FATAL event is none.
+fn refusal(record: &Record) -> bool {
+    if record.kind != kinds::EVENT {
+        return false;
+    }
+    let event: EventBody = kinds::read(&record.body);
+    event.severity == "WARNING_HI" && REFUSALS.contains(&event.name.rsplit('.').next().unwrap_or_default())
+}
+
 /// Whether the record is the answer of `Svc.FileUplink` to a cancel packet.
 fn canceled(record: &Record) -> bool {
     record.kind == kinds::EVENT && kinds::read::<EventBody>(&record.body).name.ends_with(".UplinkCanceled")
@@ -98,6 +126,13 @@ pub(crate) struct UplinkHandler {
     pub options: Options,
     /// Transfers whose end packet is sent and whose outcome is not known yet.
     pub unconfirmed: Vec<Unconfirmed>,
+    /// F Prime: the destinations of the files that ended `sent`. The flight side may still answer each; its
+    /// events name the destination only, so the next answer that names one is taken as the late one and
+    /// says nothing of a later file sent there.
+    owed: std::collections::VecDeque<String>,
+    /// F Prime: the last file that ended `finished`, until `CONFIRM` after its end packet or until the next
+    /// file starts. A refusal that comes after its receipt meanwhile fails it.
+    confirmed: Option<Unconfirmed>,
     /// CFDP: the sequence number of the last transaction, and when the last `CFDP_HELD` ended.
     transaction: u32,
     ended: std::collections::VecDeque<tokio::time::Instant>,
@@ -212,6 +247,8 @@ impl Handler for UplinkHandler {
                 continue;
             };
             publish(&ctx, transfer.record(KIND_UPLINK)).await;
+            // A refusal that names no file is from here on about this file.
+            self.confirmed = None;
             let transaction = self.transaction.wrapping_add(1);
             self.transaction = transaction;
             let outcome = self.transfer(&ctx, &transfer, transaction, &mut records).await;
@@ -258,6 +295,8 @@ impl UplinkHandler {
             shared,
             options,
             unconfirmed: Vec::new(),
+            owed: Default::default(),
+            confirmed: None,
             transaction: now as u32,
             ended: Default::default(),
             seq: 0,
@@ -345,10 +384,23 @@ impl UplinkHandler {
         }
         let connected = ctx.status.link() == groundkit_core::LinkState::Connected;
         let now = tokio::time::Instant::now();
+        // The answer owed to a file that ended `sent`: a receipt among them confirms no file.
+        let owed = record.and_then(answered).and_then(|file| self.owed.iter().position(|d| names(&file, d)));
+        let late = owed.and_then(|at| self.owed.remove(at)).is_some() && record.is_some_and(receipt);
+        if let Some(item) = self.confirmed.take_if(|item| now >= item.until || !late) {
+            let refused = record.filter(|r| now < item.until && refusal(r)).and_then(|r| seen(r, &item.destination));
+            if let Some(Seen::Failed(reason)) = refused {
+                let failed = self.update(&item.id, |t| (t.state, t.reason) = (TransferState::Failed, Some(reason)));
+                publish(ctx, failed.record(KIND_UPLINK)).await;
+            } else if now < item.until {
+                self.confirmed = Some(item);
+            }
+        }
         let mut waiting = Vec::new();
         for item in std::mem::take(&mut self.unconfirmed) {
             let outcome = match record.and_then(|r| self.seen(r, &item.destination, item.transaction)) {
                 _ if !connected => Some(Err(Some("the link is not connected".to_string()))),
+                Some(Seen::Received) if late => None,
                 Some(Seen::Received) => Some(Ok(())),
                 Some(Seen::Failed(reason)) => Some(Err(Some(reason))),
                 None if now >= item.until => Some(Err(None)),
@@ -370,6 +422,13 @@ impl UplinkHandler {
                 }
             });
             publish(ctx, ended.record(KIND_UPLINK)).await;
+            if self.options.cfdp.is_none() && ended.state == TransferState::Sent {
+                self.owed.retain(|d| *d != item.destination);
+                self.owed.push_back(item.destination);
+                self.owed.drain(..self.owed.len().saturating_sub(OWED));
+            } else if self.options.cfdp.is_none() && ended.state == TransferState::Finished {
+                self.confirmed = Some(item);
+            }
         }
         self.unconfirmed = waiting;
     }

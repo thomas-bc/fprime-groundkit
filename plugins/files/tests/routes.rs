@@ -885,6 +885,108 @@ async fn a_second_uplink_to_a_destination_waits_for_the_outcome_of_the_first() {
     server.healthy();
 }
 
+/// File packets: a file that ended `sent` is owed one `FileReceived`. The one that comes after the end packet
+/// of the next file to that destination is not taken for that file: the refusal that follows it fails it.
+#[tokio::test]
+async fn the_late_receipt_of_a_file_that_ended_sent_does_not_confirm_the_next_file_to_that_destination() {
+    let server = Server::start("late-receipt", &[("cooldown", "0.001")]).await;
+    let ends = || server.types().iter().filter(|kind| **kind == 2).count();
+    assert_eq!(server.upload(&[("name", "a.bin"), ("destination", "same.bin")], &[7; 300]).await.0, 200);
+    assert_eq!(server.ended("a.bin").await["state"], "sent");
+    assert_eq!(server.upload(&[("name", "b.bin"), ("destination", "same.bin")], &[7; 300]).await.0, 200);
+    wait_for!("the end packet of b.bin", (ends() == 2).then_some(()));
+    // What Ref reports when a data packet of b.bin was lost and the receipt of a.bin was late.
+    server.uplink_event("FileReceived", "ACTIVITY_HI", json!({"fileName": "same.bin"})).await;
+    server.uplink_event("BadChecksum", "WARNING_HI", json!({"fileName": "same.bin", "computed": 1, "read": 2})).await;
+    let b = server.ended("b.bin").await;
+    assert_eq!(b["state"], "failed", "{b}");
+    assert!(b["reason"].as_str().unwrap().contains("BadChecksum"), "{b}");
+    assert_eq!(server.uplink("a.bin").await["state"], "sent");
+    server.healthy();
+}
+
+/// The late receipt of a file names its destination: it says nothing of a file sent to another one, and the
+/// one that comes while the next file to its destination is still being sent leaves that file its own.
+#[tokio::test]
+async fn a_late_receipt_leaves_a_file_to_another_destination_and_a_file_still_being_sent_their_own() {
+    let server = Server::start("late-other", &[("cooldown", "0.001")]).await;
+    let count = |kind: u8| server.types().iter().filter(|sent| **sent == kind).count();
+    let received = |file: &'static str| server.uplink_event("FileReceived", "ACTIVITY_HI", json!({"fileName": file}));
+    assert_eq!(server.upload(&[("name", "a.bin"), ("destination", "first.bin")], &[7; 300]).await.0, 200);
+    assert_eq!(server.ended("a.bin").await["state"], "sent");
+    assert_eq!(server.upload(&[("name", "b.bin"), ("destination", "second.bin")], &[7; 300]).await.0, 200);
+    wait_for!("the end packet of b.bin", (count(2) == 2).then_some(()));
+    received("first.bin").await;
+    received("second.bin").await;
+    assert_eq!(server.ended("b.bin").await["state"], "finished");
+    // The receipt of c.bin comes while d.bin is sent to the same destination; d.bin is confirmed by its own.
+    assert_eq!(server.upload(&[("name", "c.bin"), ("destination", "third.bin")], &[7; 300]).await.0, 200);
+    assert_eq!(server.ended("c.bin").await["state"], "sent");
+    let slow = [("name", "d.bin"), ("destination", "third.bin"), ("cooldown", "0.05")];
+    assert_eq!(server.upload(&slow, &[7; 3000]).await.0, 200);
+    wait_for!("the start packet of d.bin", (count(0) == 4).then_some(()));
+    received("third.bin").await;
+    wait_for!("the end packet of d.bin", (count(2) == 4).then_some(()));
+    assert_eq!(server.uplink("d.bin").await["state"], "transferring");
+    received("third.bin").await;
+    assert_eq!(server.ended("d.bin").await["state"], "finished");
+    server.healthy();
+}
+
+/// What the rule of the owed receipt gives up: when the receipt of the first file never comes, the receipt of
+/// the next file to that destination is taken for it, and that file ends `sent`, not `finished`.
+#[tokio::test]
+async fn a_receipt_lost_for_good_leaves_the_next_file_to_that_destination_sent() {
+    let server = Server::start("lost-receipt", &[("cooldown", "0.001")]).await;
+    let ends = || server.types().iter().filter(|kind| **kind == 2).count();
+    assert_eq!(server.upload(&[("name", "a.bin"), ("destination", "same.bin")], &[7; 300]).await.0, 200);
+    assert_eq!(server.ended("a.bin").await["state"], "sent");
+    assert_eq!(server.upload(&[("name", "b.bin"), ("destination", "same.bin")], &[7; 300]).await.0, 200);
+    wait_for!("the end packet of b.bin", (ends() == 2).then_some(()));
+    server.uplink_event("FileReceived", "ACTIVITY_HI", json!({"fileName": "same.bin"})).await;
+    let b = server.ended("b.bin").await;
+    assert_eq!(b["state"], "sent", "{b}");
+    assert_eq!(server.uplink("a.bin").await["state"], "sent");
+    server.healthy();
+}
+
+/// A refusal that comes after the receipt of a file, within the time its answer is waited for, fails the file:
+/// one that names it, and one that names no file while no later file has started.
+#[tokio::test]
+async fn a_refusal_after_the_receipt_of_a_file_fails_it() {
+    let server = Server::start("refused-after", &[("cooldown", "0.001")]).await;
+    let count = |kind: u8| server.types().iter().filter(|sent| **sent == kind).count();
+    let received = |file: &'static str| server.uplink_event("FileReceived", "ACTIVITY_HI", json!({"fileName": file}));
+    let state = |name: &'static str| async { server.uplink(name).await["state"].clone() };
+    for (name, refusal, args) in [
+        ("a.bin", "BadChecksum", json!({"fileName": "a.bin", "computed": 1, "read": 2})),
+        ("b.bin", "PacketOutOfOrder", json!({"packetIndex": 26, "prevPacketIndex": 24})),
+    ] {
+        assert_eq!(server.upload(&[("name", name), ("destination", name)], &[7; 300]).await.0, 200);
+        let ends = count(2) + 1;
+        wait_for!("its end packet", (count(2) == ends).then_some(()));
+        received(name).await;
+        wait_for!("the file to be confirmed", (state(name).await == "finished").then_some(()));
+        server.uplink_event(refusal, "WARNING_HI", args).await;
+        wait_for!("the file to fail", (state(name).await == "failed").then_some(()));
+        let reason = server.uplink(name).await["reason"].clone();
+        assert!(reason.as_str().unwrap().contains(refusal), "{reason}");
+    }
+    // A refusal that names another file, or names none once the next file has started, is not of this one.
+    assert_eq!(server.upload(&[("name", "c.bin"), ("destination", "c.bin")], &[7; 300]).await.0, 200);
+    wait_for!("the end packet of c.bin", (count(2) == 3).then_some(()));
+    received("c.bin").await;
+    wait_for!("c.bin to be confirmed", (state("c.bin").await == "finished").then_some(()));
+    server.uplink_event("BadChecksum", "WARNING_HI", json!({"fileName": "other.bin"})).await;
+    let slow = [("name", "d.bin"), ("destination", "d.bin"), ("cooldown", "0.05")];
+    assert_eq!(server.upload(&slow, &[7; 3000]).await.0, 200);
+    wait_for!("the start packet of d.bin", (count(0) == 4).then_some(()));
+    server.uplink_event("PacketOutOfOrder", "WARNING_HI", json!({"packetIndex": 3, "prevPacketIndex": 1})).await;
+    assert_eq!(server.ended("d.bin").await["state"], "failed");
+    assert_eq!(state("c.bin").await, "finished");
+    server.healthy();
+}
+
 #[tokio::test]
 async fn a_cancel_and_a_pause_do_not_wait_for_the_cooldown() {
     let server = Server::start("cooldown", &[("cooldown", "60")]).await;
