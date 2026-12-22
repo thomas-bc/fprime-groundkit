@@ -527,13 +527,15 @@ async function start() {
     const [current, runs] = await Promise.all([api.get("/status"), api.get("/runs")]);
     const asked = new URLSearchParams(location.search).get("run");
     const number = asked === null ? current.run : Number(asked);
+    // A GDS that only serves a database (`--replay`) has no live run: its last run is a stored one too.
+    const live = current.storage.state === "read-only" ? null : current.run;
     if (!runs.some((r) => r.run === number)) {
-      runSelector(runs, current.run, asked);
+      runSelector(runs, live, asked);
       throw new Error(`the database holds no run ${asked}: choose one in the run selector`);
     }
-    gds.run = { number, live: number === current.run };
+    gds.run = { number, live: number === live };
     liveRun = current.run;
-    runSelector(runs, current.run);
+    runSelector(runs, live);
     [gds.dictionary, gds.version] = await Promise.all([api.get(`/dictionary?run=${number}`), api.get("/version")]);
     kinds = new Set((await api.get("/kinds")).map((kind) => kind.id));
     gds.types = typeResolver(gds.dictionary);
