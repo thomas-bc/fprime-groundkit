@@ -116,7 +116,10 @@ when `next` is `null`. `/records/latest` answers the same object, with `next` al
 
 `GET /api/v1/stream?kind=&after_seq=` is upgraded to a WebSocket. The server sends text messages and reads
 none: a text or binary message of the client closes the stream with close code 1003. One of more than 125
-bytes is not read: the connection ends without a close frame. A ping is answered. The messages:
+bytes is not read: the connection ends without a close frame. A ping is answered. The server sends a ping
+every 30 s, which a WebSocket client answers by itself while it reads; a client from which nothing came
+between two pings is taken for gone and its stream is dropped, so that it does not count among the open
+streams for ever. The messages:
 
 | Message | When |
 |---|---|

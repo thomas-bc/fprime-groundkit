@@ -128,6 +128,36 @@ async fn streams_over_their_limit_are_refused_and_leave_connections_to_requests(
     tokio::time::timeout(Duration::from_secs(20), again).await.expect("no stream after one ended");
 }
 
+/// A client that is gone without closing (a laptop asleep, a cable out) sends nothing, and no pong to a
+/// ping: its stream is given back. One that reads, and so answers the pings, keeps its stream.
+#[tokio::test]
+async fn the_stream_of_a_client_that_gives_no_sign_of_life_is_given_back() {
+    use futures_util::StreamExt;
+    use tokio_tungstenite::tungstenite::Message;
+    let alive = Duration::from_millis(200);
+    let (_gds, address) = start(Limits { streams: 2, stream_alive: alive, ..Limits::default() }).await;
+    let stream = || tokio_tungstenite::connect_async(format!("ws://{address}/api/v1/stream"));
+    // Never read: nothing answers the pings, and nothing closes it.
+    let _gone = stream().await.unwrap().0;
+    let mut reads = stream().await.unwrap().0;
+    assert!(stream().await.is_err(), "a third stream beside two");
+    let again = async {
+        // Reading is what answers a ping.
+        let mut pings = 0;
+        loop {
+            tokio::select! {
+                message = reads.next() => match message.expect("the stream of the client that reads ended").unwrap() {
+                    Message::Ping(_) => pings += 1,
+                    Message::Text(_) => {}
+                    other => panic!("{other:?}"),
+                },
+                third = stream(), if pings >= 3 => if third.is_ok() { return },
+            }
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(20), again).await.expect("the stream of a client that is gone is kept");
+}
+
 #[tokio::test]
 async fn a_connection_over_the_limit_waits_for_one_to_end() {
     let (_gds, address) = start(Limits { connections: 2, streams: 2, ..Limits::default() }).await;

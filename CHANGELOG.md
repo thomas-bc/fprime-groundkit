@@ -56,6 +56,9 @@ First version.
 - A client that reads nothing of its answer for 30 s is closed: it no longer holds a connection of the API.
 - The record stream is closed by a text or binary message of its client and reads none of more than 125
   bytes (it read up to 64 MiB and dropped it). A ping is still answered.
+- The record stream sends a WebSocket ping every 30 s and drops a client from which nothing came between
+  two of them: the streams of clients that were gone without closing were held until the GDS was restarted,
+  and 128 of them refused every later stream (503 `too_many_streams`). A client that reads answers by itself.
 - An `x-groundkit-run` header whose value is not text is refused (409 `run_changed`), and so is an `Origin`
   whose value is not text (403); each was taken for an absent header.
 - Configuration file `fprime-gk.toml`; `fprime-gk check` prints what would start, and takes `--deployment`,

@@ -42,7 +42,7 @@ with client.stream("fprime.event", after_seq=client.cursor()) as stream:
 | --- | --- |
 | `stream.close()`, from this thread or another one | Ends, without an exception |
 | The GDS stops (Ctrl-C, SIGTERM), is killed, or its machine closes the connection | Raises `StreamLost`, a `ConnectionError`. A normal stop is not told apart: no record can come any more in either case |
-| The script did not read for 10 s and the GDS dropped it | Raises `StreamLost`, once the records already received are read |
+| The script did not read for 10 s and the GDS dropped it; for 30 s to 60 s when no record came meanwhile | Raises `StreamLost`, once the records already received are read |
 | The GDS says that the script fell behind | Raises `Lagged` |
 
 `last_seq` of both exceptions is the last record received (of `StreamLost`, the `after_seq` given when no record came,
