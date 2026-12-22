@@ -25,8 +25,8 @@ const api = {
 // run refuses it (`run_changed`): the GDS was restarted. The page is then loaded again and says so: on the
 // new live run when it showed the live one, so that nothing is sent while a run that is over is shown as
 // the live one; on the same stored run when it showed one, which stays read only until the operator
-// chooses another. A GDS without `--database` writes run 1 at every start: the page compares the time the
-// run started, of each `/status` answer, with the first it read.
+// chooses another. A GDS without `--database` writes run 1 at every start: every request names the time the
+// run started as well, and the page compares that of each `/status` answer with the first it read.
 let liveRun = null;
 let liveStarted = null;
 let kinds = new Set(); // the record kinds the plugins of this GDS registered
@@ -74,7 +74,7 @@ function restarted() {
 }
 
 async function request(path, options = {}) {
-  const headers = liveRun === null ? options.headers : { ...options.headers, "x-groundkit-run": liveRun };
+  const headers = liveRun === null ? options.headers : { ...options.headers, "x-groundkit-run": liveRun, "x-groundkit-started": liveStarted };
   const wait = path === "/status" ? STATUS_WAIT : typeof options.body === "string" ? SEND_WAIT : null;
   const sent = Date.now();
   let response;
