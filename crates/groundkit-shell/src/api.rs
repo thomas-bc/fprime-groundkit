@@ -272,17 +272,17 @@ async fn stream(
     })?;
     // The stream takes no input: nothing larger than a control frame is read into memory.
     let upgrade = upgrade.max_message_size(MAX_INPUT).max_frame_size(MAX_INPUT);
-    Ok(upgrade.on_upgrade(move |socket| feed(socket, core, q, (streams.send, streams.alive), open)))
+    // Before the answer: a record made once the client has it is on the stream.
+    let records = core.records.subscribe(Filter { kinds: q.kinds }, q.after_seq);
+    Ok(upgrade.on_upgrade(move |socket| feed(socket, records, (streams.send, streams.alive), open)))
 }
 
 async fn feed(
     mut socket: WebSocket,
-    core: Arc<Core>,
-    q: Query,
+    mut records: groundkit_core::RecordStream,
     (send, alive): (std::time::Duration, std::time::Duration),
     _open: OwnedSemaphorePermit,
 ) {
-    let mut records = core.records.subscribe(Filter { kinds: q.kinds }, q.after_seq);
     let mut asked = tokio::time::interval_at(tokio::time::Instant::now() + alive, alive);
     // Whether the client sent anything since the last ping.
     let mut heard = true;
