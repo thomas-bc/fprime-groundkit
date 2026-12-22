@@ -118,10 +118,45 @@ function params(query = {}) {
 }
 
 const PAGE = 5000;
+const EVENTS_KEPT = 200000; // the events a page keeps; older ones stay in the record API
 
 // The streams of this page that the GDS refused: it serves a set number at once (`too_many_streams`).
 const refused = new Set();
 function showRefused() { document.querySelector("#streams-refused").hidden = !refused.size; }
+
+// The readings that followers share: one for each set of kinds read from the first record with `keep`.
+const feeds = new Map();
+
+// One reading of the stored records for every follower that asks the same: the records are read and
+// streamed once, the last `keep` of them are held, and a follower that comes later is given those first.
+function shared(query, callback) {
+  const key = `${query.keep} ${query.kinds.join(" ")}`;
+  let feed = feeds.get(key);
+  if (!feed) {
+    feed = { kept: [], followers: new Set() };
+    feeds.set(key, feed);
+    feed.stop = records.follow({ kinds: query.kinds, afterSeq: 0 }, (list) => {
+      feed.kept.push(...list);
+      if (feed.kept.length > query.keep) feed.kept.splice(0, feed.kept.length - query.keep);
+      for (const follower of [...feed.followers]) follower(list);
+    });
+  }
+  let stopped = false;
+  const follower = (list) => { if (!stopped) callback(list); };
+  // In arrays no longer than a page of the record API, as a reading of its own delivers them.
+  const kept = feed.kept.slice();
+  for (let at = 0; at < kept.length; at += PAGE) callback(kept.slice(at, at + PAGE));
+  feed.followers.add(follower);
+  const stop = () => {
+    stopped = true;
+    feed.followers.delete(follower);
+    if (feed.followers.size || feeds.get(key) !== feed) return;
+    feeds.delete(key);
+    feed.stop();
+  };
+  stop.ready = feed.stop.ready;
+  return stop;
+}
 
 const records = {
   query(query) { return api.get("/records?" + params(query)); },
@@ -133,7 +168,10 @@ const records = {
   // then opened after the last record read, so the server replays whatever arrived in between; a
   // dropped or lagging stream is opened again after the last record delivered.
   // Returns the function that ends it; its `ready` resolves when the stored records have been delivered.
+  // With `keep` and `afterSeq: 0`, the followers of the same kinds share one reading of the run: the page
+  // holds the last `keep` records of it, and a follower that starts later receives those, then what follows.
   follow(query, callback) {
+    if (query.keep !== undefined && BigInt(query.afterSeq) === 0n) return shared(query, callback);
     let last = query.afterSeq === undefined ? null : BigInt(query.afterSeq);
     let stopped = false;
     let socket = null;
@@ -582,7 +620,8 @@ async function start() {
     clearTimeout(quiet);
     quiet = setTimeout(() => { flow.dataset.flow = "off"; flow.title = "No data for 5 seconds"; }, 5000);
   });
-  gds.records.follow({ kinds: ["fprime.event"], afterSeq: 0 }, (records) => {
+  // With `keep`, the reading the Events tab asks for: the events of the run are read once for both.
+  gds.records.follow({ kinds: ["fprime.event"], afterSeq: 0, keep: EVENTS_KEPT }, (records) => {
     for (const record of records) if (record.body.severity in counts) counts[record.body.severity] += 1;
     showCounts();
   });

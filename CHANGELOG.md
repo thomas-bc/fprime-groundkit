@@ -143,6 +143,8 @@ First version.
   spreadsheet would run as a formula has.
 - Commanding: a float `-0.0` keeps its sign in the history, in a loaded row and when it is sent again: the
   row read `0` and Resend sent `+0.0`.
+- Events: the events of the run are read once for the header counters and the tab; each read the whole
+  history and held a stream of its own. `gds.records.follow` takes `keep` for a reading that followers share.
 - Run selector: any stored run, read only; the tabs that work on the live GDS only say so.
 - Light and dark themes on every tab.
 - The header has two rows, the tabs on the second; the tab shown, and the sub-tab shown within a tab, is

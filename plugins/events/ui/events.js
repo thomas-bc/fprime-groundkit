@@ -32,7 +32,8 @@ class EventsTab extends LitElement {
       { key: "severity", title: "Event Severity", class: "nowrap", text: (r) => r.body.severity },
       { key: "text", title: "Event Description", text: (r) => this.flat(r), cell: (r) => this.message(r) },
     ];
-    this.stop = this.gds.records.follow({ kinds: [KIND], afterSeq: 0 }, (records) => {
+    // With `keep`, the reading the header counts its severities from: the run is read once for both.
+    this.stop = this.gds.records.follow({ kinds: [KIND], afterSeq: 0, keep: KEEP }, (records) => {
       this.events.push(...records);
       if (this.events.length > KEEP) this.events.splice(0, this.events.length - KEEP);
       this.version += 1;
