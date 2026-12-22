@@ -1,0 +1,84 @@
+name: copilot-setup-steps
+
+# What GitHub Copilot runs before it starts work in this repository, when its session runs on GitHub
+# Actions: the machine gets what `scripts/check.sh fast` and `ref` need, built, so that the session starts
+# with the checks ready (docs/maintaining.md). GitHub reads this file on the default branch only, takes
+# the one job named `copilot-setup-steps`, and of that job only `steps`, `permissions`, `runs-on`,
+# `services`, `snapshot` and `timeout-minutes` (59 at most). A step that fails does not stop the session:
+# the steps after it are skipped and the work starts on what is there.
+#
+# The caches are the ones of check.yml, by the same keys, and are only read here: check.yml on the default
+# branch is what fills them. Keep the keys, the Python version and the tool versions the same in both files.
+#
+# The triggers below run this file as an ordinary workflow, to show that it still works.
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - .github/workflows/copilot-setup-steps.yml
+      - scripts/**
+      - rust-toolchain.toml
+      - tests/requirements.txt
+  pull_request:
+    paths:
+      - .github/workflows/copilot-setup-steps.yml
+      - scripts/**
+      - rust-toolchain.toml
+      - tests/requirements.txt
+
+permissions:
+  contents: read
+
+concurrency:
+  group: copilot-setup-steps-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  copilot-setup-steps:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Rust (rust-toolchain.toml)
+        run: rustup show active-toolchain || rustup toolchain install
+      - name: Cargo registry and build
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target/debug
+          key: cargo-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
+          restore-keys: cargo-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml') }}-
+      - name: Test tools (tests/requirements.txt)
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: target/test-venv
+          key: test-venv-${{ runner.os }}-${{ hashFiles('tests/requirements.txt') }}
+      - name: F Prime at scripts/fprime.rev, with its tools
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: target/fprime
+          key: fprime-${{ runner.os }}-${{ hashFiles('scripts/fprime.rev', 'scripts/fprime.sh') }}
+      - name: Ref built from that revision, with each framing
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            target/ref
+            target/ref-ccsds
+          key: ref-${{ runner.os }}-${{ hashFiles('scripts/fprime.rev', 'scripts/build-ref.sh') }}
+      - name: Chromium of Playwright
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('tests/requirements.txt') }}
+      - uses: taiki-e/install-action@17db32337b3715288dea8304bf85edea507ed2df # v2.91.4
+        with:
+          tool: cargo-deny@0.22.3,cargo-about@0.9.3
+      - name: Build what the checks need; run none
+        run: scripts/check.sh setup

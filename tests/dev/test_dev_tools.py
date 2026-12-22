@@ -1,0 +1,94 @@
+"""The tools for work on a bug that the skills `gk-dev-*` name: `scripts/dev-gds.py`, `scripts/page-shot.py`,
+and the degraded link of `lib.wire`."""
+import json
+import os
+import signal
+import subprocess
+import sys
+import urllib.request
+from pathlib import Path
+
+from lib.gds import Gds, start_ref
+from lib.process import adopt, steady, stop, wait_for
+from lib.wire import Degraded
+
+ROOT = Path(__file__).resolve().parents[2]
+NO_OP = "CdhCore.cmdDisp.CMD_NO_OP"
+
+
+def dev_gds(groundkit_bin, out, *options):
+    """`scripts/dev-gds.py` started; what it wrote to `gds.json`."""
+    log = open(f"{out}/dev-gds.log", "wb")
+    tool = subprocess.Popen([sys.executable, ROOT / "scripts/dev-gds.py", "--fprime-gk", groundkit_bin, "--out", f"{out}/gds", *options],
+                            cwd=ROOT, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
+    adopt(tool)
+
+    def state():
+        assert tool.poll() is None, Path(f"{out}/dev-gds.log").read_text()
+        return os.path.exists(f"{out}/gds/gds.json") and json.loads(Path(f"{out}/gds/gds.json").read_text())
+
+    return tool, wait_for("gds.json", state, 60)
+
+
+def test_dev_gds_starts_ref_pauses_the_link_and_stops_what_it_started(groundkit_bin, ref_bin, out):
+    tool, state = dev_gds(groundkit_bin, out, "--link", "delay=0", "--", "--no-page")
+    try:
+        assert state["pid"] == tool.pid and all(os.path.exists(state[key]) for key in ("run", "raw_log", "database", "ref_log"))
+        cli = [groundkit_bin, "events", "--url", state["url"], "--json", "--history", "--no-follow"]
+        events = lambda: subprocess.run(cli, capture_output=True, text=True, check=True).stdout.splitlines()  # noqa: E731
+        subprocess.run([groundkit_bin, "command-send", "--url", state["url"], NO_OP], check=True)
+        wait_for("the command to complete", lambda: any("OpCodeCompleted" in line for line in events()))
+        # Paused: a command is sent and nothing comes back. Resumed: its outcome arrives, nothing was lost.
+        tool.send_signal(signal.SIGUSR1)
+        held = steady(lambda: len(events()))
+        subprocess.run([groundkit_bin, "command-send", "--url", state["url"], NO_OP], check=True)
+        tool.send_signal(signal.SIGUSR2)
+        wait_for("the events held by the pause", lambda: sum("OpCodeCompleted" in line for line in events()) == 2 and len(events()) > held)
+        pids = [tool.pid, *(int(pid) for pid in subprocess.run(["pgrep", "-s", str(tool.pid)], capture_output=True, text=True).stdout.split())]
+        tool.send_signal(signal.SIGTERM)
+        assert tool.wait(timeout=30) == 0
+        wait_for("fprime-gk and Ref to end", lambda: not any(os.path.exists(f"/proc/{pid}") for pid in pids))
+    finally:
+        stop(tool)
+
+
+def test_dev_gds_replays_a_database_and_page_shot_pictures_its_tabs(groundkit_bin, ref_bin, dictionary, out):
+    gds = Gds(groundkit_bin, f"{out}/recorded", dictionary=dictionary)
+    ref = start_ref(ref_bin, gds)
+    try:
+        gds.wait_for_telemetry()
+        after = gds.client.cursor()
+        gds.send(NO_OP)
+        gds.wait_for_event("OpCodeCompleted", after)
+        database = f"{gds.run_dir()}/gds.db"
+    finally:
+        stop(ref)
+        gds.stop()
+    tool, state = dev_gds(groundkit_bin, out, "--replay", database)
+    try:
+        # A stored run is read by its number; the command-line tools read the current run, which is empty.
+        with urllib.request.urlopen(f"{state['url']}/api/v1/records?run=1&kind=fprime.event&limit=1000") as response:
+            assert b"OpCodeCompleted" in response.read()
+        shot = subprocess.run([sys.executable, ROOT / "scripts/page-shot.py", state["url"], "events", "commands", "--dark", "--out", f"{out}/page"],
+                              cwd=ROOT, capture_output=True, text=True)
+        assert shot.returncode == 0 and shot.stdout.split() == [f"{out}/page/events.png", f"{out}/page/commands.png"], shot
+        assert all(os.path.getsize(path) > 10_000 for path in shot.stdout.split())
+    finally:
+        stop(tool)
+    assert Path(database).stat().st_size and not os.path.exists(f"{database}-wal"), "the database given was opened"
+
+
+def test_a_degraded_link_loses_and_corrupts_bytes_and_the_gds_keeps_decoding(groundkit_bin, ref_bin, dictionary, out):
+    gds = Gds(groundkit_bin, out, dictionary=dictionary)
+    proxy = Degraded(gds.link_port, drop=0.05, corrupt=0.2)
+    gds.link_port = proxy.port
+    ref = start_ref(ref_bin, gds)
+    try:
+        wait_for("bytes the GDS could not decode", lambda: gds.records(["gds.decode_error", "raw.discarded"], limit=1), 120)
+        after = gds.client.cursor()
+        wait_for("telemetry after them", lambda: gds.records("fprime.channel", after_seq=after, limit=1), 120)
+        gds.healthy()
+        assert proxy.downlink
+    finally:
+        stop(ref)
+        gds.stop()

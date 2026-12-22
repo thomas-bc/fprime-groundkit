@@ -26,14 +26,56 @@ subcommand or an option the command line does not have.
 | `tests/*` | pytest checks against a running `fprime-gk` |
 | `examples/custom-gds` | A project binary with its own plugins |
 
-- Build: `cargo build --locked --release` (Rust 1.89+). The page has no build step.
-- Check: `scripts/check.sh fast` while working, `scripts/check.sh fast ref` before pushing, `compare` when
-  bytes on the link or tool output change. [tests/README.md](tests/README.md) says what each needs.
+- Build: `cargo build --locked --workspace` (the toolchain of `rust-toolchain.toml`). The page has no build
+  step, but its files are compiled in: build again after changing one.
 - A new feature is a plugin, not a change of the core: [docs/plugins.md](docs/plugins.md).
 - A behavior change updates its requirement and status in [docs/requirements.md](docs/requirements.md) and the
   document that describes it; `scripts/check.sh fast` checks documents against code.
-- Tests use no fixed sleep and no fixed port (the checks refuse them). `unsafe` is forbidden.
+- Tests wait for a condition, never for a duration, and take free ports. `unsafe` is forbidden. Actions of
+  `.github/workflows` are pinned by commit. A test is never weakened, skipped or removed to make a check pass.
 - Intended differences from the Python GDS go in
   [docs/migrating-from-fprime-gds.md](docs/migrating-from-fprime-gds.md).
 - Layout, checks and dependency rules in full: [CONTRIBUTING.md](CONTRIBUTING.md),
   [docs/architecture.md](docs/architecture.md). What is missing: [docs/known-limitations.md](docs/known-limitations.md).
+
+## Checks
+
+`scripts/check.sh <level>` is what the workflow runs; it ends with `check: all passed (<levels>)`. Times are
+of a machine with 4 cores, after `setup`:
+
+| Level | Run it | Time |
+|---|---|---|
+| `setup` | Once, before anything else: builds `fprime-gk`, the test tools, Chromium and `Ref` (both framings); checks nothing | 2 to 8 min the first time, seconds after |
+| `fast` | For every change: format, clippy, licences, Rust tests, the tests that need no flight software, the documents against the code | 3 to 4 min |
+| `ref` | When the change is seen with flight software or in the page (a plugin, the link, a tab, a subcommand that reads records) | 5 min |
+| `compare` | When bytes on the link or the output of a tool the Python GDS also has change; it installs the Python GDS | Longest; the workflow runs it each night |
+
+- While working, run one test, not a level: `cargo test --locked -p <crate> <name>`, or
+  `target/test-venv/bin/pytest -c tests/pytest.ini tests/<area>/test_<file>.py -k <words>`. Run `fast`, and
+  `ref` when it applies, once before the pull request.
+- `fast` stops at `cargo deny is not installed` on a machine without `cargo-deny` and `cargo-about`: install
+  them with the two `cargo install` lines of [CONTRIBUTING.md](CONTRIBUTING.md#checks) (3 to 4 min, once).
+- A level fails with `files left in the repository tree` when the tree changed while it ran: it lists
+  uncommitted files that were not there at its start. Do not edit during a check, and stop any GDS started
+  by hand before it.
+- The output of each pytest test is in `target/check/tests/<area>/test_<file>/`: `fprime-gk.log`, `ref.log`,
+  the run directory, screenshots.
+
+## Fixing a bug
+
+1. Reproduce it: the skill [gk-dev-reproduce](.agents/skills/gk-dev-reproduce/SKILL.md) starts `fprime-gk`
+   and `Ref` headless, or replays the `gds.db` of an issue. For a bad link:
+   [gk-dev-link](.agents/skills/gk-dev-link/SKILL.md). For the page:
+   [gk-dev-page](.agents/skills/gk-dev-page/SKILL.md).
+2. Write the test that fails for the reason of the report, at the lowest level that shows it
+   ([CONTRIBUTING.md](CONTRIBUTING.md#tests)), and see it fail.
+3. Fix the cause. See that test pass, then the level of the table above.
+4. When what a user sees changes: the requirement and its status in `docs/requirements.md`, the document
+   that describes it, the `--help` text, and `.agents/skills/fprime-groundkit/SKILL.md` if it names the behaviour.
+   A change of `/api/v1`, of the record JSON or of a plugin trait adds a line to `CHANGELOG.md`.
+5. Open one pull request for the one change, with `.github/pull_request_template.md` filled in: what was
+   wrong, the test, the levels that passed. Not a draft once the checks pass.
+
+The skills named `gk-dev-*` are for work on this repository and are not part of the binary;
+`scripts/check.sh fast` fails if one were embedded, or if the skill for users linked a file of this repository.
+What a maintainer does around this, and what needs a person: [docs/maintaining.md](docs/maintaining.md).

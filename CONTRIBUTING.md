@@ -34,6 +34,7 @@ binary as they are. After changing one, build again and reload the page.
 `scripts/check.sh` is what the workflow runs. Its three levels are arguments; with none, all three run.
 
 ```
+scripts/check.sh setup      # once: builds what the levels need, checks nothing
 scripts/check.sh fast       # while working
 scripts/check.sh fast ref   # before pushing
 scripts/check.sh compare    # the comparison with the Python GDS

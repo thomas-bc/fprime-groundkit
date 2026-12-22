@@ -17,6 +17,10 @@ target/test-venv/bin/pytest -c tests/pytest.ini tests/link
 target/test-venv/bin/pytest -c tests/pytest.ini tests/browser/test_commanding.py -k history
 ```
 
+`scripts/check.sh setup` builds what `fast` and `ref` need and checks nothing: run it once on a new machine.
+`scripts/dev-gds.py` starts a GDS and `Ref` with this harness to work on a bug by hand, and
+`scripts/page-shot.py` pictures its page; `dev/` tests both.
+
 ## What a test gets
 
 - `groundkit_bin`, `ref_bin` (and `ref_fprime_bin`, `dictionary_fprime` for `Ref` with F Prime framing): what
@@ -27,7 +31,8 @@ target/test-venv/bin/pytest -c tests/pytest.ini tests/browser/test_commanding.py
   there; `scripts/check.sh` fails when a file is left anywhere else, or a process is left running.
 - `lib/`: the one harness. `lib.gds.Gds` starts `fprime-gk run` on free ports and holds the Python client of
   the product (`python/fprime_groundkit`) as `gds.client`; `lib.gds.flight` adds a `Ref`; `lib.process.wait_for`
-  waits for a condition; `lib.wire` reads frames and packets from the bytes of a link; `lib.terminal` and
+  waits for a condition; `lib.wire` reads frames and packets from the bytes of a link, and has the proxies
+  that keep them (`Proxy`) and that delay, drop or corrupt them (`Degraded`); `lib.terminal` and
   `lib.screen` run a program on a pseudo-terminal; `lib.fake_gds` is a stand-in for the GDS.
 
 ## Rules
