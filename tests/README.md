@@ -20,8 +20,9 @@ target/test-venv/bin/pytest -c tests/pytest.ini tests/browser/test_commanding.py
 ## What a test gets
 
 - `groundkit_bin`, `ref_bin` (and `ref_fprime_bin`, `dictionary_fprime` for `Ref` with F Prime framing): what
-  `scripts/check.sh` built. `dictionary` is the dictionary of `Ref` kept in `fixtures/dictionary/`, which
-  the `ref` level compares with the one it built: a test that asks for no `ref_bin` runs in `fast`.
+  `scripts/check.sh` built. `dictionary` is the dictionary of that `Ref`. `dictionary_kept` is a dictionary
+  of `Ref` kept in `fixtures/dictionary/`, for a test that runs no `Ref`: a test that asks for neither
+  `ref_bin` nor `dictionary` runs in `fast`.
 - `out`: an empty directory of its own, `target/check/<test file>/<test>`. Everything a test writes goes
   there; `scripts/check.sh` fails when a file is left anywhere else, or a process is left running.
 - `lib/`: the one harness. `lib.gds.Gds` starts `fprime-gk run` on free ports and holds the Python client of
@@ -43,9 +44,10 @@ target/test-venv/bin/pytest -c tests/pytest.ini tests/browser/test_commanding.py
 
 `scripts/fprime.rev` names what the checks build `Ref` from: `devel`, the development branch of
 `nasa/fprime`, as it is when the checks run (a commit there instead pins one revision). So a change of F Prime
-can fail `ref` with no change here; what it most often asks for is written in the failure:
-`fixtures/dictionary/RefTopologyDictionary.json` copied again from the `Ref` just built, or the numbers of
-`tests/cli/test_ref_integration.py`. `FPRIME=<checkout>` runs the checks against another checkout (it must
+can fail `ref` with no change here. Two things keep that to changes that matter: the tests against `Ref` read
+the dictionary built with it, not one kept here, and `tests/cli/test_ref_integration.py` asks that no
+integration test of F Prime fails and that at least as many run as did when it was written, not for exact
+counts. `FPRIME=<checkout>` runs the checks against another checkout (it must
 have its `fprime-venv`).
 
 ## The comparison with the Python GDS

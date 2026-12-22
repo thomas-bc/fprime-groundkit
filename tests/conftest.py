@@ -69,9 +69,15 @@ def _dictionary(binary):
 
 
 @pytest.fixture(scope="session")
-def dictionary():
-    """The dictionary of stock `Ref`, as kept in the tree: a check that needs no more of Ref is `fast`.
-    `scripts/check.sh ref` fails when the file is not the dictionary of the Ref it built."""
+def dictionary(ref_bin):
+    """The dictionary of the `Ref` that was built: the two are of one F Prime, whichever it is."""
+    return _dictionary(ref_bin)
+
+
+@pytest.fixture(scope="session")
+def dictionary_kept():
+    """A dictionary of stock `Ref` kept in the tree, for a check that runs no `Ref` and so is `fast`. It is
+    of the F Prime it was copied from, and need not be the one of the `Ref` that was built."""
     return str(ROOT / "fixtures" / "dictionary" / "RefTopologyDictionary.json")
 
 

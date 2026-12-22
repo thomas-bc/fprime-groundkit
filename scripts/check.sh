@@ -52,7 +52,7 @@ run_tests() {
     "$tools/bin/python" -m pytest -c tests/pytest.ini -q -n "${CHECK_JOBS:-auto}" -m "$1" tests
 }
 
-# F Prime at the pinned revision, and Ref built from it with each framing.
+# F Prime, and Ref built from it with each framing.
 flight_software() {
     [ -n "${ref:-}" ] && return
     if [ -z "${FPRIME:-}" ]; then
@@ -105,15 +105,6 @@ fast() {
 
 ref() {
     flight_software
-    # The `fast` checks read the dictionary kept in the tree: it is the one of this Ref.
-    # (But for the versions in its metadata, which are of the checkout a build is made in.)
-    python3 - fixtures/dictionary/RefTopologyDictionary.json "$ref/dict/RefTopologyDictionary.json" <<'EOF'
-import json, sys
-kept, built = (json.load(open(path)) for path in sys.argv[1:])
-for dictionary in (kept, built):
-    del dictionary["metadata"]["projectVersion"], dictionary["metadata"]["frameworkVersion"]
-sys.exit(0 if kept == built else f"{sys.argv[1]} is not the dictionary of Ref of this F Prime: copy {sys.argv[2]} there")
-EOF
     cargo build --locked --workspace --quiet
     chromium
     run_tests ref

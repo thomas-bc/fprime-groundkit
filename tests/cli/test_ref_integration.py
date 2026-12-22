@@ -15,9 +15,9 @@ from lib.gds import flight
 ROOT = Path(__file__).resolve().parents[2]
 # Needs fprime-fpyc with llvmlite, which the environment of F Prime does not have: it fails before reaching any GDS.
 DESELECTED = "test_fpy.py::test_fpy_sequence"
-# What F Prime (scripts/fprime.rev) held besides when this was last changed: the cases that run, and those of test_rust.py,
-# which skips itself without fprime-wasm. A change of either number is a change of F Prime or of the environment.
-RUN, SKIPPED = 13, 14
+# The fewest cases that run: what F Prime held when this was written. F Prime may add cases and may not lose these.
+# test_rust.py skips itself without fprime-wasm.
+RUN = 13
 
 
 def lost_by_ref(out, failed):
@@ -73,4 +73,4 @@ def test_ref_integration_tests_of_fprime_pass(groundkit_bin, ref_bin, dictionary
         assert code == 0, f"failed: {failed} (the output of the tests is above)"
         skipped = [case for case in cases if case.find("skipped") is not None]
         assert {case.get("classname") for case in skipped} <= {"test_rust"}, "a case outside test_rust.py was skipped"
-        assert (len(cases) - len(skipped), len(skipped)) == (RUN, SKIPPED), "not the cases this check expects (run, skipped)"
+        assert len(cases) - len(skipped) >= RUN, f"{len(cases) - len(skipped)} cases ran, fewer than the {RUN} this check expects"

@@ -44,11 +44,11 @@ def event_count(gds):
 
 
 @pytest.fixture(scope="module")
-def gds(groundkit_bin, dictionary, module_out):
+def gds(groundkit_bin, dictionary_kept, module_out):
     """Run 1 holds three events and three problems; run 2, the live one, 120,000 events. `gds.link` is the flight side."""
-    with open(dictionary) as file:
+    with open(dictionary_kept) as file:
         no_op = next(e for e in json.load(file)["events"] if e["name"] == "CdhCore.cmdDisp.NoOpReceived")
-    start = lambda: Gds(groundkit_bin, module_out, "--framing", "fprime", "--database", f"{module_out}/runs.db", dictionary=dictionary)  # noqa: E731
+    start = lambda: Gds(groundkit_bin, module_out, "--framing", "fprime", "--database", f"{module_out}/runs.db", dictionary=dictionary_kept)  # noqa: E731
     gds = start()
     try:
         with socket.create_connection(("127.0.0.1", gds.link_port)) as link:
@@ -308,10 +308,10 @@ def test_a_stream_the_server_ends_is_opened_again_after_the_last_record_delivere
     assert page.evaluate("window.opened")[2] == "kind=fprime.file.downlink&after_seq=9"
 
 
-def test_a_gds_without_the_events_plugin_has_a_page_that_asks_for_no_event(browser, groundkit_bin, dictionary, tmp_path):
+def test_a_gds_without_the_events_plugin_has_a_page_that_asks_for_no_event(browser, groundkit_bin, dictionary_kept, tmp_path):
     """The top bar counts events and the dashboard shows them: without their kind, neither asks the GDS for any."""
     (tmp_path / "off.toml").write_text('disabled_plugins = ["events", "files", "sequences", "online", "repl"]\n')
-    gds = Gds(groundkit_bin, tmp_path, "--config", tmp_path / "off.toml", dictionary=dictionary)
+    gds = Gds(groundkit_bin, tmp_path, "--config", tmp_path / "off.toml", dictionary=dictionary_kept)
     try:
         problems, asked = [], []
         page = browser.new_page()
@@ -332,13 +332,13 @@ def test_a_gds_without_the_events_plugin_has_a_page_that_asks_for_no_event(brows
         gds.stop()
 
 
-def test_a_gds_without_the_channels_plugin_has_a_page_that_follows_its_events(browser, groundkit_bin, dictionary, tmp_path):
+def test_a_gds_without_the_channels_plugin_has_a_page_that_follows_its_events(browser, groundkit_bin, dictionary_kept, tmp_path):
     """The light of the header follows events and channels: the kind that is there is followed without the other."""
     (tmp_path / "off.toml").write_text('disabled_plugins = ["channels", "charts"]\n')
-    gds = Gds(groundkit_bin, tmp_path, "--config", tmp_path / "off.toml", "--framing", "fprime", dictionary=dictionary)
+    gds = Gds(groundkit_bin, tmp_path, "--config", tmp_path / "off.toml", "--framing", "fprime", dictionary=dictionary_kept)
     try:
         problems, asked = [], []
-        with open(dictionary) as file:
+        with open(dictionary_kept) as file:
             no_op = next(e for e in json.load(file)["events"] if e["name"] == "CdhCore.cmdDisp.NoOpReceived")
         page = browser.new_page()
         page.on("console", lambda message: problems.append(message.text) if message.type == "error" else None)
@@ -357,9 +357,9 @@ def test_a_gds_without_the_channels_plugin_has_a_page_that_follows_its_events(br
         gds.stop()
 
 
-def test_a_page_whose_streams_the_gds_refuses_says_so_until_it_has_them(browser, groundkit_bin, dictionary, tmp_path):
+def test_a_page_whose_streams_the_gds_refuses_says_so_until_it_has_them(browser, groundkit_bin, dictionary_kept, tmp_path):
     """The GDS serves 128 record streams at once: a page that is refused one says so, and no longer once it has it."""
-    gds = Gds(groundkit_bin, tmp_path, "--framing", "fprime", dictionary=dictionary)
+    gds = Gds(groundkit_bin, tmp_path, "--framing", "fprime", dictionary=dictionary_kept)
     try:
         holder = browser.new_page()
         holder.goto(gds.url)

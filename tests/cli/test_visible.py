@@ -82,9 +82,9 @@ class Runner:
         return text
 
 
-def test_offline_subcommands_print_no_control_character(groundkit_bin, dictionary, out, hostile):
+def test_offline_subcommands_print_no_control_character(groundkit_bin, dictionary_kept, out, hostile):
     run = Runner(groundkit_bin, out)
-    dictionary, _, _ = hostile_dictionary(dictionary, hostile)
+    dictionary, _, _ = hostile_dictionary(dictionary_kept, hostile)
     offline = ["--dictionary", dictionary]
     run("check", "check", *offline, "--logs", f"{out}/unused", shows=["\\x1b[2J", "\\r\\nfake"])
     run("check, refused", "check", "--dictionary", f"{hostile}/absent.json", shows=["\\x1b"])
@@ -110,9 +110,9 @@ def test_offline_subcommands_print_no_control_character(groundkit_bin, dictionar
     run("dp, unknown", "dp", f"x{HOSTILE}")
 
 
-def test_run_logs_no_control_character(groundkit_bin, dictionary, out, hostile):
+def test_run_logs_no_control_character(groundkit_bin, dictionary_kept, out, hostile):
     """The log line of `fprime-gk run` that holds operator text is the path of the database, here under the hostile directory."""
-    dictionary, _, _ = hostile_dictionary(dictionary, hostile)
+    dictionary, _, _ = hostile_dictionary(dictionary_kept, hostile)
     gds = Gds(groundkit_bin, out, "--logs", f"{hostile}/logs", dictionary=dictionary)
     gds.stop()
     with open(gds.log, "rb") as file:
