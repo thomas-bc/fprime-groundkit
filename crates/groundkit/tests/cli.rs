@@ -175,7 +175,11 @@ fn the_fprime_gds_yml_of_a_project_is_named_as_not_read_with_the_options_that_do
     assert_eq!(stderr, format!("{first} --framing fprime\n"));
 
     // `run` says it as `check` does, before anything is started.
-    let (output, _, stderr) = fprime_gk(&["run", "--deployment", ".", "--no-app", "--comm", "none-such"], &dir);
+    // On a free port: the default one is taken on a machine where a GDS runs, and here, by this test or by
+    // another program, for as long as this start lasts.
+    let _default_port = std::net::TcpListener::bind("127.0.0.1:5000");
+    let run = ["run", "--bind", "127.0.0.1:0", "--deployment", ".", "--no-app", "--comm", "none-such"];
+    let (output, _, stderr) = fprime_gk(&run, &dir);
     assert!(!output.status.success() && stderr.starts_with(&first) && stderr.contains("unknown adapter"), "{stderr}");
 
     // Every equivalent given, in a configuration file of fprime-gk: nothing is said.
