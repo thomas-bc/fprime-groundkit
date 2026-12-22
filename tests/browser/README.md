@@ -6,7 +6,7 @@ error or a console error.
 
 | File | What it checks |
 |---|---|
-| `test_shell.py` | every tab loads; the header; the data-flow indicator; the address of each tab; the counters and Clear All; every request goes to the GDS itself |
+| `test_shell.py` | every tab loads; the header; the data-flow indicator; the address of each tab; the counters and Clear All; every request goes to the GDS itself; a module that is never read; a tab pressed while the modules are read |
 | `test_commanding.py` | typed inputs, numbers typed key by key (the packet sent), booleans, enums, strings, markup shown as text, the history, the Command String, the command search, parameter commands |
 | `test_events.py` | events of a command in the severity colour; the records of the API, none repeated or missing; pause, filter, severity boxes, component list, columns |
 | `test_channels.py` | values that follow the telemetry; `Show the last sample received`; component list, an array opened into its members; Edit View, a view loaded from a file, a stored view that is not a list of names; a failed read of the latest values; columns |

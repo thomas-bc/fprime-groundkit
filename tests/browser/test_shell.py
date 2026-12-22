@@ -126,3 +126,38 @@ def test_a_status_subscriber_that_throws_does_not_keep_the_status_from_the_other
     page.wait_for_function("() => window.told >= 3")
     assert problems and all("a subscriber that fails" in problem for problem in problems), problems
     problems.clear()
+
+
+def test_a_tab_module_that_is_never_read_is_named_and_the_other_tabs_are_shown(browser, gds):
+    """UI-3: the request of one module gets no answer. The tab of the address is shown once the wait for that
+    module is over, and the tab without its module is the error panel that names it."""
+    page = browser.new_context().new_page()
+    try:
+        page.route("**/ui/plugins/logs/logs.js", lambda route: None)
+        page.goto(gds.url + "/#Events")
+        expect(page.locator(ELEMENTS["events"])).to_be_visible(timeout=20000)
+        show(page, "logs")
+        panel = page.locator(".error-panel:visible")
+        expect(panel.locator(".plugin")).to_have_text("logs")
+        expect(panel).to_contain_text("not read")
+        show(page, "channels")
+        expect(page.locator(ELEMENTS["channels"])).to_be_visible()
+    finally:
+        page.context.close()
+
+
+def test_a_tab_pressed_while_the_modules_are_read_is_shown_once_they_are(browser, gds):
+    page = browser.new_context().new_page()
+    try:
+        late = []
+        page.route("**/ui/plugins/*/*.js", late.append)
+        page.goto(gds.url)
+        page.click("#tabs button[data-tab=events]")
+        for route in late:
+            route.continue_()
+        page.wait_for_selector("body[data-ready=true]")
+        expect(page.locator(ELEMENTS["events"])).to_be_visible()
+        expect(page.locator("#tab .error-panel")).to_have_count(0)
+        expect(page.locator("#tabs button[data-tab=events]")).to_have_attribute("aria-selected", "true")
+    finally:
+        page.context.close()
