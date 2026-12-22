@@ -534,8 +534,9 @@ fprime-gk command-send FileHandlingCfdp.cfdpManager.SendFile --arguments 0 100 C
 
 The arguments are the CFDP channel, the destination entity (the ground: `cfdp-ground-entity`), the class, `KEEP`
 or `DELETE` for the file on board, the priority, the source name and the destination name. The file is stored
-under the base name of the destination name. `CLASS_1` must be asked for: a class 2 transfer is refused. A PDU for
-another entity is reported as a problem (`fprime.file.problem`) and starts nothing.
+under the destination name with `_` for each `/` (`downlink_few.bin` here; see
+[Logs and files of a run](#logs-and-files-of-a-run)). `CLASS_1` must be asked for: a class 2 transfer is refused.
+A PDU for another entity is reported as a problem (`fprime.file.problem`) and starts nothing.
 
 The ground builds each file from the PDUs of one source entity and transaction, in whatever order they come and
 with duplicates, and finishes it when the EOF PDU has come and size and checksum agree.
