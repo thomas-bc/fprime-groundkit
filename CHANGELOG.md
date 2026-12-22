@@ -387,6 +387,8 @@ First version.
 - `GET /logs/<name>?format=text` without `limit` answers the whole log, sent as it is read, and so does `Download`
   of the Logs tab: they gave the oldest 1,000 and 10,000 lines without saying so.
 - `limit=0` of `GET /records` and `/records/latest` answers 400; it gave the default page of 1,000 records.
+- `GET /records` and `/records/latest` write their answer from the records read, the same bytes as before:
+  a JSON value of the whole page was built first, 4 times the memory (116 MB for a page of 10,000, now 42 MB).
 - `POST /link` with `{"enabled": true}` on a link that is enabled changes nothing; it closed the connection and
   opened it again, which paused the uplink queue.
 - A link enabled again is `disconnected` in `GET /status` at once; it stayed `disabled` until the flight

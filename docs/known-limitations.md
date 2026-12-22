@@ -189,6 +189,12 @@ no overflow, and where it drops them was not found.
   with every tab shown leave 3 streams, and a 15th takes the last. `events`, `channels`,
   the REPL and a stream of the Python client each take one, `command-send --wait` two, and are refused the
   same way.
+- A page of the record API is read whole into memory before it is answered, and nothing bounds how many
+  are answered at once: resident memory rises by about 2 to 3 kB a record of the page while it is written,
+  and the allocator keeps part of it afterwards. On a database of 132,000 records (47 MB), one page of 5,000
+  events took 15 MB and one of 10,000 records (the largest) 23 MB; 32 clients asking at once took 400 MB and
+  600 MB, of which 290 MB and 220 MB were still held 15 s later. The same page asked 100 times, one after
+  the other, stays at 40 MB.
 - The packets of a file transfer (`fprime.file.packet`) are not stored: they cannot be read again, and their
   sequence numbers are gaps in the history ([api.md](api.md#records)).
 - Opening an existing database takes time in proportion to its size: its integrity is checked first (STO-15,
