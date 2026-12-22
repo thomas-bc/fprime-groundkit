@@ -67,8 +67,10 @@ cfdp)
         /^} omit {/r $work/omit" "$top/RefPackets.fppi"
     # Room for the PDUs of one cycle (max_outgoing_pdus_per_cycle, 64): each takes a buffer of the pool of
     # ComCcsds (50 as it is) and comes back as a message on the queue of CfdpManager (30 as it is), which
-    # asserts when full.
-    sed -i 's/\(commsFileBuffCount *= *\)30/\1130/' "$work/Svc/Subtopologies/ComCcsds/ComCcsdsConfig/ComCcsdsConfig.fpp"
+    # asserts when full. ComQueue takes them as messages on its own queue (50 as it is) and drops, counted
+    # in `buffIngressDropped` and with no event, those that find it full.
+    sed -i 's/\(commsFileBuffCount *= *\)30/\1130/; s/\(comQueue *= *\)50/\1200/' \
+        "$work/Svc/Subtopologies/ComCcsds/ComCcsdsConfig/ComCcsdsConfig.fpp"
     sed -i 's/\(cfdpManager *= *\)30/\1200/' "$work/Svc/Subtopologies/FileHandlingCfdp/FileHandlingCfdpConfig/FileHandlingCfdpConfig.fpp"
     ;;
 *)
