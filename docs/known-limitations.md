@@ -23,7 +23,17 @@ What `fprime-gk` 0.1.0 does not do. Differences from the Python GDS that are del
 - A GDS that is killed (`kill -9`, the out-of-memory killer) cannot stop the application it started: the
   application keeps running, and the next `run --deployment` starts a second one. Stop it by hand
   (`pkill -f bin/<name>`) before starting again.
+- The plugin `files` cannot be left out alone: `sequences` uses its routes, so `disabled_plugins = ["files"]`
+  is refused, for every subcommand, until `sequences` is in the list too.
 - The log of the GDS itself goes to the terminal, not to a file.
+
+## Command line
+
+- `fprime-gk file-uplink` shows its destination as optional (`[destination]`) and refuses an uplink without
+  one, with exit code 1. That refusal and `File not found` are printed on the standard output, not the error
+  output.
+- `fprime-gk dp validate` reads a dictionary given with `--dictionary` only, not the one of the configuration
+  file: without one it guesses the size of the header.
 
 ## Uplink bursts
 

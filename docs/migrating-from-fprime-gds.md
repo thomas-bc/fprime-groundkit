@@ -68,7 +68,7 @@ Stricter than the Python tools:
 
 Output that differs:
 
-- Messages, usage texts and exit codes are those of `fprime-gk`. A refusal is one line, not a traceback.
+- Messages, usage texts and exit codes are those of `fprime-gk`. A refusal is its reason in a few lines, not a traceback.
 - Times are UTC.
 - `events --timeout 0` and `channels --timeout 0` do not wait: with `--history` they print the first stored
   item that matches, and exit 1 when there is none. A negative value is refused; `fprime-cli` follows until interrupted for zero and below. Leave the option out to follow.

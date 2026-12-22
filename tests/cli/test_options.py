@@ -79,3 +79,52 @@ def test_check_and_run_refuse_the_same_option_values(groundkit_bin, dictionary_k
                 (option, value, check.stderr)
             assert not os.path.exists(logs), f"fprime-gk run --{option}={value} opened its storage before refusing"
         assert not os.path.exists("/tmp/groundkit-not-made")
+
+
+def test_check_refuses_the_bind_address_run_refuses(groundkit_bin, dictionary_kept, out):
+    for bind in ("nonsense", "127.0.0.1:99999", ":5000"):
+        results = [subprocess.run([groundkit_bin, subcommand, "--dictionary", dictionary_kept, "--bind", bind, "--logs", f"{out}/logs"],
+                                  capture_output=True, text=True, timeout=20) for subcommand in ("check", "run")]
+        for done in results:
+            assert done.returncode != 0 and "--bind" in done.stderr and "host:port" in done.stderr, (bind, done)
+            assert "server:" not in done.stdout, (bind, done.stdout)
+    assert not os.path.exists(f"{out}/logs")
+
+
+def test_a_tab_order_for_a_tab_that_does_not_exist_is_refused(groundkit_bin, dictionary_kept, out):
+    def check(tab_order, *more):
+        with open(f"{out}/fprime-gk.toml", "w") as file:
+            file.write(f'dictionary = "{dictionary_kept}"\n{"".join(more)}[tab_order]\n{tab_order}\n')
+        return subprocess.run([groundkit_bin, "check"], capture_output=True, text=True, cwd=out, timeout=20)
+    refused = check("nosuch = 0")
+    assert refused.returncode != 0 and "[tab_order]" in refused.stderr and '"nosuch"' in refused.stderr, refused
+    assert "events" in refused.stderr, f"the tabs that exist are not named: {refused.stderr}"
+    assert check("events = 0").returncode == 0
+    # The tab of a disabled plugin may stay in the file.
+    assert check("charts = 0", 'disabled_plugins = ["charts"]\n').returncode == 0
+
+
+def test_dp_decode_reads_the_dictionary_as_the_other_subcommands_do(groundkit_bin, out):
+    fixtures = os.path.join(os.path.dirname(__file__), "..", "..", "fixtures", "dp")
+    dictionary, product = os.path.abspath(f"{fixtures}/test_dp_data/dictionary_ref.json"), os.path.abspath(f"{fixtures}/test_dp_data/DpDemoUncompressed.fdp")
+
+    def decode(name, *before, after=()):
+        command = [groundkit_bin, "dp", *before, "decode", "-b", product, "-o", name, *after]
+        done = subprocess.run(command, capture_output=True, text=True, cwd=out, timeout=20)
+        if done.returncode != 0:
+            return done
+        with open(f"{out}/{name}") as file:
+            return file.read()
+    none = decode("none.json")
+    assert none.returncode == 2 and "--dictionary" in none.stderr and "fprime-gk.toml" in none.stderr, none
+    assert not os.path.exists(f"{out}/none.json")
+    expected = decode("after.json", after=["--dictionary", dictionary])
+    assert isinstance(expected, str) and expected, expected
+    assert decode("before.json", "--dictionary", dictionary) == expected
+    with open(f"{out}/fprime-gk.toml", "w") as file:
+        file.write(f'dictionary = "{dictionary}"\n')
+    assert decode("file.json") == expected
+    # The dictionary of the command line is the one read: the one of the file here does not exist.
+    with open(f"{out}/fprime-gk.toml", "w") as file:
+        file.write('dictionary = "none.json"\n')
+    assert decode("over.json", after=["-d", dictionary]) == expected

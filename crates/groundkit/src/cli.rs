@@ -109,6 +109,12 @@ pub fn run(builder: &GdsBuilder, args: Vec<OsString>) -> Result<ExitCode> {
         config.database = Some(database.into());
         config.read_only = true;
     }
+    groundkit_core::options::check_address("--bind", &config.bind)?;
+    // Against the tabs of every plugin: the tab of a disabled plugin may stay in the file.
+    if let Some(tab) = config.tab_order.keys().find(|tab| !registry.tabs.iter().any(|t| t.tab_id == tab.as_str())) {
+        let tabs: Vec<_> = registry.tabs.iter().map(|t| t.tab_id).collect();
+        return Err(Error::Config(format!("[tab_order]: no tab is called {tab:?}; the tabs are {}", tabs.join(", "))));
+    }
     let registry = match config.disabled_plugins.is_empty() {
         true => registry,
         false => builder.registry(&config.disabled_plugins)?,
