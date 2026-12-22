@@ -184,6 +184,16 @@ function shown(type, value) {
       return `{${type.members.map((m) => `${m.name}: ${m.count === null ? shown(m.type, value[m.name])
         : list(m.type, value[m.name] ?? [])}`).join(", ")}}`;
     case "string": return quoted(value);
+    // A 32-bit float comes back as the 64-bit number of the same value: it is written with the fewest digits
+    // that are that 32-bit value, as it was typed (`-3.4e+38`, not `-3.3999999521443642e+38`).
+    case "float":
+      if (type.bits === 32 && typeof value === "number" && value !== 0 && Number.isFinite(value) && Math.fround(value) === value) {
+        for (let digits = 1; digits <= 9; digits++) {
+          const short = Number(value.toPrecision(digits));
+          if (Math.fround(short) === value) return text(short);
+        }
+      }
+      return text(value);
     default: return text(value);
   }
 }

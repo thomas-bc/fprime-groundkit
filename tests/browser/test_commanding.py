@@ -257,6 +257,23 @@ def test_a_resent_minus_zero_keeps_its_sign(page, gds):
     expect(page.locator('[data-arg="Phase"]')).to_have_value("-0")
 
 
+def test_a_32_bit_float_is_shown_in_the_history_as_it_was_typed(page, gds):
+    """`0.1` and `-3.4e38` sent as F32 were shown as `0.10000000149011612` and `-3.3999999521443642e+38`, the
+    digits of the 64-bit number that carries them. What is sent, and sent again, is the same value."""
+    page.fill("#command-string", "Ref.SG1.Settings, 1, 0.1, -3.4e38, SINE")
+    page.press("#command-string", "Enter")
+    before = len(gds.records(COMMAND))
+    page.click("#command-send")
+    wait_for("the command", lambda: len(gds.records(COMMAND)) > before, 10)
+    first = last_command(gds)
+    assert base64.b64decode(first["raw"]).endswith(struct.pack(">IffI", 1, 0.1, -3.4e38, 2)), first
+    expect(page.locator("#command-history tbody tr:first-child td[data-col=string]")).to_have_text(
+        "Ref.SG1.Settings, 1, 0.1, -3.4e+38, SINE")
+    page.click("#command-history tbody tr:first-child button[data-action=resend]")
+    wait_for("the command sent again", lambda: last_command(gds)["seq"] != first["seq"], 10)
+    assert last_command(gds)["raw"] == first["raw"], (first, last_command(gds))
+
+
 def test_a_command_the_gds_refuses_has_a_history_row(page, gds):
     """A float beyond F32: a row with its name and its arguments, as the Python page."""
     refused = TEST_CMD

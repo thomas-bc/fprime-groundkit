@@ -128,6 +128,9 @@ First version.
 - The text of a channel that is an array or a structure (`display_text`, which `fprime-gk channels`, the
   REPL and the TUI print) has each member without a format string as the record has it: `[0,1]`, where it
   was `["0","1"]`. A 64-bit integer stays text, as in the value.
+- An `F32` without a precision in its format string (`{}`), and one of a channel value written as text, has
+  the digits of 32 bits (`0.1`, `-3.4e+38`): it had those of the 64-bit number that carries it
+  (`0.10000000149011612`). The number of the record JSON is unchanged.
 - `commit_timeout_ms = 0` in the configuration file is refused at start and by `check`: it was accepted, every
   commit was then over its limit, and records were delivered and not stored.
 - A plugin whose option has the name of an option of `run` or `check` (`--no-app` for an option `app` of a
@@ -147,6 +150,9 @@ First version.
   spreadsheet would run as a formula has.
 - Commanding: a float `-0.0` keeps its sign in the history, in a loaded row and when it is sent again: the
   row read `0` and Resend sent `+0.0`.
+- Commanding: an `F32` argument is shown in the history with the digits of 32 bits, as it was typed (`0.1`,
+  `-3.4e+38`), not with those of the 64-bit number that carries it (`0.10000000149011612`,
+  `-3.3999999521443642e+38`). The value sent, and sent again, is unchanged.
 - Events: the events of the run are read once for the header counters and the tab; each read the whole
   history and held a stream of its own. `gds.records.follow` takes `keep` for a reading that followers share.
 - Run selector: any stored run, read only; the tabs that work on the live GDS only say so.

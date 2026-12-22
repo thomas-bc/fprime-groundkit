@@ -111,6 +111,9 @@ Output that differs:
 - Arrays and structures are written as JSON (`["ONE","BLUE"]`, `{"x":1}`) wherever a value is shown, and floats that
   are not finite as `Infinity`, `-Infinity` and `NaN`, in quotes inside an array or a structure (`inf`, `-inf`
   and `nan` in the Python GDS).
+- An `F32` without a precision in its format string (`{}`) is written with the digits of 32 bits (`0.1`), where
+  the Python GDS writes those of the double that holds it (`0.10000000149011612`). The number of the record
+  JSON is the same in both.
 - A boolean is `true` or `false`, in the text of an event too (`filter state. true`), where the Python GDS
   writes `True` and `False`: a test or a script that compares event text sees the difference.
 - A field of a format string that Python refuses is shown, where the Python GDS loses the event or the channel:

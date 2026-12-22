@@ -371,6 +371,21 @@ fn a_field_python_refuses_is_filled_without_what_does_not_apply() {
     assert_eq!(shown("{.2d}|{5.2x}|{5.2c}"), "65|   41|    A");
 }
 
+/// A 32-bit float of the flight software is carried as the 64-bit number of the same value: without a
+/// precision it is written with the digits of 32 bits, as it was typed, not with those of 64.
+#[test]
+fn a_32_bit_float_is_written_with_the_digits_of_32_bits() {
+    let dict = dict();
+    let shown = |ty: Type, value: f64| dict.format("{}", &[(&ty, &json!(value))]);
+    assert_eq!(shown(Type::Float { bits: 32 }, f64::from(-3.4e38_f32)), "-3.4e+38");
+    assert_eq!(shown(Type::Float { bits: 32 }, f64::from(0.1_f32)), "0.1");
+    assert_eq!(shown(Type::Float { bits: 32 }, 1.5), "1.5");
+    // The same number as a 64-bit float keeps every digit, and so does one that is no 32-bit float.
+    assert_eq!(shown(Type::Float { bits: 64 }, f64::from(0.1_f32)), "0.10000000149011612");
+    assert_eq!(shown(Type::Float { bits: 32 }, 0.1), "0.1");
+    assert_eq!(shown(Type::Float { bits: 32 }, 1e300), "1e+300");
+}
+
 /// The FPP-style vectors recorded from the Python GDS (`format_string_template`): the same values shown.
 #[test]
 fn format_strings_match_the_python_fixture() {
