@@ -134,6 +134,10 @@ no overflow, and where it drops them was not found.
   was lost for good, the receipt of the next file sent to that destination is taken for it: that file, though
   received, ends `sent`, and so does each later one to that destination until the GDS is restarted. A file
   whose receipt was printed by `fprime-gk file-uplink` can still become `failed` within 2 s of its end packet.
+- An uplink that fails with `no progress` while one of its packets is being written (`--files-timeout` under
+  the 5 s of a write) does not stop that write. When the receiver reads again within those 5 s, the packet is
+  still written and recorded as `sent` after its uplink has failed, and no cancel packet follows it: the next
+  file starts while the flight software may still hold the failed one open.
 
 ## Storage
 

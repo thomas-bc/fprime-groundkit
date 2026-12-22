@@ -152,6 +152,16 @@ First version.
   commit was then over its limit, and records were delivered and not stored.
 - A plugin whose option has the name of an option of `run` or `check` (`--no-app` for an option `app` of a
   plugin `no`) is refused at start as a conflict with `core`; the command line panicked.
+- A send whose client goes away during the write (a `POST /raw` whose connection is closed) is finished
+  and recorded, or fails and drops the connection as any failed write: part of a frame was left on the link
+  with no record. The records of sends made at once by several clients are in the order of their bytes on the link.
+  For plugins: `Link::write_then`.
+- A file uplink that ends with `no progress for ... s` while one of its packets is being written (`--files-timeout`
+  under the 5 s of a write, a receiver that stopped reading) no longer leaves part of a frame on the link
+  with the next command inside it: the write goes on to its end. With a receiver that takes nothing for the
+  5 s of a write, the connection is dropped and opened again and the `raw.sent` record of the packet says
+  `failed`; with one that reads again before that, the packet is written whole and recorded as `sent`,
+  though its uplink has failed. A frame is whole in both cases.
 
 ### Page
 

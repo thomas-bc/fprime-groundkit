@@ -505,3 +505,76 @@ async fn gds_after_packet() -> FakeGds {
     gds.receive(&[0, 1]).await;
     gds
 }
+
+#[tokio::test]
+async fn a_send_whose_caller_goes_away_during_the_write_is_recorded_and_drops_the_connection() {
+    let gds = gds().await;
+    gds.core.link.set_write_timeout(Duration::from_millis(50));
+    gds.link.set_writes(Writes::Stall);
+    {
+        let meta = PacketMeta::default();
+        let send = std::pin::pin!(gds.core.uplink.send_packet(&[1, 2], &meta, "tester", true));
+        // Polled once, the send is in the write that does not finish; then its caller drops it.
+        tokio::select! {
+            biased;
+            sent = send => panic!("the send ended: {sent:?}"),
+            _ = std::future::ready(()) => {}
+        }
+    }
+    let failed = json!({"length": 2, "client": "tester", "outcome": "failed", "reason": "write timed out"});
+    for _ in 0..5000 {
+        if !gds.records(&[KIND_RAW_SENT]).await.is_empty() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(1)).await;
+    }
+    let bodies: Vec<_> = gds.records(&[KIND_RAW_SENT]).await.into_iter().map(|r| r.body).collect();
+    assert_eq!(bodies, [failed]);
+    assert_eq!(status_records(&gds).await[1]["error"], "write timed out");
+}
+
+#[tokio::test]
+async fn a_write_given_up_part_way_drops_the_connection() {
+    let gds = gds().await;
+    gds.link.set_writes(Writes::Stall);
+    let meta = PacketMeta::default();
+    let write = gds.core.link.write_packet(&[1, 2], &meta);
+    assert!(tokio::time::timeout(Duration::from_millis(20), write).await.is_err(), "the write ended");
+    gds.link.set_writes(Writes::Accept);
+    assert_eq!(status_records(&gds).await[1]["error"], "write abandoned");
+    gds.wait_for_link(LinkState::Connected).await;
+    gds.core.link.write_packet(&[3], &meta).await.unwrap();
+    assert_eq!(gds.link.sent().len(), 1);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 8)]
+async fn the_records_of_sends_made_at_once_are_in_the_order_of_the_link() {
+    let gds = Arc::new(gds().await);
+    let senders = (0..8u8).map(|sender| {
+        let gds = gds.clone();
+        tokio::spawn(async move {
+            for n in 0..2000u16 {
+                let packet = [&[sender][..], &n.to_be_bytes()].concat();
+                gds.core.uplink.send_packet(&packet, &PacketMeta::default(), "tester", true).await.unwrap();
+            }
+        })
+    });
+    for sender in senders.collect::<Vec<_>>() {
+        sender.await.unwrap();
+    }
+    let on_the_link = gds.link.sent();
+    gds.core.records.flush().await;
+    let mut recorded = Vec::new();
+    let mut query = Query { kinds: vec![KIND_RAW_SENT.into()], limit: 1000, ..Default::default() };
+    loop {
+        let page = gds.core.records.query(query.clone()).await.unwrap();
+        recorded.extend(page.records.iter().map(|r| LengthFraming::frame(&r.raw)));
+        match page.next {
+            Some(next) => query.after_seq = Some(next),
+            None => break,
+        }
+    }
+    assert_eq!(recorded.len(), on_the_link.len());
+    let moved = recorded.iter().zip(&on_the_link).filter(|(record, frame)| record[..] != frame[..]).count();
+    assert_eq!(moved, 0, "records at another place in the history than their frame on the link");
+}

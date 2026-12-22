@@ -2,7 +2,7 @@
 
 use groundkit_core::serde_json::{json, Value};
 use groundkit_core::testing::{FakeGds, LengthFraming, Writes};
-use groundkit_core::{Dictionary, PacketMeta};
+use groundkit_core::{Dictionary, LinkState, PacketMeta, SendError};
 
 const DICTIONARY: &str = include_str!("../../../tests/data/dictionary.json");
 
@@ -119,10 +119,10 @@ async fn a_command_not_written_within_its_deadline_is_refused_recorded_and_never
     let (status, answer) = post(&format!("{api}?deadline=0.05"), None, json!({"name": "T.c.NO_OP"})).await;
     assert_eq!((status, &answer["error"]["code"]), (504, &json!("not_sent_in_time")), "{answer}");
     assert_eq!(answer["error"]["message"], "not written to the link within 0.05 s of the request");
-    // The link writes again: what was refused does not follow.
+    // The stalled write fails at its time limit and the link connects again: what was refused does not follow.
     gds.link.set_writes(Writes::Accept);
-    stalled.abort();
-    let _ = stalled.await;
+    assert_eq!(stalled.await.unwrap(), Err(SendError::Failed("write timed out".into())));
+    gds.wait_for_link(LinkState::Connected).await;
     let (status, answer) = post(&api, None, json!({"name": "T.c.SET", "args": ["ON", 16, "hi"]})).await;
     assert_eq!(status, 200, "{answer}");
     assert_eq!(gds.link.sent().len(), 1, "the command refused was sent later");

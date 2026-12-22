@@ -112,14 +112,6 @@ impl Uplink {
         self.0.records.read_only()
     }
 
-    /// Frame and write one packet, unless the GDS serves a stored run.
-    async fn write(&self, packet: &[u8], meta: &PacketMeta) -> Result<bytes::Bytes, SendError> {
-        if self.read_only() {
-            return Err(SendError::ReadOnly);
-        }
-        self.0.link.write_packet(packet, meta).await.map_err(SendError::from)
-    }
-
     fn encoder(&self, request_kind: &str) -> Result<&Arc<dyn Encoder>, SendError> {
         self.0.encoders.get(request_kind).ok_or_else(|| SendError::UnknownKind(request_kind.to_string()))
     }
@@ -148,50 +140,53 @@ impl Uplink {
         let asked = Instant::now();
         let kind = self.encoder(request_kind)?.record_kind();
         let entity = format!("{}-{}", self.0.run, self.0.sends.fetch_add(1, Ordering::SeqCst) + 1);
-        let (encoded, result) = match self.dry_run(request_kind, request) {
-            Err(e) => (None, Err(e)),
-            Ok(encoded) => {
-                let result = match self.read_only() {
-                    true => Err(SendError::ReadOnly),
-                    false => self
-                        .0
-                        .link
-                        .write_packet_within(&encoded.packet, &encoded.meta, asked, within)
-                        .await
-                        .map_err(SendError::from),
-                };
-                (Some(encoded), result)
+        let encoded = self.dry_run(request_kind, request);
+        let (uplink, request, client) = (self.clone(), request.clone(), client.to_string());
+        let record = move |encoded: Option<Encoded>, result: Result<bytes::Bytes, SendError>| {
+            let mut body = match &encoded {
+                Some(encoded) => encoded.body.clone(),
+                // Refused before encoding: the record still names what was asked (for a command, its name and
+                // its arguments as given), next to the whole request.
+                None => {
+                    let mut body = request.as_object().cloned().unwrap_or_default();
+                    body.insert("request".into(), request.clone());
+                    Value::Object(body)
+                }
+            };
+            body["client"] = json!(client);
+            match &result {
+                Ok(link_bytes) => {
+                    body["outcome"] = json!("sent");
+                    body["link_bytes"] = json!(base64::engine::general_purpose::STANDARD.encode(link_bytes));
+                }
+                Err(e) => {
+                    body["outcome"] = json!(e.outcome());
+                    body["reason"] = json!(e.to_string());
+                }
             }
+            let record = NewRecord {
+                id: encoded.as_ref().and_then(|e| e.id),
+                entity: Some(entity.clone()),
+                raw: encoded.map(|e| e.packet).unwrap_or_default(),
+                ..NewRecord::new(kind, body)
+            };
+            let seq = uplink.0.records.publish_uplink(record).map_err(|e| SendError::Failed(e.to_string()));
+            result.and(seq).map(|seq| Sent { seq, entity })
         };
-        let mut body = match &encoded {
-            Some(encoded) => encoded.body.clone(),
-            // Refused before encoding: the record still names what was asked (for a command, its name and
-            // its arguments as given), next to the whole request.
-            None => {
-                let mut body = request.as_object().cloned().unwrap_or_default();
-                body.insert("request".into(), request.clone());
-                Value::Object(body)
-            }
+        let encoded = match encoded {
+            Err(e) => return record(None, Err(e)),
+            Ok(encoded) => encoded,
         };
-        body["client"] = json!(client);
-        match &result {
-            Ok(link_bytes) => {
-                body["outcome"] = json!("sent");
-                body["link_bytes"] = json!(base64::engine::general_purpose::STANDARD.encode(link_bytes));
-            }
-            Err(e) => {
-                body["outcome"] = json!(e.outcome());
-                body["reason"] = json!(e.to_string());
-            }
+        if self.read_only() {
+            return record(Some(encoded), Err(SendError::ReadOnly));
         }
-        let record = NewRecord {
-            id: encoded.as_ref().and_then(|e| e.id),
-            entity: Some(entity.clone()),
-            raw: encoded.map(|e| e.packet).unwrap_or_default(),
-            ..NewRecord::new(kind, body)
-        };
-        let seq = self.0.records.publish_uplink(record).map_err(|e| SendError::Failed(e.to_string()));
-        result.and(seq).map(|seq| Sent { seq, entity })
+        let link = self.0.link.clone();
+        to_its_end(async move {
+            let (packet, meta) = (encoded.packet.clone(), encoded.meta.clone());
+            let record = |written: Result<_, LinkError>| record(Some(encoded), written.map_err(SendError::from));
+            link.write_then(&packet, &meta, Some((asked, within)), record).await
+        })
+        .await
     }
 
     /// The largest packet the framing layers carry; `None` when they set no limit.
@@ -215,18 +210,40 @@ impl Uplink {
         client: &str,
         keep_raw: bool,
     ) -> Result<u64, SendError> {
-        let result = self.write(packet, meta).await;
-        let mut body = json!({"length": packet.len(), "client": client});
-        match &result {
-            Ok(_) => body["outcome"] = json!("sent"),
-            Err(e) => {
-                body["outcome"] = json!(e.outcome());
-                body["reason"] = json!(e.to_string());
+        let (uplink, client) = (self.clone(), client.to_string());
+        let (packet, meta) = (bytes::Bytes::copy_from_slice(packet), meta.clone());
+        to_its_end(async move {
+            let record = |result: Result<bytes::Bytes, SendError>| {
+                let mut body = json!({"length": packet.len(), "client": client});
+                match &result {
+                    Ok(_) => body["outcome"] = json!("sent"),
+                    Err(e) => {
+                        body["outcome"] = json!(e.outcome());
+                        body["reason"] = json!(e.to_string());
+                    }
+                }
+                let raw = if keep_raw { packet.clone() } else { Default::default() };
+                let record = NewRecord { raw, meta: meta.clone(), ..NewRecord::new(KIND_RAW_SENT, body) };
+                let seq = uplink.0.records.publish_uplink(record).map_err(|e| SendError::Failed(e.to_string()));
+                result.and(seq)
+            };
+            if uplink.read_only() {
+                return record(Err(SendError::ReadOnly));
             }
-        }
-        let raw = if keep_raw { bytes::Bytes::copy_from_slice(packet) } else { Default::default() };
-        let record = NewRecord { raw, meta: meta.clone(), ..NewRecord::new(KIND_RAW_SENT, body) };
-        let seq = self.0.records.publish_uplink(record).map_err(|e| SendError::Failed(e.to_string()));
-        result.and(seq)
+            uplink.0.link.write_then(&packet, &meta, None, |written| record(written.map_err(SendError::from))).await
+        })
+        .await
+    }
+}
+
+/// Run a write and its record in a task of their own: a caller that goes away (a client that closes its
+/// connection, a time limit of the caller) leaves no part of a frame on the link and no send without a record.
+async fn to_its_end<T: Send + 'static>(
+    send: impl std::future::Future<Output = Result<T, SendError>> + Send + 'static,
+) -> Result<T, SendError> {
+    match tokio::spawn(send).await {
+        Ok(sent) => sent,
+        Err(e) if e.is_panic() => std::panic::resume_unwind(e.into_panic()),
+        Err(e) => Err(SendError::Failed(e.to_string())),
     }
 }

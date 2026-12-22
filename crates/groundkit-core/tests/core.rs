@@ -2,7 +2,7 @@
 //! uplink outcomes, link control and fault containment.
 
 use groundkit_core::options::{exposure_warning, seconds};
-use groundkit_core::testing::{empty_dictionary, FakeGds, LengthFraming};
+use groundkit_core::testing::{empty_dictionary, FakeGds, LengthFraming, Writes};
 use groundkit_core::*;
 use serde_json::json;
 use std::sync::Arc;
@@ -301,6 +301,68 @@ async fn uplink_validates_sends_and_records_every_outcome() {
     assert_eq!((records[0].id, records[0].body["client"].as_str()), (Some(7), Some("tester")));
     assert_eq!(records[0].body["link_bytes"], "AAEF"); // base64 of 00 01 05
     assert_eq!(records[2].body["reason"], "link down");
+}
+
+/// A request that goes away during the write (a client that closes its connection) leaves the write and
+/// its record to their end.
+#[tokio::test]
+async fn a_request_whose_caller_goes_away_during_the_write_is_recorded_and_drops_the_connection() {
+    let gds = gds().await;
+    gds.core.link.set_write_timeout(std::time::Duration::from_millis(50));
+    gds.link.set_writes(Writes::Stall);
+    {
+        let request = json!({"byte": 5});
+        let send = std::pin::pin!(gds.core.uplink.send("test", &request, "tester"));
+        // Polled once, the send is in the write that does not finish; then its caller drops it.
+        tokio::select! {
+            biased;
+            sent = send => panic!("the send ended: {sent:?}"),
+            _ = std::future::ready(()) => {}
+        }
+    }
+    for _ in 0..5000 {
+        if !gds.records(&["t.sent"]).await.is_empty() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(1)).await;
+    }
+    let records = gds.records(&["t.sent"]).await;
+    let bodies: Vec<_> = records.iter().map(|r| &r.body).collect();
+    let failed = json!({"byte": 5, "client": "tester", "outcome": "failed", "reason": "write timed out"});
+    assert_eq!(bodies, [&failed]);
+    let dropped = gds.records(&[KIND_STATUS]).await.iter().any(|r| r.body["error"] == "write timed out");
+    assert!(dropped, "the connection of the write that failed is kept");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 8)]
+async fn the_records_of_requests_sent_at_once_are_in_the_order_of_the_link() {
+    let gds = Arc::new(gds().await);
+    let senders = (0..8u8).map(|sender| {
+        let gds = gds.clone();
+        tokio::spawn(async move {
+            for _ in 0..2000 {
+                gds.core.uplink.send("test", &json!({"byte": sender}), "tester").await.unwrap();
+            }
+        })
+    });
+    for sender in senders.collect::<Vec<_>>() {
+        sender.await.unwrap();
+    }
+    let on_the_link = gds.link.sent();
+    gds.core.records.flush().await;
+    let mut recorded = Vec::new();
+    let mut query = Query { kinds: vec!["t.sent".into()], limit: 1000, ..Default::default() };
+    loop {
+        let page = gds.core.records.query(query.clone()).await.unwrap();
+        recorded.extend(page.records.iter().map(|r| LengthFraming::frame(&r.raw)));
+        match page.next {
+            Some(next) => query.after_seq = Some(next),
+            None => break,
+        }
+    }
+    assert_eq!(recorded.len(), on_the_link.len());
+    let moved = recorded.iter().zip(&on_the_link).filter(|(record, frame)| record[..] != frame[..]).count();
+    assert_eq!(moved, 0, "records at another place in the history than their frame on the link");
 }
 
 #[tokio::test]

@@ -234,6 +234,24 @@ pub fn max_packet(layers: &[Layer]) -> Option<usize> {
     Some(fits)
 }
 
+/// A write that has begun. Unless it ended well, part of a frame may be on the link and the connection
+/// cannot be used again: it is dropped when this is, also when the caller gave the write up part-way.
+struct Begun<'a> {
+    link: &'a Link,
+    slot: &'a mut Option<Box<dyn crate::LinkWriter>>,
+    failure: Option<String>,
+}
+
+impl Drop for Begun<'_> {
+    fn drop(&mut self) {
+        let Some(failure) = self.failure.take() else { return };
+        *self.slot = None;
+        tracing::warn!(error = %failure, "link write failed; the connection is dropped");
+        self.link.set_state(LinkState::Disconnected, None, Some(failure));
+        self.link.0.reset.send_modify(|n| *n += 1);
+    }
+}
+
 /// The flight link: one adapter and the framing profile. Cheap to clone.
 #[derive(Clone)]
 pub struct Link(Arc<Shared>);
@@ -327,7 +345,7 @@ impl Link {
 
     /// Frame a packet and write it. Returns the bytes written to the link.
     pub async fn write_packet(&self, packet: &[u8], meta: &PacketMeta) -> Result<Bytes, LinkError> {
-        self.write(packet, meta, None).await
+        self.write_then(packet, meta, None, |written| written).await
     }
 
     /// As `write_packet`, for a packet that must not go out late: when the write cannot start within
@@ -340,32 +358,46 @@ impl Link {
         since: Instant,
         within: Duration,
     ) -> Result<Bytes, LinkError> {
-        self.write(packet, meta, Some((since + within, within))).await
+        self.write_then(packet, meta, Some((since, within)), |written| written).await
     }
 
-    async fn write(
+    /// As `write_packet`, or `write_packet_within` with `(since, within)`, and call `then` with the result
+    /// before the next write can start: what `then` publishes is in the order of the bytes on the link.
+    pub async fn write_then<T>(
         &self,
         packet: &[u8],
         meta: &PacketMeta,
         deadline: Option<(Instant, Duration)>,
-    ) -> Result<Bytes, LinkError> {
+        then: impl FnOnce(Result<Bytes, LinkError>) -> T,
+    ) -> T {
         let mut slot = match deadline {
             None => self.0.writer.lock().await,
-            Some((at, within)) => {
+            Some((since, within)) => {
+                let at = since + within;
                 let slot = tokio::time::timeout_at(at.into(), self.0.writer.lock()).await;
                 // Asked again: a process stopped while it waited finds the link free and the time over.
                 match slot {
                     Ok(slot) if Instant::now() < at => slot,
-                    _ => return Err(LinkError::Late(within)),
+                    _ => return then(Err(LinkError::Late(within))),
                 }
             }
         };
+        let written = self.write(&mut slot, packet, meta).await;
+        then(written)
+    }
+
+    async fn write(
+        &self,
+        slot: &mut Option<Box<dyn crate::LinkWriter>>,
+        packet: &[u8],
+        meta: &PacketMeta,
+    ) -> Result<Bytes, LinkError> {
         if self.0.stopping.load(Ordering::SeqCst) {
             return Err(LinkError::Stopping);
         }
-        let Some(writer) = slot.as_mut() else {
+        if slot.is_none() {
             return Err(LinkError::Down);
-        };
+        }
         let mut data = BytesMut::from(packet);
         {
             let mut framers = self.0.framers.lock().unwrap_or_else(|e| e.into_inner());
@@ -376,23 +408,28 @@ impl Link {
             }
         }
         let limit = Duration::from_millis(self.0.write_timeout_ms.load(Ordering::SeqCst));
-        let failure = match tokio::time::timeout(limit, writer.write(&data)).await {
-            Ok(Ok(())) => {
+        let mut begun = Begun { link: self, slot, failure: Some("write abandoned".to_string()) };
+        let failure = match begun.slot.as_mut() {
+            Some(writer) => match tokio::time::timeout(limit, writer.write(&data)).await {
+                Ok(Ok(())) => None,
+                Ok(Err(e)) => Some(format!("write failed: {e}")),
+                Err(_) => Some("write timed out".to_string()),
+            },
+            None => {
+                begun.failure = None;
+                return Err(LinkError::Down);
+            }
+        };
+        begun.failure = failure.clone();
+        match failure {
+            Some(failure) => Err(LinkError::Failed(failure)),
+            None => {
                 if let Some(log) = &self.0.raw_log {
                     log.write("sent", &data);
                 }
-                return Ok(data.freeze());
+                Ok(data.freeze())
             }
-            Ok(Err(e)) => format!("write failed: {e}"),
-            Err(_) => "write timed out".to_string(),
-        };
-        // Part of a frame may be on the link: the connection cannot be used again.
-        *slot = None;
-        drop(slot);
-        tracing::warn!(error = %failure, "link write failed; the connection is dropped");
-        self.set_state(LinkState::Disconnected, None, Some(failure.clone()));
-        self.0.reset.send_modify(|n| *n += 1);
-        Err(LinkError::Failed(failure))
+        }
     }
 
     /// Start the link task for the adapter of `plugin`. The adapter is rebuilt and
