@@ -18,10 +18,11 @@ import time
 import pytest
 
 from fprime_groundkit import ApiError
-from lib.gds import EVENT, Gds, start_ref
+from lib.gds import CHANNEL, EVENT, Gds, start_ref
 from lib.process import free_port, stop, wait_for
 
 NO_OP = "CdhCore.cmdDisp.CMD_NO_OP"
+DISPATCHED = "CdhCore.cmdDisp.CommandsDispatched"
 # Seconds after which a record answered is in the database whatever happens to the GDS (STO-11).
 KEPT_AFTER = 0.2
 
@@ -71,8 +72,13 @@ def test_kill_restart_changed_dictionary_and_replay(groundkit_bin, ref_bin, dict
         before_kill = gds.records(EVENT)
         # Commands until the kill, so records are arriving when it happens. The command queue of Ref holds
         # 10 messages and Ref asserts when it is full, so 6 are sent when Ref has completed every command
-        # before them, however slowly it runs.
-        start, answered = gds.client.cursor(), {}
+        # before them, however slowly it runs. What Ref completed is read from its counter: a loaded Ref
+        # does not send every event, and the next value of a counter replaces one that was not sent.
+        answered = {}
+
+        def completed():
+            counts = gds.records(CHANNEL, filters=[f"name:eq:{DISPATCHED}"])
+            return max((int(r["body"]["value"]) for r in counts), default=0)
 
         def send(count):
             for _ in range(count):
@@ -81,7 +87,7 @@ def test_kill_restart_changed_dictionary_and_replay(groundkit_bin, ref_bin, dict
 
         end = time.monotonic() + 1.5
         while time.monotonic() < end:
-            wait_for("Ref to complete the commands", lambda: len(completions(gds, after_seq=start)) == len(answered))
+            wait_for("Ref to complete the commands", lambda: completed() == 1 + len(answered))
             send(6)
         # The last 6 are not waited for, which would wait for their commit: they are left the time of STO-11,
         # then 2 more are answered just before the kill.
