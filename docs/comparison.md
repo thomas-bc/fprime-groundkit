@@ -17,7 +17,7 @@ command packets, file packets, sequence binaries and parameter files of the two 
 |---|---|---|
 | Install | `pip install fprime-gds` (Python 3.10 or newer, with Flask, pyzmq and 14 more packages) | `pip install` of the wheel of a release, by its address (not on PyPI), or built from source. One binary, no Python at run time |
 | Start | `fprime-gds` | `fprime-gk run --deployment <directory>` |
-| Deployment | `-d`, by default the current directory; reads `settings.ini` with `--root` | `--deployment <directory>` must be given; no `settings.ini`, no `--root`. Or `--dictionary` and `--app` |
+| Deployment | `-d`, by default the current directory; reads `settings.ini` with `--root` | `--deployment <directory>`, by default the deployment found under `build-artifacts` from the current directory; no `settings.ini`, no `--root`. Or `--dictionary` and `--app` |
 | Processes | Several: the communication process, the web server, the flight application, joined by ZeroMQ (or the threaded TCP server) | One process, and the flight application |
 | Browser | Opened unless `--skip-browser-open` | Opened only with `--open` |
 | Configuration | Command line; `fprime-gds.yml` or `-c`, a YAML file | Command line; `fprime-gk.toml` or `--config`, a TOML file |
@@ -147,7 +147,7 @@ Not measured. No claim is made either way.
 - The framings `space-packet-space-data-link-asm`, `raw-space-data-link`, `space-packet-splitter` and
   `tm-frame-aggregator`.
 - `fprime-dp comlog`.
-- `settings.ini`, `--root`, and a deployment found from the current directory.
+- `settings.ini` and `--root`.
 - XML dashboards and Vue addons; a project renderer for channels.
 - Text logs written as files during the run, and the `.xlsx` test log.
 - The JSON of `fprime-dp decode`, with each value wrapped in its type.

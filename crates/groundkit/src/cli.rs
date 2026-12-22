@@ -154,9 +154,19 @@ pub fn run(builder: &GdsBuilder, args: Vec<OsString>) -> Result<ExitCode> {
 /// configuration unless one is given, the application to start is returned.
 fn deployment(matches: &ArgMatches, sub: &ArgMatches, config: &mut Config) -> Result<Option<PathBuf>> {
     let mut app = sub.get_one::<String>("app").map(PathBuf::from);
+    let named = sub.get_one::<String>("deployment");
+    let deployment = match named {
+        Some(directory) => Some(Deployment::find(Path::new(directory))?),
+        // Nothing names a dictionary: the deployment of the project `fprime-gk` is started in.
+        None if config.dictionary == Path::new("") && !config.read_only => {
+            let deployment = Deployment::detect(&std::env::current_dir().map_err(Error::Io)?)?;
+            groundkit_core::err!("deployment: {} (found from this directory)", deployment.dictionary()?.display());
+            Some(deployment)
+        }
+        None => None,
+    };
     let mut found = None;
-    if let Some(directory) = sub.get_one::<String>("deployment") {
-        let deployment = Deployment::find(Path::new(directory))?;
+    if let Some(deployment) = deployment {
         found = Some(deployment.root().to_path_buf());
         if config.dictionary == Path::new("") {
             config.dictionary = deployment.dictionary()?;
@@ -306,7 +316,8 @@ fn deployment_args() -> [Arg; 3] {
     [
         Arg::new("deployment").long("deployment").value_name("DIRECTORY").help(
             "Build artefact directory of a deployment (or the directory holding build-artifacts): \
-             its dictionary is used and its application is started, unless --dictionary or --app name others",
+             its dictionary is used and its application is started, unless --dictionary or --app name others. \
+             Without it and without a dictionary, the deployment found under build-artifacts from the current directory",
         ),
         Arg::new("app").long("app").value_name("PATH").help(
             "Flight application to start once the link listens, and to stop with the GDS; it runs in the \
@@ -316,7 +327,7 @@ fn deployment_args() -> [Arg; 3] {
             .long("no-app")
             .action(ArgAction::SetTrue)
             .conflicts_with("app")
-            .help("With --deployment: use its dictionary only"),
+            .help("Use the dictionary of the deployment only"),
     ]
 }
 

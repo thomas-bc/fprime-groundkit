@@ -18,6 +18,7 @@ separate communication process.
 | `fprime-gds` | `fprime-gk run` |
 |---|---|
 | `-d`, `--deployment` | `--deployment`; `-d` is `--dictionary` |
+| No option, in a directory of the project | The same: the deployment under `build-artifacts` is found from the current directory. `settings.ini` is not read |
 | `--dictionary` | `--dictionary`, `-d` |
 | `--app`, `-n`, `--no-app` | `--app`, `--no-app` |
 | `--gui-addr`, `--gui-port` | `--bind <address:port>` |

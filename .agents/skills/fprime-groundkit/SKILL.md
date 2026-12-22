@@ -20,7 +20,9 @@ timeout 30 sh -c 'until curl -sf http://127.0.0.1:5000/api/v1/status | grep -q "
 kill <pid>                 # SIGTERM to the GDS: it stops, and the flight software it started
 ```
 
-- `--deployment` takes the build artefact directory of a deployment (it holds `dict/` and `bin/`). For flight
+- `--deployment` takes the build artefact directory of a deployment (it holds `dict/` and `bin/`). Without it
+  and without a dictionary, `fprime-gk run` in a directory of a built F Prime project finds the deployment
+  under `build-artifacts`, and says which one or why not. For flight
   software started separately: `fprime-gk run --dictionary <dictionary.json> --no-page`; the GDS listens for it
   on `127.0.0.1:50000`.
 - Flight software that listens instead of connecting (its `app.log` says it failed to listen on the port
