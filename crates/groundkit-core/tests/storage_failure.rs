@@ -10,6 +10,7 @@ async fn start() -> (Arc<FaultyStorage>, Records, Status) {
     let registry = Registry::new();
     let mut kinds = registry.kinds.clone();
     kinds.push(KindSpec::new("t.kind", ""));
+    kinds.push(KindSpec { transient: true, ..KindSpec::new("t.transient", "") });
     let storage = Arc::new(FaultyStorage::default());
     let run = storage.open(&StorageConfig { kinds: kinds.clone(), ..Default::default() }).await.unwrap();
     let status = Status::default();
@@ -235,4 +236,49 @@ async fn a_slow_storage_delays_a_record_by_no_more_than_the_commit_time_out() {
         assert_eq!(live.next().await.unwrap().seq, expected);
     }
     assert!(started.elapsed() < Duration::from_secs(2), "{:?}", started.elapsed());
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_gap_record_that_is_lost_is_part_of_the_next_gap() {
+    let (storage, records, _) = start().await;
+    let mut live = records.subscribe(Filter::kinds(&["t.kind", KIND_STORAGE_GAP]), None);
+    storage.set(Fault::Fail);
+    assert_eq!(publish(&records, 1).await, 1);
+    assert!(!live.next().await.unwrap().stored);
+    // Storage takes a record again, then fails on the gap record (2) and the recovery (3).
+    storage.set(Fault::FailKind(KIND_STORAGE_GAP));
+    assert_eq!(publish(&records, 2).await, 2);
+    assert!(live.next().await.unwrap().stored);
+    let gap = live.next().await.unwrap();
+    assert_eq!((gap.seq, gap.stored, &gap.body), (3, false, &json!({"first_seq": "1", "last_seq": "1"})));
+    storage.set(Fault::None);
+    assert_eq!(publish(&records, 5).await, 5);
+    assert!(live.next().await.unwrap().stored);
+    // The gap that is stored names what the lost one named as well.
+    let gap = live.next().await.unwrap();
+    assert_eq!((gap.stored, &gap.body), (true, &json!({"first_seq": "1", "last_seq": "4"})));
+    records.flush().await;
+    let stored = records.query(Query { kinds: vec![KIND_STORAGE_GAP.into()], ..Default::default() }).await.unwrap();
+    assert_eq!(stored.records.iter().map(|r| &r.body).collect::<Vec<_>>(), [&gap.body]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_batch_of_transient_records_only_is_no_recovery() {
+    let (storage, records, status) = start().await;
+    let mut live = records.subscribe(Filter::default(), None);
+    storage.set(Fault::Fail);
+    assert_eq!(publish(&records, 1).await, 1);
+    assert!(!live.next().await.unwrap().stored);
+    // Nothing of this batch is written: that storage accepts it says nothing of storage.
+    records.publish(NewRecord::new("t.transient", json!({}))).await.unwrap();
+    assert_eq!(live.next().await.unwrap().kind, "t.transient");
+    assert_eq!(publish(&records, 3).await, 3);
+    let lost = live.next().await.unwrap();
+    assert_eq!((lost.seq, lost.stored), (3, false));
+    assert!(status.snapshot()["storage"]["state"].as_str().unwrap().starts_with("failed"));
+    storage.set(Fault::None);
+    assert_eq!(publish(&records, 4).await, 4);
+    assert!(live.next().await.unwrap().stored);
+    let gap = live.next().await.unwrap();
+    assert_eq!((gap.kind.as_str(), &gap.body), (KIND_STORAGE_GAP, &json!({"first_seq": "1", "last_seq": "3"})));
 }

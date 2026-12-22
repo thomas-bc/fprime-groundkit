@@ -46,6 +46,8 @@ First version.
 - The packet types are those of the dictionary: a project whose `ComCfg.Apid` gives `FW_PACKET_PACKETIZED_TLM`
   or another type a value of its own has its packets decoded and its commands and files sent with that value
   (`PacketType::in_dictionary`); they were `gds.unknown_packet` records.
+- A storage that fails again while it writes the `gds.storage_gap` record loses no gap: the next gap record
+  names what the lost one named. Records of a transient kind alone are no recovery of a failed storage.
 - The time base and the time context of a flight time are kept up to 32 bits (`FwTimeBaseStoreType`,
   `FwTimeContextStoreType`); a value beyond 32 bits is a decode error, and a data product with such a value
   is listed as not valid, with that error.

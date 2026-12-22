@@ -196,7 +196,8 @@ impl Records {
             match result {
                 Ok(()) => {
                     self.broadcast(waiting.unwrap_or_default(), true);
-                    if std::mem::take(&mut failed) {
+                    // A batch of transient records only wrote nothing: it says nothing of storage.
+                    if !to_store.is_empty() && std::mem::take(&mut failed) {
                         self.recovered(gap.take());
                     }
                     self.reserve_ahead().await;
@@ -235,7 +236,11 @@ impl Records {
     fn lost(&self, gap: &mut Option<(u64, u64)>, batch: &[Record]) {
         let lost: Vec<u64> = batch.iter().filter(|r| !self.transient(r)).map(|r| r.seq).collect();
         if let Some((first, last)) = lost.first().zip(lost.last()) {
-            *gap = Some((gap.map_or(*first, |g| g.0.min(*first)), gap.map_or(*last, |g| g.1.max(*last))));
+            // A gap record that is lost itself: the next one names what it named as well.
+            let named = batch.iter().filter(|r| r.kind == KIND_STORAGE_GAP);
+            let named = named.filter_map(|r| r.body["first_seq"].as_str()?.parse::<u64>().ok()).min();
+            let first = named.map_or(*first, |n| n.min(*first));
+            *gap = Some((gap.map_or(first, |g| g.0.min(first)), gap.map_or(*last, |g| g.1.max(*last))));
             self.0.status.add_unstored(lost.len() as u64, *gap);
         }
     }
