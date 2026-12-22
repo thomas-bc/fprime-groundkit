@@ -114,7 +114,7 @@ impl Encoder for CommandEncoder {
         let command = dict.encode_command(name, &request["args"]).map_err(|e| ValidationError(e.0))?;
         let mut packet = Vec::new();
         let descriptor = dict.config_type("FwPacketDescriptorType", Type::U16);
-        dict.encode(&descriptor, &json!(PacketType::COMMAND.0), &mut packet)
+        dict.encode(&descriptor, &json!(PacketType::COMMAND.in_dictionary(dict).0), &mut packet)
             .map_err(|e| ValidationError(format!("packet type: {}", e.0)))?;
         packet.extend_from_slice(&command.bytes);
         Ok(Encoded {

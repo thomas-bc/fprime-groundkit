@@ -34,10 +34,16 @@ pub fn descriptor_bytes(dict: &Dictionary) -> usize {
     }
 }
 
-/// The whole packet, packet type field first.
-pub fn encode(descriptor_bytes: usize, seq: u32, packet: &FilePacket) -> Vec<u8> {
-    let descriptor = u64::from(PacketType::FILE.0).to_be_bytes();
-    let mut out = descriptor[8 - descriptor_bytes.min(8)..].to_vec();
+/// The packet type field of a file packet: the value the dictionary gives `FW_PACKET_FILE`, in the bytes of
+/// the descriptor.
+pub fn descriptor(dict: &Dictionary) -> Vec<u8> {
+    let descriptor = u64::from(PacketType::FILE.in_dictionary(dict).0).to_be_bytes();
+    descriptor[8 - descriptor_bytes(dict).min(8)..].to_vec()
+}
+
+/// The whole packet, packet type field (`descriptor`) first.
+pub fn encode(descriptor: &[u8], seq: u32, packet: &FilePacket) -> Vec<u8> {
+    let mut out = descriptor.to_vec();
     let kind = match packet {
         FilePacket::Start { .. } => 0u8,
         FilePacket::Data { .. } => 1,
@@ -129,15 +135,30 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_packet_type_of_a_file_packet_is_the_one_of_the_dictionary() {
+        let dictionary = |types: &str| {
+            let text =
+                format!(r#"{{"typeDefinitions": [{types}], "commands": [], "events": [], "telemetryChannels": []}}"#);
+            Dictionary::parse("test", &text).unwrap()
+        };
+        assert_eq!(descriptor(&dictionary("")), [0, 3]);
+        let apid = r#"{"kind": "enum", "qualifiedName": "ComCfg.Apid",
+            "representationType": {"name": "U16", "kind": "integer", "size": 16, "signed": false},
+            "enumeratedConstants": [{"name": "FW_PACKET_COMMAND", "value": 0}, {"name": "FW_PACKET_FILE", "value": 259}],
+            "default": "ComCfg.Apid.FW_PACKET_COMMAND"}"#;
+        assert_eq!(descriptor(&dictionary(apid)), [1, 3]);
+    }
+
+    #[test]
     fn packets_round_trip_in_the_fprime_layout() {
         let start = FilePacket::Start { size: 5, source: b"a.bin".to_vec(), destination: b"/b".to_vec() };
-        let bytes = encode(2, 0, &start);
+        let bytes = encode(&[0, 3], 0, &start);
         assert_eq!(bytes, [&[0, 3, 0, 0, 0, 0, 0, 0, 0, 0, 5, 5][..], b"a.bin", &[2], b"/b"].concat());
         assert_eq!(decode(&bytes[2..]), Ok((0, start)));
         let data = FilePacket::Data { offset: 4, data: vec![9, 8] };
-        assert_eq!(encode(2, 1, &data), [0, 3, 1, 0, 0, 0, 1, 0, 0, 0, 4, 0, 2, 9, 8]);
-        assert_eq!(decode(&encode(2, 1, &data)[2..]), Ok((1, data)));
-        assert_eq!(encode(1, 2, &FilePacket::End { checksum: 0x01020304 }), [3, 2, 0, 0, 0, 2, 1, 2, 3, 4]);
+        assert_eq!(encode(&[0, 3], 1, &data), [0, 3, 1, 0, 0, 0, 1, 0, 0, 0, 4, 0, 2, 9, 8]);
+        assert_eq!(decode(&encode(&[0, 3], 1, &data)[2..]), Ok((1, data)));
+        assert_eq!(encode(&[3], 2, &FilePacket::End { checksum: 0x01020304 }), [3, 2, 0, 0, 0, 2, 1, 2, 3, 4]);
         assert_eq!(decode(&[3, 0, 0, 0, 7]), Ok((7, FilePacket::Cancel)));
     }
 
@@ -146,7 +167,7 @@ mod tests {
         let start = FilePacket::Start { size: 5, source: b"a.bin".to_vec(), destination: b"/b".to_vec() };
         let data = FilePacket::Data { offset: 4, data: vec![9, 8, 7] };
         for packet in [start, data, FilePacket::End { checksum: 1 }, FilePacket::Cancel] {
-            let bytes = encode(0, 3, &packet);
+            let bytes = encode(&[], 3, &packet);
             for cut in 0..bytes.len() {
                 assert!(decode(&bytes[..cut]).is_err(), "{} cut at {cut}", packet.name());
             }

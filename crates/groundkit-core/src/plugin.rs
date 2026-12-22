@@ -133,11 +133,34 @@ pub enum Deframed {
 pub struct PacketType(pub u32);
 
 impl PacketType {
+    // The values of F Prime as distributed. A project may give a type another value in the
+    // `ComCfg.Apid` of its dictionary: `in_dictionary` is the value on the link.
     pub const COMMAND: PacketType = PacketType(0);
     pub const TELEMETRY: PacketType = PacketType(1);
     pub const EVENT: PacketType = PacketType(2);
     pub const FILE: PacketType = PacketType(3);
     pub const PACKETIZED_TELEMETRY: PacketType = PacketType(4);
+
+    /// The value this packet type has on the link of the flight software of `dict`: for one of the
+    /// constants above, the value its name has in the enumeration `ComCfg.Apid` when the dictionary
+    /// defines it (`FW_PACKET_COMMAND`, `FW_PACKET_TELEM`, `FW_PACKET_LOG`, `FW_PACKET_FILE`,
+    /// `FW_PACKET_PACKETIZED_TLM`); any other type, or a name the dictionary does not have, is unchanged.
+    /// The router applies it to the match rule of every decoder; an encoder calls it for the type it writes.
+    pub fn in_dictionary(self, dict: &Dictionary) -> PacketType {
+        let name = match self {
+            PacketType::COMMAND => "FW_PACKET_COMMAND",
+            PacketType::TELEMETRY => "FW_PACKET_TELEM",
+            PacketType::EVENT => "FW_PACKET_LOG",
+            PacketType::FILE => "FW_PACKET_FILE",
+            PacketType::PACKETIZED_TELEMETRY => "FW_PACKET_PACKETIZED_TLM",
+            _ => return self,
+        };
+        let Some(groundkit_dictionary::Type::Enum { constants, .. }) = dict.types.get("ComCfg.Apid") else {
+            return self;
+        };
+        let value = constants.iter().find(|(constant, _)| constant == name).map(|(_, value)| *value);
+        value.and_then(|value| u32::try_from(value).ok()).map_or(self, PacketType)
+    }
 }
 
 /// What the router sends to a decoder: every field given must match.

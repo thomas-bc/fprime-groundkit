@@ -425,7 +425,7 @@ pub(crate) fn chunk_fits(
     let header = match cfdp {
         true => packet::descriptor_bytes(dictionary) + cfdp::pdu::FILE_DATA_OVERHEAD,
         false => packet::encode(
-            packet::descriptor_bytes(dictionary),
+            &packet::descriptor(dictionary),
             0,
             &packet::FilePacket::Data { offset: 0, data: Vec::new() },
         )
