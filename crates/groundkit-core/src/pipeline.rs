@@ -222,6 +222,8 @@ impl Records {
     fn fail(&self, failed: &mut bool, error: &Error) {
         if !std::mem::replace(failed, true) {
             tracing::error!(error = %error, "storage failed: records are delivered unstored");
+            // Kept among the warnings after storage takes records again: records of this run were lost.
+            self.0.status.warn(&format!("storage failed, records since are not stored: {error}"));
         }
         self.0.status.set_storage(&format!("failed: {error}"));
         self.state().failed = true;

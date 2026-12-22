@@ -526,7 +526,7 @@ About the database:
   listed under Problems in the Advanced tab.
 - A database that is no longer at its path (the run directory or the file removed, renamed, or replaced by
   another file during the run) is a failed storage too, from the next record on: the status says
-  `failed: <path>: the file was removed or renamed`, the log says so once, and records are shown live, marked
+  `failed: <path>: the file was removed or renamed`, the log says so once (as does a warning of the status), and records are shown live, marked
   as not stored. The GDS neither stops nor makes the file again. The raw log is treated the same way, with
   the warning `raw log not written`. A directory that is given its name back is written to again.
 

@@ -26,6 +26,10 @@ def test_a_run_directory_removed_during_the_run_is_reported(groundkit_bin, dicti
         def failed():
             return gds.client.status()["storage"]["state"].startswith("failed")
         wait_for("storage reported as failed", failed, 10)
+        warnings = gds.client.status()["warnings"]
+        assert any(
+            w.startswith("storage failed") and "gds.db" in w for w in warnings
+        ), warnings
         status = gds.client.status()["storage"]
         assert "gds.db: the file was removed or renamed" in status["state"] and status["unstored"] >= 1, status
         log = gds.log_text()
