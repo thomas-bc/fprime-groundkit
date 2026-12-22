@@ -313,6 +313,11 @@ First version.
 - `fprime-gk command-send --wait` says that the command was sent when the wait fails after the send (the
   GDS stopped, or could not be read): `nothing was reported: <name> was sent, its outcome could not be
   followed: <why>`, exit 1. It printed only the error, as if nothing had been sent.
+- `command-send`, `send-raw`, `file-uplink`, `files upload` and `files pause`, `resume`, `cancel`: a request
+  that the GDS took and did not answer (30 s without an answer, as from a process that is stopped, or a
+  connection lost) is reported as not known, since the GDS may still act on it: `whether the command was
+  sent is not known: the GDS at <address> did not answer within 30s; check the records before sending again`.
+  The exit code stays 1. `command-send` asked for the dictionary after such a send and reported that request.
 - `events --history` and `channels --history` print the stored history while they read it, in memory that
   does not grow with it. The order is that of the flight times within 1000 items: an item that arrived after
   more than 1000 printable items of later flight times is printed after them (it was printed in its place).

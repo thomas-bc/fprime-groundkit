@@ -38,6 +38,19 @@ impl From<ClientError> for groundkit_core::Error {
     }
 }
 
+impl ClientError {
+    /// What to print for a request that acts (a POST) and failed: one that got no answer says that
+    /// whether `done` (`the command was sent`) is not known, since the GDS may act on it later.
+    pub fn of_request(&self, done: &str) -> String {
+        match self {
+            ClientError::Protocol(_) => {
+                format!("whether {done} is not known: {self}; check the records before sending again")
+            }
+            _ => self.to_string(),
+        }
+    }
+}
+
 pub type Result<T, E = ClientError> = std::result::Result<T, E>;
 
 /// How long the GDS has to answer a request or to open the stream.
@@ -144,9 +157,10 @@ impl Client {
 
     async fn answer_within(&self, request: reqwest::RequestBuilder, limit: Duration) -> Result<Vec<u8>> {
         let request = request.header("x-groundkit-client", &self.name).timeout(limit);
-        let response = request.send().await.map_err(|e| match e.is_connect() {
-            true => ClientError::NoServer(format!("no GDS answers at {}: {e}", self.base)),
-            false => protocol(&format!("the GDS at {} did not answer", self.base), e),
+        let response = request.send().await.map_err(|e| match (e.is_connect(), e.is_timeout()) {
+            (true, _) => ClientError::NoServer(format!("no GDS answers at {}: {e}", self.base)),
+            (false, true) => ClientError::Protocol(format!("the GDS at {} did not answer within {limit:?}", self.base)),
+            (false, false) => protocol(&format!("the GDS at {} did not answer", self.base), e),
         })?;
         let status = response.status();
         if status.is_redirection() {
@@ -594,12 +608,49 @@ mod tests {
             }
         });
         assert!(matches!(api.get("/version", &[]).await, Err(ClientError::Protocol(_))));
+        let unanswered = api.post("/commands", &[], &json!({"name": "A.b"})).await.unwrap_err();
+        assert_eq!(
+            unanswered.of_request("the command was sent"),
+            format!(
+                "whether the command was sent is not known: the GDS at {} did not answer within 200ms; \
+                 check the records before sending again",
+                api.base()
+            )
+        );
         let stream = tokio::time::timeout(Duration::from_secs(20), api.stream("fprime.event", None)).await;
         let Ok(Err(error)) = stream else { panic!("the stream still waits for an answer") };
         assert!(
             matches!(&error, ClientError::Protocol(text) if text.ends_with("did not answer within 200ms")),
             "{error}"
         );
+    }
+
+    #[tokio::test]
+    async fn only_a_request_that_was_written_and_not_answered_is_not_known() {
+        // Takes the request and closes without an answer.
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            use tokio::io::AsyncReadExt;
+            while let Ok((mut socket, _)) = listener.accept().await {
+                let _ = socket.read(&mut [0u8; 4096]).await;
+            }
+        });
+        let api = client(format!("http://{address}/api/v1"));
+        let cut = api.post_bytes("/files/uplink", &[], b"content".to_vec()).await.unwrap_err();
+        let text = cut.of_request("the file was taken");
+        assert!(matches!(cut, ClientError::Protocol(_)), "{cut:?}");
+        assert!(text.starts_with("whether the file was taken is not known: the GDS at "), "{text}");
+        assert!(text.ends_with("; check the records before sending again"), "{text}");
+
+        // No GDS took the connection: nothing was sent, and the refusal of a GDS is its own.
+        let closed = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap().local_addr().unwrap();
+        let none = client(format!("http://{closed}/api/v1")).post("/commands", &[], &json!({})).await.unwrap_err();
+        assert!(matches!(none, ClientError::NoServer(_)), "{none:?}");
+        assert_eq!(none.of_request("the command was sent"), none.to_string());
+        let refused =
+            ClientError::Status { status: StatusCode::CONFLICT, code: "c".into(), message: "link down".into() };
+        assert_eq!(refused.of_request("the command was sent"), "link down");
     }
 
     #[tokio::test]

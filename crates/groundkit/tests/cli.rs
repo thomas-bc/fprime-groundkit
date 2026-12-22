@@ -1241,3 +1241,82 @@ fn seqgen_prints_the_size_of_the_records_whatever_the_width_of_the_time_base() {
         assert_eq!(stdout.lines().next(), Some(first), "{sequence}");
     }
 }
+
+/// A stand-in for a GDS that answers its version and takes any other request without answering it:
+/// its address, and the first line of each request it was sent.
+fn silent_after_the_version() -> (String, std::sync::Arc<std::sync::Mutex<Vec<String>>>) {
+    use std::io::{Read, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = format!("http://{}", listener.local_addr().unwrap());
+    let requests = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let seen = requests.clone();
+    std::thread::spawn(move || {
+        for mut socket in listener.incoming().flatten() {
+            let mut request = Vec::new();
+            let mut part = [0u8; 4096];
+            // The head, and the body its `content-length` gives.
+            let complete = |request: &[u8]| {
+                let text = String::from_utf8_lossy(request).to_ascii_lowercase();
+                let Some(head) = text.find("\r\n\r\n") else { return false };
+                let length = text[..head].lines().find_map(|line| line.strip_prefix("content-length:"));
+                text.len() >= head + 4 + length.and_then(|n| n.trim().parse::<usize>().ok()).unwrap_or(0)
+            };
+            while !complete(&request) {
+                match socket.read(&mut part) {
+                    Ok(read) if read > 0 => request.extend_from_slice(&part[..read]),
+                    _ => break,
+                }
+            }
+            let line = String::from_utf8_lossy(&request).lines().next().unwrap_or_default().to_string();
+            if line.starts_with("GET /api/v1/version ") {
+                let body = r#"{"api":1}"#;
+                let head = "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\nconnection: close\r\n";
+                let _ = write!(socket, "{head}content-length: {}\r\n\r\n{body}", body.len());
+            }
+            seen.lock().unwrap().push(line);
+        }
+    });
+    (address, requests)
+}
+
+/// A send the GDS took and did not answer may still be sent: the tool says so and asks nothing more.
+#[test]
+fn a_send_that_is_not_answered_is_said_to_be_not_known() {
+    let dir = scratch("send-not-answered");
+    let not_known = |what: &str, stderr: &str| {
+        let line = stderr.trim_end();
+        assert!(
+            line.starts_with(&format!("error: whether {what} is not known: the GDS at http://127.0.0.1:")),
+            "{line}"
+        );
+        assert!(line.ends_with("; check the records before sending again"), "{line}");
+        assert_eq!(line.lines().count(), 1, "{line}");
+    };
+
+    let (url, requests) = silent_after_the_version();
+    let (output, stdout, stderr) = fprime_gk(&["command-send", "Ref.cmdDisp.CMD_NO_OP", "--url", &url], &dir);
+    assert_eq!((output.status.code(), stdout.as_str()), (Some(1), ""), "{stderr}");
+    not_known("the command was sent", &stderr);
+    let asked: Vec<String> = requests.lock().unwrap().iter().map(|line| line.replace(" HTTP/1.1", "")).collect();
+    assert_eq!(asked, ["GET /api/v1/version", "POST /api/v1/commands"]);
+
+    let (url, _) = silent_after_the_version();
+    let (output, _, stderr) = fprime_gk(&["send-raw", "--hex-string", "0102", "--url", &url], &dir);
+    assert_eq!(output.status.code(), Some(1), "{stderr}");
+    not_known("the bytes were sent", &stderr);
+
+    let (url, requests) = silent_after_the_version();
+    let (output, _, stderr) = fprime_gk(&["files", "pause", "--url", &url], &dir);
+    assert_eq!(output.status.code(), Some(1), "{stderr}");
+    match requests.lock().unwrap().iter().any(|line| line.starts_with("POST ")) {
+        true => not_known("the pause was done", &stderr),
+        false => panic!("files pause asked {:?}: {stderr}", requests.lock().unwrap()),
+    }
+
+    // No GDS took the connection: nothing was sent, and the message says no more than that.
+    let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap();
+    let (output, _, stderr) =
+        fprime_gk(&["command-send", "Ref.cmdDisp.CMD_NO_OP", "--url", &format!("http://{closed}")], &dir);
+    assert_eq!(output.status.code(), Some(1), "{stderr}");
+    assert!(stderr.starts_with("error: no GDS answers at ") && !stderr.contains("not known"), "{stderr}");
+}

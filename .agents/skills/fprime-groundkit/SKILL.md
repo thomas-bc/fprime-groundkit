@@ -76,8 +76,10 @@ kill <pid>                 # SIGTERM to the GDS: it stops, and the flight softwa
   `"Infinity"`, `"-Infinity"`. So the `args` of a command record can be given back. An argument that starts
   with a dash and is no number is written `--arguments=-x`.
 - Exit code 0 is success. A refused command (unknown name, wrong argument, link down) prints the reason and
-  exits 1; nothing was sent. `--timeout` with no match exits 1; `--timeout 0` does not wait:
-  with `--history` it prints the first stored match, or exits 1. A wrong option exits 2.
+  exits 1; nothing was sent. `whether the command was sent is not known` (exit 1 too) is a send the GDS did
+  not answer: it may still be sent, so read the command records before sending it again. `--timeout` with no
+  match exits 1; `--timeout 0` does not wait: with `--history` it prints the first stored match, or exits 1. A
+  wrong option exits 2.
 - A channel sent on change gives no sample until it changes: read its current value from the history.
 - The component names (`FileHandling.fileDownlink`, `Ref.cmdSeq`) are those of `Ref`: find the ones of
   another deployment with `fprime-gk commands -s SendFile`. The directory of an uplink destination must exist

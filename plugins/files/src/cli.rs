@@ -279,6 +279,10 @@ async fn upload(args: &ArgMatches, api: &Client) -> Result<ExitCode> {
     let query: Vec<_> = query.iter().map(|(name, value)| (*name, value.as_str())).collect();
     let json = match api.post_bytes("/files/uplink", &query, content).await {
         Ok(json) => json,
+        Err(error @ ClientError::Protocol(_)) => {
+            groundkit_core::err!("error: {}", error.of_request("the file was taken for uplink"));
+            return Ok(ExitCode::FAILURE);
+        }
         Err(error) => {
             groundkit_core::err!("Error starting file uplink: {}", refusal(error)?);
             return Ok(ExitCode::FAILURE);
@@ -481,6 +485,10 @@ async fn run(args: &ArgMatches, api: &Client) -> Result<ExitCode> {
     };
     let json = match answer {
         Ok(json) => json,
+        Err(error @ ClientError::Protocol(_)) if matches!(name, "pause" | "resume" | "cancel") => {
+            groundkit_core::err!("error: {}", error.of_request(&format!("the {name} was done")));
+            return Ok(ExitCode::FAILURE);
+        }
         Err(error) => {
             groundkit_core::err!("error: {}", refusal(error)?);
             return Ok(ExitCode::FAILURE);

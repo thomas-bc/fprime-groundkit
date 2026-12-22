@@ -7,7 +7,7 @@ mod items;
 
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
-use groundkit_client::{block_on, url_arg, Client, Stream};
+use groundkit_client::{block_on, url_arg, Client, ClientError, Stream};
 use groundkit_core::clap::{Arg, ArgAction, ArgMatches, Command};
 use groundkit_core::kinds;
 use groundkit_core::serde_json::{json, Value};
@@ -398,6 +398,11 @@ impl Subcommand for CommandSend {
                         };
                     }
                 }
+                // No answer to a send: the GDS may still send it, and is not asked anything more.
+                Err(error @ ClientError::Protocol(_)) if !dry_run => {
+                    groundkit_core::err!("error: {}", error.of_request("the command was sent"));
+                    return Ok(ExitCode::FAILURE);
+                }
                 Err(error) => {
                     let dictionary = api.dictionary().await?;
                     let commands = items::commands(&dictionary);
@@ -586,8 +591,14 @@ impl Subcommand for SendRaw {
             if args.get_flag("verbose") {
                 groundkit_core::out!("Sending {} bytes of raw data: {}", data.len(), groundkit_core::hex(&data));
             }
-            api.post("/raw", &[], &json!({"data": STANDARD.encode(&data)})).await?;
-            Ok(ExitCode::SUCCESS)
+            match api.post("/raw", &[], &json!({"data": STANDARD.encode(&data)})).await {
+                Ok(_) => Ok(ExitCode::SUCCESS),
+                Err(error @ ClientError::Protocol(_)) => {
+                    groundkit_core::err!("error: {}", error.of_request("the bytes were sent"));
+                    Ok(ExitCode::FAILURE)
+                }
+                Err(error) => Err(error.into()),
+            }
         })?
     }
 }
