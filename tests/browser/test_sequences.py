@@ -178,3 +178,20 @@ def test_esc_then_tab_leaves_the_editor_which_tab_alone_never_does(page, gds):
     assert not page.evaluate(inside) and page.evaluate("() => document.activeElement !== document.body")
     assert page.evaluate("() => document.activeElement.id || document.activeElement.textContent.trim()") != after
     assert written() == text
+
+
+def test_enter_after_a_name_typed_in_full_starts_a_new_line(page, gds):
+    """The completion list is still open after the last letter of a name: Enter there ends the line."""
+    tab, written, write = editor(page)
+    tab.locator("#sequence-editor .CodeMirror").click()
+    hints = page.locator(".CodeMirror-hints li")
+    page.keyboard.type(f"R00:00:00 {NO_OP}")
+    expect(hints).to_have_text([NO_OP, NO_OP_STRING])
+    page.keyboard.press("Enter")
+    expect(hints).to_have_count(0)
+    page.keyboard.type("R00:00:01 Ref.typeDemo.CHOICE RED")
+    expect(hints).to_have_text(["RED"])
+    page.keyboard.press("Enter")
+    page.keyboard.type(f"R00:00:01 {NO_OP}")
+    assert written() == f"R00:00:00 {NO_OP}\nR00:00:01 Ref.typeDemo.CHOICE RED\nR00:00:01 {NO_OP}"
+    expect(tab.locator("#sequence-problems")).to_have_text("No problems found in the sequence.")
