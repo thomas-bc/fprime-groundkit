@@ -351,3 +351,145 @@ async fn a_time_base_and_context_of_32_bits_are_read_back_as_written() {
     storage.append(std::slice::from_ref(&written)).await.unwrap();
     assert_eq!(storage.query(&Query { limit: 10, ..Default::default() }).await.unwrap().records, [written]);
 }
+
+fn plain(seq: u64, run: u32, kind: &str, id: Option<u32>, entity: Option<&str>) -> Record {
+    Record {
+        seq,
+        run,
+        ground_time: Timestamp(seq as i64),
+        kind: kind.into(),
+        flight_time: None,
+        id,
+        entity: entity.map(Into::into),
+        stored: true,
+        raw: Default::default(),
+        meta: Default::default(),
+        body: serde_json::json!({}),
+    }
+}
+
+/// What `latest` must answer, from the records themselves.
+fn latest_of(records: &[Record], q: &Query, current: u32) -> Vec<u64> {
+    let mut latest = std::collections::BTreeMap::new();
+    for r in records {
+        let wanted = (q.kinds.is_empty() || q.kinds.contains(&r.kind))
+            && (q.all_runs || r.run == q.run.unwrap_or(current))
+            && q.after_seq.is_none_or(|after| r.seq > after)
+            && q.before_seq.is_none_or(|before| r.seq < before)
+            && (q.ids.is_empty() || r.id.is_some_and(|id| q.ids.contains(&id)))
+            && q.time
+                .is_none_or(|t| t.from.is_none_or(|f| r.ground_time >= f) && t.to.is_none_or(|to| r.ground_time < to));
+        if wanted {
+            let key = if r.kind == "t.state" {
+                (r.kind.clone(), r.entity.clone(), None)
+            } else {
+                (r.kind.clone(), None, r.id)
+            };
+            latest.insert(key, r.seq);
+        }
+    }
+    let mut seqs: Vec<u64> = latest.into_values().collect();
+    seqs.sort();
+    seqs
+}
+
+#[tokio::test]
+async fn the_latest_records_are_those_of_the_run_the_kinds_the_identifiers_and_the_bounds_asked_for() {
+    let dir = tempfile::tempdir().unwrap();
+    let kinds = vec![
+        KindSpec::new("t.sample", ""),
+        KindSpec::new("t.other", ""),
+        KindSpec { has_entities: true, ..KindSpec::new("t.state", "") },
+    ];
+    let cfg = StorageConfig { kinds, ..config(&dir) };
+    let mut records = Vec::new();
+    let mut current = 0;
+    let mut storage = make();
+    for _ in 0..3 {
+        storage = make();
+        let run = storage.open(&cfg).await.unwrap();
+        current = run.run;
+        // Identifiers that stop early, one without identifier, entities that share an identifier.
+        let batch: Vec<Record> = (0..60u64)
+            .map(|n| {
+                let seq = run.first_seq + n;
+                match n % 6 {
+                    0 => plain(seq, run.run, "t.sample", Some(1), None),
+                    1 if n < 20 => plain(seq, run.run, "t.sample", Some(2), None),
+                    1 => plain(seq, run.run, "t.other", Some(1), None),
+                    2 => plain(seq, run.run, "t.sample", None, None),
+                    3 => plain(seq, run.run, "t.state", Some(7), Some("a")),
+                    4 if n < 30 => plain(seq, run.run, "t.state", Some(7), Some("b")),
+                    4 => plain(seq, run.run, "t.state", Some(8), None),
+                    _ => plain(seq, run.run, "t.sample", Some(u32::MAX), None),
+                }
+            })
+            .collect();
+        storage.append(&batch).await.unwrap();
+        records.extend(batch);
+        if current < 3 {
+            storage.close().await.unwrap();
+        }
+    }
+    let middle = records[90].seq;
+    let time = |from: Option<u64>, to: Option<u64>| {
+        Some(groundkit_core::TimeRange { from: from.map(|t| Timestamp(t as i64)), to: to.map(|t| Timestamp(t as i64)) })
+    };
+    let all = Query { limit: 100, ..Default::default() };
+    let queries = [
+        all.clone(),
+        Query { all_runs: true, ..all.clone() },
+        Query { run: Some(1), ..all.clone() },
+        Query { run: Some(2), kinds: vec!["t.sample".into()], ..all.clone() },
+        Query { run: Some(9), ..all.clone() },
+        Query { kinds: vec!["t.state".into(), "t.other".into()], all_runs: true, ..all.clone() },
+        Query { kinds: vec!["t.none".into()], ..all.clone() },
+        Query { ids: vec![1, 7], run: Some(2), ..all.clone() },
+        Query { ids: vec![2, u32::MAX], ..all.clone() },
+        Query { before_seq: Some(middle), all_runs: true, ..all.clone() },
+        Query { after_seq: Some(middle), before_seq: Some(middle + 9), all_runs: true, ..all.clone() },
+        Query { run: Some(2), before_seq: Some(middle), ..all.clone() },
+        Query { time: time(Some(middle), None), run: Some(2), ..all.clone() },
+        Query { time: time(None, Some(middle)), all_runs: true, ..all.clone() },
+    ];
+    for q in queries {
+        let page = storage.latest(&q).await.unwrap();
+        let seqs: Vec<u64> = page.records.iter().map(|r| r.seq).collect();
+        assert_eq!(seqs, latest_of(&records, &q, current), "{q:?}");
+        assert_eq!(page.next, None, "{q:?}");
+    }
+    // A page of the answer: its start, and where it goes on.
+    let two = storage.latest(&Query { limit: 2, ..all.clone() }).await.unwrap();
+    let expected = latest_of(&records, &all, current);
+    assert_eq!(two.records.iter().map(|r| r.seq).collect::<Vec<_>>(), expected[..2]);
+    assert_eq!(two.next, Some(expected[1]));
+}
+
+#[tokio::test]
+async fn the_latest_of_a_long_run_is_read_without_reading_the_run() {
+    let dir = tempfile::tempdir().unwrap();
+    let storage = make();
+    let run = storage.open(&config(&dir)).await.unwrap();
+    let total = 400_000;
+    for start in (0..total).step_by(20_000) {
+        let batch: Vec<Record> = (start..start + 20_000)
+            .map(|n| plain(run.first_seq + n, run.run, "t.sample", Some((n % 4) as u32), None))
+            .collect();
+        storage.append(&batch).await.unwrap();
+    }
+    let all = Query { limit: 10, ..Default::default() };
+    // What reading every row of the run costs on this machine, to compare with.
+    let started = std::time::Instant::now();
+    let none = Query { text: Some("x".into()), after_seq: Some(run.first_seq + total - 100_000), ..all.clone() };
+    assert!(storage.query(&none).await.unwrap().records.is_empty());
+    let quarter_of_the_run = started.elapsed();
+    let started = std::time::Instant::now();
+    let latest = storage.latest(&all).await.unwrap();
+    let elapsed = started.elapsed();
+    let seqs: Vec<u64> = latest.records.iter().map(|r| r.seq).collect();
+    assert_eq!(seqs, (total - 4..total).map(|n| run.first_seq + n).collect::<Vec<_>>());
+    assert!(
+        elapsed < quarter_of_the_run / 10,
+        "latest took {elapsed:?}, a quarter of the run is read in {quarter_of_the_run:?}"
+    );
+}

@@ -547,16 +547,25 @@ impl Open {
 
     /// The conditions SQL can decide: kind, run, sequence number, identifier, ground time.
     fn conditions(&self, q: &Query) -> (String, Vec<Sql>) {
-        let mut clauses = vec!["1".to_string()];
-        let mut values: Vec<Sql> = Vec::new();
-        let mut list = |column: &str, items: Vec<Sql>, clauses: &mut Vec<String>| {
+        let (mut clauses, mut values) = (vec!["1".to_string()], Vec::new());
+        let mut list = |column: &str, items: Vec<Sql>| {
             if !items.is_empty() {
                 clauses.push(format!("{column} IN ({})", vec!["?"; items.len()].join(", ")));
                 values.extend(items);
             }
         };
-        list("kind", q.kinds.iter().map(|k| Sql::Text(k.clone())).collect(), &mut clauses);
-        list("id", q.ids.iter().map(|id| Sql::Integer(*id as i64)).collect(), &mut clauses);
+        list("kind", q.kinds.iter().map(|k| Sql::Text(k.clone())).collect());
+        list("id", q.ids.iter().map(|id| Sql::Integer(*id as i64)).collect());
+        let (rest, more) = self.bounds(q);
+        clauses.push(rest);
+        values.extend(more);
+        (clauses.join(" AND "), values)
+    }
+
+    /// The conditions on the run, the sequence numbers and the ground time.
+    fn bounds(&self, q: &Query) -> (String, Vec<Sql>) {
+        let mut clauses = vec!["1".to_string()];
+        let mut values: Vec<Sql> = Vec::new();
         let mut one = |clause: &str, value: i64, clauses: &mut Vec<String>| {
             clauses.push(clause.to_string());
             values.push(Sql::Integer(value));
@@ -642,28 +651,92 @@ impl Open {
         Ok(records)
     }
 
+    /// The kinds the query asks for, or those that have records: one index seek per kind.
+    fn kinds_of(&self, q: &Query) -> Result<Vec<String>> {
+        if !q.kinds.is_empty() {
+            return Ok(q.kinds.clone());
+        }
+        let text = "WITH RECURSIVE kinds(kind) AS (SELECT min(kind) FROM records UNION ALL \
+                    SELECT (SELECT min(kind) FROM records WHERE kind > kinds.kind) FROM kinds WHERE kind IS NOT NULL) \
+                    SELECT kind FROM kinds WHERE kind IS NOT NULL";
+        let conn = self.reader();
+        let mut statement = conn.prepare_cached(text).map_err(sql)?;
+        let kinds = statement.query_map([], |row| row.get(0)).map_err(sql)?.collect::<rusqlite::Result<_>>();
+        kinds.map_err(sql)
+    }
+
+    /// The sequence numbers a run may hold, from where it and the run after it begin: a condition
+    /// the indexes decide, where `run = ?` alone reads every row from the newest back to the run.
+    fn seq_range(&self, q: &Query) -> Result<(String, Vec<Sql>)> {
+        if q.all_runs {
+            return Ok(("1".to_string(), Vec::new()));
+        }
+        let run = q.run.unwrap_or(self.run) as i64;
+        let conn = self.reader();
+        let bound = |text: &str| -> Result<Option<i64>> {
+            conn.query_row(text, [run], |row| row.get(0)).optional().map(Option::flatten).map_err(sql)
+        };
+        let first = bound("SELECT first_seq FROM runs WHERE run = ?")?.unwrap_or(i64::MAX);
+        let next = bound("SELECT min(first_seq) FROM runs WHERE run > ?")?.unwrap_or(i64::MAX);
+        Ok(("seq >= ? AND seq < ?".to_string(), vec![Sql::Integer(first), Sql::Integer(next)]))
+    }
+
+    /// The latest record per entity for kinds with entities, per identifier for the others, without
+    /// field or text filter. For a kind without entities the time is that of its identifiers, not of
+    /// its records: the identifiers, then the newest record of each, are index seeks (`records_kind_id`).
+    fn latest_by_index(&self, q: &Query, entity_kinds: &[&str]) -> Result<Page> {
+        let (bounds, bound_values) = self.bounds(q);
+        let (range, range_values) = self.seq_range(q)?;
+        let within = format!("{bounds} AND {range}");
+        let within_values = || bound_values.iter().chain(&range_values).cloned();
+        let ids = match q.ids.is_empty() {
+            true => "1".to_string(),
+            false => format!("id IN ({})", vec!["?"; q.ids.len()].join(", ")),
+        };
+        let id_values = || q.ids.iter().map(|id| Sql::Integer(*id as i64));
+        let unfiltered = Query { all_runs: true, limit: q.limit, ..Query::default() };
+        let mut records = Vec::new();
+        for kind in self.kinds_of(q)? {
+            let of_kind = Sql::Text(kind.clone());
+            let (text, values): (String, Vec<Sql>) = if entity_kinds.contains(&kind.as_str()) {
+                let text = format!(
+                    "SELECT {COLUMNS} FROM records WHERE seq IN (SELECT max(seq) FROM records \
+                     WHERE kind = ? AND {ids} AND {within} GROUP BY ifnull(entity, '')) ORDER BY seq"
+                );
+                (text, std::iter::once(of_kind).chain(id_values()).chain(within_values()).collect())
+            } else {
+                let text = format!(
+                    "WITH RECURSIVE ids(id) AS (\
+                     SELECT min(id) FROM records INDEXED BY records_kind_id WHERE kind = ? UNION ALL \
+                     SELECT (SELECT min(id) FROM records INDEXED BY records_kind_id WHERE kind = ? AND id > ids.id) \
+                     FROM ids WHERE id IS NOT NULL) \
+                     SELECT {COLUMNS} FROM records WHERE seq IN (\
+                     SELECT (SELECT seq FROM records INDEXED BY records_kind_id WHERE kind = ? AND id = ids.id \
+                     AND {within} ORDER BY seq DESC LIMIT 1) FROM ids WHERE id IS NOT NULL AND {ids} UNION ALL \
+                     SELECT (SELECT seq FROM records INDEXED BY records_kind_id WHERE kind = ? AND id IS NULL \
+                     AND {within} ORDER BY seq DESC LIMIT 1) WHERE {none}) ORDER BY seq",
+                    none = if q.ids.is_empty() { "1" } else { "0" },
+                );
+                let values = [of_kind.clone(), of_kind.clone(), of_kind.clone()].into_iter();
+                let values = values.chain(within_values()).chain(id_values()).chain([of_kind]).chain(within_values());
+                (text, values.collect())
+            };
+            records.extend(self.all(&unfiltered, &text, values)?);
+        }
+        records.sort_by_key(|r| r.seq);
+        Ok(page(records, q.limit as usize))
+    }
+
     fn latest(&self, q: &Query) -> Result<Page> {
         let limit = q.limit as usize;
-        let (conditions, values) = self.conditions(q);
         let entity_kinds: Vec<&str> = self.kinds.values().filter(|k| k.has_entities).map(|k| k.id.as_str()).collect();
-        if q.filters.is_empty() && q.text.is_none() && entity_kinds.iter().all(|k| !k.contains('\'')) {
-            // The latest per entity for kinds with entities, per identifier for the others.
-            let quoted: Vec<String> = entity_kinds.iter().map(|k| format!("'{k}'")).collect();
-            let key = format!(
-                "CASE WHEN kind IN ({}) THEN 'e' || ifnull(entity, '') ELSE 'i' || ifnull(id, '') END",
-                if quoted.is_empty() { "NULL".to_string() } else { quoted.join(", ") }
-            );
-            let text = format!(
-                "SELECT {COLUMNS} FROM records WHERE seq IN \
-                 (SELECT max(seq) FROM records WHERE {conditions} GROUP BY kind, {key}) ORDER BY seq"
-            );
-            let unfiltered = Query { filters: Vec::new(), text: None, ..Query::default() };
-            let unfiltered = Query { all_runs: true, ..unfiltered };
-            return Ok(page(self.all(&unfiltered, &text, values)?, limit));
+        if q.filters.is_empty() && q.text.is_none() {
+            return self.latest_by_index(q, &entity_kinds);
         }
         // With field or text filters: the latest among the records that match them. Rows are read
         // newest first and one record is kept per entity or identifier, so the memory held is that
         // of the answer, not of the run.
+        let (conditions, values) = self.conditions(q);
         let text = format!("SELECT {COLUMNS} FROM records WHERE {conditions} ORDER BY seq DESC");
         let conn = self.reader();
         let mut statement = conn.prepare_cached(&text).map_err(sql)?;
