@@ -55,9 +55,12 @@ def test_a_file_given_before_the_link_is_sent_once_ref_connects(groundkit_bin, r
 
 def test_files_queued_while_paused_are_sent_in_order_and_reach_ref_whole(gds):
     gds.cli("files", "pause")
-    # A file that is not there: the line and exit code of `fprime-cli file-uplink`.
-    missing = gds.cli("files", "upload", "local/none.bin", "--no-wait", check=False)
-    assert (missing.returncode, missing.stdout, missing.stderr) == (1, "Error: File not found at local/none.bin\n", "")
+    # A file that is not there: refused on the error output, the line of `fprime-cli file-uplink`.
+    missing = gds.cli("files", "upload", "local/none.bin", "-d", "none.bin", "--no-wait", check=False)
+    assert (missing.returncode, missing.stdout, missing.stderr) == (1, "", "Error: File not found at local/none.bin\n")
+    # No destination: a wrong usage, as for `file-uplink`.
+    bare = gds.cli("files", "upload", "local/none.bin", "--no-wait", check=False)
+    assert (bare.returncode, bare.stdout) == (2, "") and "--destination <destination>" in bare.stderr, bare
     before = len(file_packets(gds))
     for name, size in UPLINKS:
         write(f"{gds.out}/local/{name}", content(name, size))
@@ -154,13 +157,14 @@ def test_file_uplink_says_what_happens_and_returns_once_ref_has_the_file(gds):
     write(f"{out}/local/rooted.bin", content("rooted.bin", 50))
     sent = len(file_packets(gds))
     rooted = gds.cli("file-uplink", "local/rooted.bin", check=False)
-    assert rooted.returncode == 1 and "no destination on the spacecraft is given for rooted.bin" in rooted.stdout
+    assert (rooted.returncode, rooted.stdout) == (2, "") and "<destination>" in rooted.stderr, rooted
+    assert "<file-path> <destination>\n" in rooted.stderr, rooted.stderr
     assert not [f for f in gds.client.get("files/uplink")["files"] if f["name"] == "rooted.bin"] and len(file_packets(gds)) == sent
     # A destination Ref cannot open: failed, with the event of Ref as the reason, and the command line says so.
     refused = gds.cli("file-uplink", "local/rooted.bin", "/nonexistent-dir/sub/rooted.bin", check=False)
     entry = uplink(gds, "rooted.bin")
     assert entry["state"] == "failed" and "FileOpenError" in entry["reason"], entry
-    assert refused.returncode == 1 and "Uplink of 'rooted.bin' failed: " in refused.stdout and "FileOpenError" in refused.stdout
+    assert refused.returncode == 1 and "Uplink of 'rooted.bin' failed: " in refused.stderr and "FileOpenError" in refused.stderr
 
     # "Send Cancel Packet" with no file being sent: packet index 0, the bytes of the Python GDS.
     for _ in range(2):
@@ -172,12 +176,15 @@ def test_file_uplink_says_what_happens_and_returns_once_ref_has_the_file(gds):
     # A file that is held longer than the time-out: exit code 1, and it is sent once the queue runs.
     gds.cli("files", "pause")
     late = gds.cli("file-uplink", "-t", "2", "local/waited.bin", "late.bin", check=False)
-    assert (late.returncode, late.stdout) == (1, "Queued 'local/waited.bin' for uplink to 'late.bin'\n"
-                                              "Error: uplink of 'waited.bin' did not complete within 2.0 seconds\n")
+    assert (late.returncode, late.stdout, late.stderr) == (1, "Queued 'local/waited.bin' for uplink to 'late.bin'\n",
+                                                           "Error: uplink of 'waited.bin' did not complete within 2.0 seconds\n")
     gds.cli("files", "resume")
     wait_for("the file that was held", lambda: os.path.exists(f"{out}/late.bin") and read(f"{out}/late.bin") == content("waited.bin", 5000), 60)
-    missing = gds.cli("file-uplink", "local/none.bin", check=False)
-    assert (missing.returncode, missing.stdout, missing.stderr) == (1, "Error: File not found at local/none.bin\n", "")
+    missing = gds.cli("file-uplink", "local/none.bin", "none.bin", check=False)
+    assert (missing.returncode, missing.stdout, missing.stderr) == (1, "", "Error: File not found at local/none.bin\n")
+    # A value the GDS refuses: nothing is queued, and the refusal is on the error output.
+    refused = gds.cli("file-uplink", "local/waited.bin", "refused.bin", "--file-uplink-cooldown=-1", check=False)
+    assert (refused.returncode, refused.stdout) == (1, "") and refused.stderr.startswith("Error starting file uplink: "), refused
 
 
 def test_a_name_is_sent_as_given_and_ref_writes_the_file_under_it(gds):
