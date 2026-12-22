@@ -365,7 +365,8 @@ command ended, prints it on one line (its record with `--json`) and exits 0 for 
 not its own) or when none came in time.
 
 The flight software does not say which send an outcome belongs to: the event names the opcode only. So
-`--wait` counts. Of the sends of this command that the GDS recorded in the time of the wait before this one,
+`--wait` counts. Of the sends of this command that the GDS recorded in the time of the wait before this one
+(by its clock: one recorded with a later time, before the clock was put back, is not counted),
 those that no outcome answered yet take the next outcomes, in order, and this send takes the one after. It is
 wrong when something the GDS does not record sends the same command at the same time (a sequence on board,
 another ground system), or when an earlier send that is still counted was lost and is never answered.
