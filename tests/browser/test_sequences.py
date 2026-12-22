@@ -267,6 +267,28 @@ def test_run_waits_for_a_file_the_flight_software_took(page, gds):
     expect(tab.locator("#sequence-run")).to_be_enabled()
 
 
+def test_an_uplink_without_the_link_names_the_link_before_the_queue(page, gds):
+    """With the link disabled it said that the queue is paused and to resume it, which the GDS refuses
+    for as long as the link is not connected."""
+    tab, written, write = editor(page, "nolink.seq")
+    write(TEXT)
+    gds.client.post("link", {"enabled": False})
+    try:
+        wait_for("the link disabled", lambda: gds.client.status()["link"]["state"] == "disabled")
+        tab.locator("#sequence-uplink").click()
+        expect(tab.locator("#sequence-result")).to_have_value(re.compile(r"Queued for \./nolink\.bin, not sent: the link is disabled"))
+        said = tab.locator("#sequence-result").input_value()
+        assert "not sent: the uplink queue is paused" not in said and "Uplinking to" not in said, said
+        # A queue that the drop of the link paused is named after the link, with when it can be resumed.
+        if gds.client.get("files/uplink")["paused"]:
+            assert "and the uplink queue is paused: resume it in Uplink (Unpause) once the link is connected." in said, said
+    finally:
+        gds.client.post("link", {"enabled": True})
+        wait_for("the link", lambda: gds.client.status()["link"]["state"] == "connected")
+        gds.client.post("files/uplink/resume")
+    expect(tab.locator("#sequence-events li").filter(has_text="Received file ./nolink.bin")).to_have_count(1, timeout=30000)
+
+
 def test_command_names_and_enumeration_constants_complete_while_writing(page, gds):
     tab, written, write = editor(page)
     tab.locator("#sequence-editor .CodeMirror").click()

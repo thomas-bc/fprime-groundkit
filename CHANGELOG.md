@@ -214,6 +214,9 @@ First version.
   editor, and the text written was out of view.
 - Sequences: `Uplink` says that the file is queued and not sent, and why, when the uplink queue is paused or
   the link is not connected; it said `Uplinking to ...` whatever the queue did.
+- Sequences: `Uplink` names the link first when it is not connected (`the link is disabled`), and the paused
+  queue after it, to resume once the link is connected. With the link disabled it said only to resume the
+  queue, which the GDS refuses without the link.
 - Sequences: `Run` is disabled when the flight software says that it could not open, write or check the file
   uplinked (a directory that does not exist, say), until a file is received at that path: it stayed enabled
   for a file that is not on board.
