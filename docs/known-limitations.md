@@ -63,6 +63,12 @@ as failed, and the flight software has to be started again. Measured on `Ref`, o
   fills is a storage failure, with a warning before it.
 - Records received while storage has failed are shown live and are not stored afterwards.
 - The text logs are served for the live run only.
+- `raw.log` is not rotated and has no size limit: it grows with the bytes of the link for as long as the run
+  lasts (7.4 MB an hour with `Ref` at its default rates, 2 GB for 30 million small packets). When it cannot be
+  written, the GDS warns at most every 10 seconds and goes on without it.
+- Opening record streams is slow over a very large run when many are opened at once: 16 streams opened
+  together over a run of 30 million records took 3 s for the first and 37 s for the last. At most 128 streams
+  are open at a time; the next one is refused with status 503.
 
 ## The page
 

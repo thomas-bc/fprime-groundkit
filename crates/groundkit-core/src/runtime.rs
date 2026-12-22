@@ -101,7 +101,10 @@ impl Core {
 
         // Before storage begins a run.
         let raw_log = match &run_dir {
-            Some(dir) => Some(std::fs::File::create(dir.join("raw.log")).map_err(|e| refused(Error::Io(e)))?),
+            Some(dir) => {
+                let path = dir.join("raw.log");
+                Some(std::fs::File::create(&path).map_err(|e| refused(at(&path, e)))?)
+            }
             None => None,
         };
 
@@ -285,9 +288,14 @@ fn storage_config(
     }
 }
 
+/// An error of the file system, with the path it is about.
+fn at(path: &std::path::Path, e: std::io::Error) -> Error {
+    Error::Io(std::io::Error::new(e.kind(), format!("{}: {e}", path.display())))
+}
+
 /// `<logs>/<start time>`, made unique when two runs start in the same second.
 fn create_run_dir(logs: &std::path::Path) -> Result<PathBuf> {
-    std::fs::create_dir_all(logs).map_err(Error::Io)?;
+    std::fs::create_dir_all(logs).map_err(|e| at(logs, e))?;
     let started = Timestamp::now().to_iso().replace(':', "-");
     let name = started.split('.').next().unwrap_or_default().to_string();
     for attempt in 1.. {
@@ -295,7 +303,7 @@ fn create_run_dir(logs: &std::path::Path) -> Result<PathBuf> {
         match std::fs::create_dir(&dir) {
             Ok(()) => return Ok(dir),
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
-            Err(e) => return Err(Error::Io(e)),
+            Err(e) => return Err(at(&dir, e)),
         }
     }
     unreachable!()
