@@ -9,6 +9,7 @@ use groundkit_core::dictionary::Type;
 use groundkit_core::serde_json::Value;
 use groundkit_core::serde_json::{self, json};
 use groundkit_core::{CliEnv, Dictionary, Manifest, Plugin, Registry, Result, Subcommand};
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::Arc;
@@ -29,6 +30,17 @@ impl Param {
     pub fn full_name(&self) -> String {
         format!("{}.{}", self.component, self.name)
     }
+}
+
+#[cfg(test)]
+thread_local! {
+    /// How many parameters of the dictionary were read to find those of a file.
+    static READ: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+pub(crate) fn read() {
+    #[cfg(test)]
+    READ.set(READ.get() + 1);
 }
 
 /// The parameters of a dictionary, by qualified name, and what is needed to serialize their values.
@@ -98,10 +110,12 @@ impl ParamDictionary {
         defaults: bool,
     ) -> std::result::Result<Vec<(&'a Param, serde_json::Value)>, String> {
         let components = file.as_object().ok_or("the parameter file is not a JSON object of components")?;
+        let known: HashSet<(&str, &str)> =
+            self.params.iter().inspect(|_| read()).map(|p| (p.component.as_str(), p.name.as_str())).collect();
         for (component, values) in components {
             let values = values.as_object().ok_or_else(|| format!("{component} is not a JSON object of parameters"))?;
             for name in values.keys() {
-                if !self.params.iter().any(|p| p.component == *component && p.name == *name) {
+                if !known.contains(&(component.as_str(), name.as_str())) {
                     return Err(format!("Unable to find param {component}.{name} in dictionary"));
                 }
             }
@@ -368,5 +382,46 @@ impl Subcommand for DecodeCommand {
             };
             write_file(&output, text.as_bytes())
         })())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Each parameter of a file was looked for from the first of the dictionary: with 30,000 of them
+    /// `prm-write` took 3 s more and `prm-decode` 1 s more.
+    #[test]
+    fn the_parameters_of_the_dictionary_are_read_once_for_those_of_a_file() {
+        const COUNT: u64 = 2000;
+        let u16 = json!({"name": "U16", "kind": "integer", "size": 16, "signed": false});
+        // Two parameters of one identifier: a file read gives the last by qualified name.
+        let mut parameters: Vec<Value> =
+            (0..COUNT).map(|i| json!({"name": format!("c{}.P{i}", i % 7), "id": i, "type": u16})).collect();
+        parameters.push(json!({"name": "c9.Last", "id": 3, "type": u16}));
+        let dictionary =
+            ParamDictionary::from_json("test", json!({"typeDefinitions": [], "parameters": parameters})).unwrap();
+        let mut file = serde_json::Map::new();
+        for i in 0..COUNT {
+            let component = file.entry(format!("c{}", i % 7)).or_insert_with(|| json!({}));
+            component[format!("P{i}")] = json!(i);
+        }
+        READ.set(0);
+        let values = dictionary.select(&Value::Object(file.clone()), false).unwrap();
+        assert_eq!(READ.get(), COUNT as usize + 1);
+        assert_eq!(values.len(), COUNT as usize);
+        file.insert("c0".into(), json!({"P0": 1, "P1": 1}));
+        let refused = dictionary.select(&Value::Object(file), false).map(|_| ()).unwrap_err();
+        assert_eq!(refused, "Unable to find param c0.P1 in dictionary");
+
+        let dat = dictionary.to_dat(&values).unwrap();
+        READ.set(0);
+        let decoded = dictionary.from_dat(&dat).unwrap();
+        assert_eq!(READ.get(), COUNT as usize + 1);
+        assert_eq!(decoded.len(), COUNT as usize);
+        for (param, value) in decoded {
+            let name = if param.id == 3 { "c9.Last".to_string() } else { format!("c{}.P{}", param.id % 7, param.id) };
+            assert_eq!((param.full_name(), value), (name, json!(param.id)));
+        }
     }
 }
