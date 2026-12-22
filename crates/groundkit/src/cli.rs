@@ -279,6 +279,7 @@ fn not_honoured(registry: &Registry, matches: &ArgMatches, honoured: &[&str]) ->
 
 fn command(registry: &Registry) -> Command {
     let global = |name: &str, help: String| Arg::new(name.to_string()).long(name.to_string()).help(help).global(true);
+    let defaults = groundkit_core::Config::default();
     let mut command = Command::new("fprime-gk")
         .about("F Prime GroundKit: command, monitor and test F Prime flight software")
         .version(groundkit_core::VERSION)
@@ -298,6 +299,9 @@ fn command(registry: &Registry) -> Command {
         // `-d` where --dictionary is honoured: a subcommand that does not honour it may have its own `-d`.
         .args(OPTIONS.iter().map(|(name, help)| match *name {
             "dictionary" => global(name, help.to_string()).short('d'),
+            "comm" => global(name, with_values(help, registry.adapters.keys(), &defaults.comm)),
+            "framing" => global(name, with_values(help, registry.framing_profiles.keys(), &defaults.framing)),
+            "storage" => global(name, with_values(help, registry.storages.keys(), &defaults.storage)),
             _ => global(name, help.to_string()),
         }))
         .subcommand(
@@ -350,6 +354,13 @@ fn command(registry: &Registry) -> Command {
         command = command.subcommand(without(subcommand.command(), &refused));
     }
     command
+}
+
+/// The help of an option that takes a name the plugins registered, with those names and the default.
+fn with_values<'a>(help: &str, values: impl Iterator<Item = &'a String>, default: &str) -> String {
+    let values: Vec<&str> = values.map(String::as_str).collect();
+    let (what, rest) = help.split_once(';').map_or((help, String::new()), |(what, rest)| (what, format!(";{rest}")));
+    format!("{what}: {} [default: {default}]{rest}", values.join(", "))
 }
 
 /// The options of `run` that name the flight software, which `check` takes too.
