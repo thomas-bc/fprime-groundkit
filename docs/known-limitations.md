@@ -143,6 +143,7 @@ meets in part:
 - `check.yml` runs on Linux only. macOS is built by `release.yml`, for a release or a change of the packaging, with
   the tests of the Python client, of the command line and of data products; no test runs `Ref` or the page there. The
   wheels are run on the macOS of the runner, not on macOS 11, the oldest they are built for. Windows is not built.
+- On macOS no other process reads the database of a running GDS: `--replay` of it ends with `database is locked`.
 - The code blocks of [plugins.md](plugins.md) are compared with the code, not compiled: a block whose parts
   around a `// ...` are each in the file is accepted whatever they make together, and the TOML and shell
   blocks, like the blocks of the other documents, are not compared at all.
