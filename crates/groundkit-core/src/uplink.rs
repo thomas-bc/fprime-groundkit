@@ -28,6 +28,9 @@ pub enum SendError {
     /// The GDS serves a stored run (`--replay`, `--read-only`): it has no link and records nothing (503, STO-12).
     #[error("{READ_ONLY}: nothing can be sent")]
     ReadOnly,
+    /// The GDS is stopping; nothing is written (503).
+    #[error("the GDS is stopping: nothing is sent")]
+    Stopping,
     /// The write failed or timed out (502).
     #[error("{0}")]
     Failed(String),
@@ -45,6 +48,7 @@ impl SendError {
             | SendError::Invalid(_)
             | SendError::LinkDown
             | SendError::ReadOnly
+            | SendError::Stopping
             | SendError::NotInTime(_) => "rejected",
         }
     }
@@ -54,6 +58,7 @@ impl From<LinkError> for SendError {
     fn from(e: LinkError) -> Self {
         match e {
             LinkError::Down => SendError::LinkDown,
+            LinkError::Stopping => SendError::Stopping,
             LinkError::Invalid(reason) => SendError::Invalid(reason),
             LinkError::Failed(reason) => SendError::Failed(reason),
             LinkError::Late(within) => SendError::NotInTime(within),

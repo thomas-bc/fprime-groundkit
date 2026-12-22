@@ -253,6 +253,12 @@ impl Core {
         let raw_log = tokio::task::spawn_blocking(move || link.end_raw_log());
         let storage = self.registry.storages[&self.config.storage].1.clone();
         let close = async {
+            // The tasks have ended and what they sent on their way out is recorded. A request still open
+            // must not write what would have no record: no write starts from here, and one that began
+            // ends, and is recorded, before the records are closed.
+            self.link.stop();
+            // One that does not end is not waited for: it fails at its own time limit.
+            let _ = tokio::time::timeout(Duration::from_secs(1), self.link.close()).await;
             self.records.stop().await;
             storage.close().await
         };

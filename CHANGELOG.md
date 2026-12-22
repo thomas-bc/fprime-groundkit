@@ -355,6 +355,9 @@ First version.
 
 ### Interfaces
 
+- A send asked while the GDS stops, once its tasks have ended (a request still open then), is refused with 503 `stopping`
+  before a byte is written: the command was written to the link and executed, answered 502 `send_failed`
+  and had no record. `SendError::Stopping` and `LinkError::Stopping` are new.
 - `groundkit_core::RESERVE_BLOCK`: how many sequence numbers a storage that keeps its records reserves when a
   run begins. It is 1,000,000,000,000 (it was 1,000,000), so that a run after a long storage failure does not
   use the numbers of records already delivered. The numbers of a run that follows a killed one start higher.

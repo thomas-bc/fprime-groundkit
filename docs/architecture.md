@@ -159,6 +159,7 @@ and returns the packet and the body of the record published for the send.
 | The encoder refuses the request | `outcome: rejected`, with the reason | 422 `invalid` |
 | The link is down or disabled | `outcome: rejected` | 503 `link_down` |
 | The GDS serves a stored run (`--replay`, `--read-only`) | No record: nothing is written | 503 `read_only` |
+| The GDS is stopping and takes no more records | none | 503 `stopping` |
 | The write could not start within the deadline of the request (10 s, or less when the client says so) | `outcome: rejected`, with the reason; the request is dropped | 504 `not_sent_in_time` |
 | The write fails or does not finish | `outcome: failed` | 502 `send_failed` |
 | Sent | `outcome: sent` | 200 with the `seq` of the record |
