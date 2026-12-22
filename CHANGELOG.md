@@ -421,10 +421,7 @@ First version.
 - A query parameter a route does not take answers 400 on every route under `/api/v1`, before the route acts:
   `GET /status?bogus=1`, `POST /link?enabled=false` and `POST /files/uplink/pause?x=1` were answered as if it
   were not there. The message names the parameters the route takes.
-- A query parameter given twice answers 400 on every route under `/api/v1`, with the name of the parameter:
-  `GET /records?limit=1&limit=2` was answered with one of the two. `kind`, `id` and `filter` of `/records`,
-  `/records/latest` and `/stream` are lists and may be repeated. `GET /api/v1/` answers the 404 `not_found`
-  of a path that is no route; its body was empty.
+- `GET /api/v1/` answers the 404 `not_found` of a path that is no route; its body was empty.
 - `Registry::add_query` declares the query parameters of a plugin route; a route nothing is declared for takes
   none. A project plugin whose route reads a query declares it, or its requests answer 400.
 - `POST /link`, `POST /raw`, `POST /sequences/compile` and `POST /sequences/check` answer 400 to a JSON body

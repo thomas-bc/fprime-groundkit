@@ -252,8 +252,7 @@ reach the GDS. A prefix is one segment of `a-z`, `0-9` and `-` that is no route 
 A route takes no query parameter unless the plugin declares them, after `add_routes`, with the method and the
 path under `/api/v1` as the router writes it: `reg.add_query(Method::GET, "/notes/{id}", &["format"])?`. The
 shell answers 400 to a request with any other parameter before the handler is called, so the notes routes
-above refuse `?author=x`, and a parameter given twice (`?format=a&format=b`); the handler still reads and
-checks the values. A JSON body is the handler's:
+above refuse `?author=x`; the handler still reads and checks the values. A JSON body is the handler's:
 `only_members` refuses a body that is not an object or has a member the route does not read, which would
 otherwise look applied.
 
