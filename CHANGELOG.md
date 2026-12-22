@@ -120,6 +120,8 @@ First version.
   of digits (`"0x1 0x2"` sent the byte `12`). `send-raw --bin-path` reads a regular file of at most 256 MiB
   and refuses a pipe or a device (it waited on a pipe without end).
 - `-d` is the short form of `--dictionary` on every subcommand that takes a dictionary.
+- `--framing` on the command line wins over `framing_layers` of the configuration file, which silently kept
+  its layers.
 - `fprime-gk check` refuses an address of `--bind` that `run` refuses; a name of `[tab_order]` that is no tab
   is refused; `dp decode` without `--dictionary` reads the dictionary of the configuration file.
 - `file-uplink` and `files upload` need a destination, and their usage says so: without one they exit 2 as

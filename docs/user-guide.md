@@ -196,7 +196,8 @@ events = 5
 ```
 
 `disabled_plugins`, `framing_layers` (an explicit list of framing layers, outermost first, instead of a
-profile) and `[tab_order]` exist in the file only. A name of `[tab_order]` that is the tab of no plugin is
+profile) and `[tab_order]` exist in the file only. `framing_layers` is used instead of `framing` of the file;
+`--framing` on the command line wins over both. A name of `[tab_order]` that is the tab of no plugin is
 refused, with the names of the tabs.
 
 ## The page

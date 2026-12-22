@@ -22,7 +22,7 @@ const SKILL: &str = include_str!("../../../.agents/skills/fprime-groundkit/SKILL
 const OPTIONS: [(&str, &str); 8] = [
     ("dictionary", "Path of the F Prime JSON dictionary"),
     ("comm", "Communication adapter"),
-    ("framing", "Framing profile"),
+    ("framing", "Framing profile; used instead of `framing_layers` of the configuration file"),
     ("storage", "Storage"),
     ("database", "Database file of the storage [default: one per log directory]"),
     ("logs", "Directory that receives one log directory per run"),
@@ -341,6 +341,10 @@ fn config(matches: &ArgMatches, registry: &Registry) -> Result<Config> {
         if let Some(value) = given(name) {
             *target = value;
         }
+    }
+    // A profile of the command line wins over the layers of the file, which would otherwise be used instead of it.
+    if given("framing").is_some() {
+        config.framing_layers.clear();
     }
     if let Some(names) = given("allow-host") {
         config.allowed_hosts = names.split(',').map(|name| name.trim().to_string()).collect();
