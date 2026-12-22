@@ -293,11 +293,12 @@ class WebSocket:
         parts = urllib.parse.urlsplit(url)
         path = parts.path + ("?" + urllib.parse.urlencode(params) if params else "")
         port = parts.port or 80
+        host = f"[{parts.hostname}]" if ":" in (parts.hostname or "") else parts.hostname
         self.sock = socket.create_connection((parts.hostname, port), timeout=timeout)
         key = base64.b64encode(os.urandom(16)).decode()
         self.sock.sendall(
             (
-                f"GET {path} HTTP/1.1\r\nHost: {parts.hostname}:{port}\r\nUpgrade: websocket\r\n"
+                f"GET {path} HTTP/1.1\r\nHost: {host}:{port}\r\nUpgrade: websocket\r\n"
                 f"Connection: Upgrade\r\nSec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n\r\n"
             ).encode()
         )

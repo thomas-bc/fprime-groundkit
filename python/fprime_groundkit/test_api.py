@@ -115,6 +115,7 @@ class Dictionaries:
 
     def __init__(self, client: Client, dictionary_path: Optional[Path] = None) -> None:
         self._path = dictionary_path
+        self._fetched: Optional[str] = None
         self.command_name = {d["name"]: d for d in client.definitions("commands")}
         self.command_id = {d["opcode"]: d for d in self.command_name.values()}
         self.event_name = {d["name"]: d for d in client.definitions("events")}
@@ -172,8 +173,17 @@ class Dictionaries:
         if self._path is None:
             with tempfile.NamedTemporaryFile("w", suffix=".json", prefix="groundkit-dictionary-", delete=False) as out:
                 json.dump(self._dictionary, out)
-                self._path = out.name
+                self._path = self._fetched = out.name
         return self._path
+
+    def remove_fetched(self) -> None:
+        """Remove the copy `dictionary_path` fetched, if any; a later read fetches it again."""
+        if self._fetched is not None:
+            try:
+                os.remove(self._fetched)
+            except FileNotFoundError:
+                pass
+            self._path = self._fetched = None
 
 
 class Pipeline:
@@ -240,9 +250,13 @@ class TestApi:
         for directory in self._sequence_tempdirs:
             shutil.rmtree(directory, ignore_errors=True)
         self._sequence_tempdirs = []
+        if getattr(self, "_dictionaries", None) is not None:
+            self._dictionaries.remove_fetched()
         self._stop.set()
         if self._stream is not None:
             self._stream.close()
+        if self._reader is not None:
+            self._reader.join()
         if self._log_file is not None:
             self._log_file.close()
             self._log_file = None
@@ -266,6 +280,9 @@ class TestApi:
                     return
                 connected = True
                 self._stream = self.client.stream(list(KINDS), after_seq=self._last_seq)
+                if self._stop.is_set():  # `teardown` ran before this stream was there for it to close
+                    self._stream.close()
+                    return
                 for record in self._stream:
                     failures = 0
                     seq = int(record["seq"])
@@ -276,8 +293,11 @@ class TestApi:
                     # Logged before a search can find it: the log holds an event the test has seen.
                     if isinstance(item, EventData) and self.event_log_filter(item):
                         self.__log(f"Received EVR: {item.get_str(verbose=True)}", sender="GDS")
-                    for history in list(self._histories[type(item)]):
-                        history.add(item)
+                    # With `start_test_case`: a record of before the case is not filed after its clearing.
+                    with self._changed:
+                        histories = self._histories[type(item)]
+                        for history in list(histories if seq > self._case_seq else histories[1:]):
+                            history.add(item)
             except Lagged:
                 continue
             except Exception as error:  # noqa: BLE001 - reported to the test thread
@@ -314,9 +334,11 @@ class TestApi:
 
     def start_test_case(self, case_name: str, case_id: Any) -> None:
         self.__log(f"[STARTING CASE] {case_name} ({case_id})")
-        self._case_seq = self.client.cursor()
-        self.get_latest_time()
-        self.clear_histories()
+        cursor = self.client.cursor()
+        with self._changed:
+            self._case_seq = cursor
+            self.get_latest_time()
+            self.clear_histories()
 
     # Assertions.
 

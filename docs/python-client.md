@@ -63,7 +63,7 @@ pytest --groundkit-url http://127.0.0.1:5000 --dictionary <dictionary.json> --de
 | --- | --- |
 | `--groundkit-url` | Address of the running `fprime-gk`. Default: `$GROUNDKIT_URL`, then `http://127.0.0.1:5000` |
 | `--groundkit-logs` | Directory of the test log (`test-<time>.log`). Default: no log |
-| `--dictionary` | Path that `fprime_test_api.dictionaries.dictionary_path` reports. Default: a copy fetched from the server |
+| `--dictionary` | Path that `fprime_test_api.dictionaries.dictionary_path` reports. Default: a copy fetched from the server into the temporary directory, removed by `teardown` |
 | `--deployment-config` | The JSON file `get_mnemonic`, `get_deployment` and `load_config_file` read |
 
 `uplink_sequence` runs `fprime-gk seqgen`: `fprime-gk` must be on the path, or `$FPRIME_GK` name the binary.

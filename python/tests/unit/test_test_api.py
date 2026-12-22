@@ -1,8 +1,10 @@
 """`TestApi` and the pytest plugin against the fake GDS of `fake_gds.py`."""
+import json
 import math
 import os
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from enum import Enum
@@ -207,6 +209,26 @@ def test_a_gds_restarted_with_an_empty_database_is_reported(gds, api):
         api.assert_event_count(0, "a.b.Done", start=3)
 
 
+def test_teardown_ends_the_reader_and_its_stream(gds):
+    """Also when the reader has not opened its stream yet: one left open counts against the streams of the GDS."""
+    api = TestApi(gds.url)
+    api.setup()
+    api.teardown()
+    assert [thread for thread in threading.enumerate() if thread.name == "groundkit-records"] == []
+
+
+def test_the_dictionary_fetched_for_a_test_is_removed_at_teardown(gds, tmp_path, monkeypatch):
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+    with TestApi(gds.url) as api:
+        assert os.path.exists(api.dictionaries.dictionary_path)
+    assert list(tmp_path.iterdir()) == []
+    given = tmp_path / "given.json"
+    given.write_text("{}")
+    with TestApi(gds.url, dictionary_path=given) as api:
+        assert api.dictionaries.dictionary_path == given
+    assert given.exists(), "a file the test gave is its own"
+
+
 def test_histories_clear_and_report_new_items(gds, api):
     gds.event("a.b.Done", {"code": 1}, seconds=50)
     gds.event("a.b.Done", {"code": 2}, seconds=40)
@@ -223,6 +245,25 @@ def test_histories_clear_and_report_new_items(gds, api):
     api.clear_histories()
     assert history.size() == api.get_telemetry_test_history().size() == api.get_command_test_history().size() == 0
     assert len(gds.records) == 3, "nothing is deleted on the server"
+
+
+def test_a_record_of_before_the_case_does_not_enter_its_histories(gds, api):
+    """The cursor counts a record the stream has not delivered yet: it arrives after the histories were cleared."""
+    while not gds.sockets:  # the stream of the API is open
+        time.sleep(0.01)
+    with gds.lock:
+        held, gds.sockets = gds.sockets, []
+    old = gds.event("a.b.Done")
+    kept = api.get_event_subhistory()
+    api.start_test_case("next", 1)
+    for _, connection in held:
+        connection.sendall(fake_gds.text_frame(json.dumps({"type": "record", "record": old}).encode()))
+    with gds.lock:
+        gds.sockets = held
+    gds.event("a.b.Stored", {"size": "1", "name": "x"})
+    assert api.await_event("a.b.Stored", start=0, timeout=5) is not None  # everything before it has arrived
+    assert [event.get_name() for event in api.event_history.retrieve()] == ["a.b.Stored"]
+    assert [event.get_name() for event in kept.retrieve()] == ["a.b.Done", "a.b.Stored"], "a subhistory is not of the case"
 
 
 def test_subhistories_keep_what_their_filter_accepts_until_removed(gds, api):

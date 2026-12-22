@@ -1,6 +1,7 @@
 """Parts of `fprime_groundkit` that need no running GDS."""
 import json
 import pathlib
+import socket
 import threading
 import tomllib
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -152,3 +153,25 @@ def test_a_stream_that_is_cut_raises_and_one_closed_here_ends(gds):
     with client.stream("fprime.event", after_seq=0) as stream:
         for _ in stream:
             stream.close()
+
+
+def test_the_stream_of_an_ipv6_address_names_the_host_in_brackets():
+    """As the other requests do: `fprime-gk` answers 403 to a `Host` it cannot read as one of its names."""
+    server = socket.create_server(("::1", 0), family=socket.AF_INET6)
+    port, requests = server.getsockname()[1], []
+
+    def answer():
+        connection, _ = server.accept()
+        with connection:
+            requests.append(connection.recv(65536).decode())
+            connection.sendall(b"HTTP/1.1 403 Forbidden\r\ncontent-length: 0\r\n\r\n")
+
+    thread = threading.Thread(target=answer, daemon=True)
+    thread.start()
+    try:
+        with pytest.raises(ConnectionError, match="403"):
+            Client(f"http://[::1]:{port}", check_version=False).stream("fprime.event")
+        thread.join()
+    finally:
+        server.close()
+    assert f"Host: [::1]:{port}" in requests[0].split("\r\n")
