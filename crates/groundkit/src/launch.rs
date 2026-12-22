@@ -42,6 +42,10 @@ impl Deployment {
         Ok(Deployment { root: root.clone() })
     }
 
+    pub fn root(&self) -> &Path {
+        &self.root
+    }
+
     /// The one `*Dictionary.json` of `dict/`.
     pub fn dictionary(&self) -> Result<PathBuf> {
         let dir = self.root.join("dict");
