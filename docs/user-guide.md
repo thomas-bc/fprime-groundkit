@@ -408,6 +408,8 @@ not its own) or when none came in time. When the command was sent and the wait f
 stops, or cannot be read), it also exits 1 and the error output says so:
 `nothing was reported: <name> was sent, its outcome could not be followed: <why>`. The command is on the
 link: do not send it again for that.
+`--wait` reads stored records to count the earlier sends: when storage refuses that read before the send
+(503 `storage_failed`), the command is not sent and the refusal says so.
 
 The flight software does not say which send an outcome belongs to: the event names the opcode only. So
 `--wait` counts. Of the sends of this command that the GDS recorded in the time of the wait before this one
@@ -756,8 +758,9 @@ About the database:
   or that SQLite reports as malformed, as not a database or with a disk I/O error, is damaged: the status says
   `failed: <path>: the file was made shorter (...)` or `failed: <path>: sqlite: ...`, and the GDS neither
   reads nor writes that database again in this run. Records are shown live, marked as not stored; a request
-  that reads stored records answers 503 `storage_failed`; `events` and `channels` without `--history` go on
-  following. The files are left as they are.
+  that reads stored records answers 503 `storage_failed`. `events` and `channels` that were following go on;
+  one started then ends with that 503, with or without `--history`, since it asks for the records after the
+  last one it knows. The files are left as they are.
 - When the database file alone is no longer at its path and its write-ahead log still is, the log would be
   applied to whatever database is put there. The GDS renames `<file>-wal` and `<file>-shm` to
   `<file>.lost-run-<run>-wal` and `<file>.lost-run-<run>-shm`, deletes nothing, names them in the storage

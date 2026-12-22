@@ -77,3 +77,32 @@ def test_a_database_emptied_during_the_run_is_reported_and_reads_are_refused_as_
     finally:
         flight.close()
         gds.stop()
+
+
+def test_a_wait_for_the_outcome_is_refused_before_the_send_when_storage_cannot_be_read(
+    groundkit_bin, dictionary_kept, out
+):
+    """`command-send --wait` reads what is stored of the earlier sends to know which answer is its own. With a
+    storage that refuses the reads it must say so and send nothing: a command sent and then reported as not
+    answered would be sent again."""
+    gds = Gds(groundkit_bin, out, dictionary=dictionary_kept)
+    flight = socket.create_connection(("127.0.0.1", gds.link_port), timeout=5)
+    try:
+        wait_for("the link connected", lambda: gds.client.status()["link"]["state"] == "connected", 10)
+        gds.send(NO_OP)
+        wait_for("the command stored", lambda: stored(gds), 10)
+        os.truncate(os.path.join(gds.run_dir(), "gds.db-wal"), 0)
+        gds.send(NO_OP)
+        wait_for("storage reported as failed", lambda: gds.client.status()["storage"]["state"].startswith("failed"))
+        sent = gds.client.cursor()
+
+        refused = gds.cli("command-send", NO_OP, "--wait", "5", check=False)
+        assert refused.returncode == 1 and refused.stdout == "", refused
+        assert gds.client.cursor() == sent, "no command was recorded"
+        assert "the file was made shorter" in refused.stderr and "was not sent" in refused.stderr, refused
+        # Without a wait nothing stored is read, and the command is sent.
+        gds.cli("command-send", NO_OP)
+        assert gds.client.cursor() == sent + 1
+    finally:
+        flight.close()
+        gds.stop()
