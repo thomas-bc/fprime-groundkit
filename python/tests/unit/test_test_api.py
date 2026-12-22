@@ -534,6 +534,19 @@ def test_a_predicate_of_the_test_itself_may_hold_an_enumeration_of_the_python_gd
     assert api.await_event("Done", [TheirEqualTo(1)], severity=TheirEqualTo(EventSeverity.FATAL), start=None)
 
 
+def test_a_value_that_holds_itself_is_compared_as_any_other(gds, api):
+    colors, names = ["RED"], {}
+    colors.append(colors)
+    names["all"] = [names]
+    gds.event("a.b.Done", {"code": 1})
+    for value in (colors, names):
+        assert api.await_event("Done", [predicates.not_equal_to(value)], start=None)
+        assert api.assert_event_count(0, api.get_event_pred("Done", [value])) == []
+    colors.append(THEIR_CHOICE)
+    with pytest.raises(TypeError, match="'RED'"):
+        api.get_event_pred("Done", [colors])
+
+
 # The pytest plugin of the Python GDS as fprime-gds 4.4 has it: its entry point, the options both plugins declare,
 # its fixtures. tests/cli/test_pytest_plugins.py runs the real one.
 PYTHON_GDS_PLUGIN = """
