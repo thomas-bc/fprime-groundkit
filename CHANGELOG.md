@@ -130,6 +130,8 @@ First version.
 - Releases: one wheel `fprime-groundkit` per platform (Linux x86_64 and aarch64, macOS arm64 and x86_64) with
   `fprime-gk`, the Python client and the pytest fixture, attached to a GitHub release with `SHA256SUMS`. It replaces
   the package of `python/`: `pip install ./python` is now `pip install .`, which builds `fprime-gk` too.
+- A plugin subcommand named `help` or `skill` is refused when it is registered, naming the plugin: the names
+  are the command line's own.
 - Python client `fprime_groundkit`, with the integration-test API and the `fprime_test_api` fixture.
 - `fprime_groundkit` next to `fprime-gds` in one environment: pytest starts (both declared `--dictionary`). The names
   both plugins know are those of `fprime-gds`; `-p no:fprime_test_api` gives them to `fprime_groundkit`.

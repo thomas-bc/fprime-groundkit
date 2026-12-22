@@ -105,6 +105,13 @@ fn duplicate_registrations_fail_naming_both_plugins() {
     assert!(message.contains("plugin \"core\" and plugin \"read\""), "{message}");
     let run: Register = |r| r.add_subcommand(Arc::new(Sub("run")));
     assert!(conflict(P("first", nothing), P("second", run)).contains("plugin \"core\" and plugin \"second\""));
+    // `help` is the command line's own, and `skill` the binary's: neither reaches the parser twice.
+    let help: Register = |r| r.add_subcommand(Arc::new(Sub("help")));
+    let skill: Register = |r| r.add_subcommand(Arc::new(Sub("skill")));
+    for (name, register) in [("help", help), ("skill", skill)] {
+        let message = conflict(P("first", nothing), P("second", register));
+        assert!(message.contains(&format!("subcommand \"{name}\" is registered by both plugin \"core\"")), "{message}");
+    }
 
     // Decoders are built from the configuration, so their rules are checked then.
     let decoder: Register = |r| r.add_decoder(decoder(rule(Some(2), &[])));

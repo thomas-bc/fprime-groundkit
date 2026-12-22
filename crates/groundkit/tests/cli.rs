@@ -164,6 +164,35 @@ fn a_plugin_can_be_disabled_in_the_configuration() {
 }
 
 #[test]
+fn an_option_of_a_disabled_plugin_is_refused_saying_it_is_disabled() {
+    let dir = scratch("disabled-option");
+    std::fs::write(dir.join("off.toml"), "disabled_plugins = [\"comm-uart\"]\n").unwrap();
+    let arguments = ["check", "--config", "off.toml", "--dictionary", DICTIONARY, "--comm-uart-baud", "9600"];
+    let (output, _, stderr) = fprime_gk(&arguments, &dir);
+    assert!(!output.status.success());
+    assert!(
+        stderr.contains("an option of plugin \"comm-uart\" is set and the plugin is in disabled_plugins"),
+        "{stderr}"
+    );
+    // A name no plugin has is said as before.
+    std::fs::write(dir.join("unknown.toml"), "[plugins.nothing]\nlevel = 1\n").unwrap();
+    let (_, _, stderr) = fprime_gk(&["check", "--config", "unknown.toml", "--dictionary", DICTIONARY], &dir);
+    assert!(stderr.contains("[plugins.nothing]: no plugin has this name"), "{stderr}");
+}
+
+#[test]
+fn a_configuration_file_that_does_not_parse_is_reported_on_one_line() {
+    let dir = scratch("syntax");
+    std::fs::write(dir.join("bad.toml"), "comm = \"tcp\"\ndisabled_plugins = \"charts\"\n").unwrap();
+    let (output, _, stderr) = fprime_gk(&["check", "--config", "bad.toml", "--dictionary", DICTIONARY], &dir);
+    assert!(!output.status.success());
+    let error = stderr.lines().find(|line| line.starts_with("error: ")).expect("an error line");
+    assert!(!stderr.contains("\\n"), "{stderr}");
+    assert!(error.contains("line 2, column 20: invalid type: string \"charts\", expected a sequence"), "{stderr}");
+    assert!(error.ends_with("in `disabled_plugins = \"charts\"`"), "{stderr}");
+}
+
+#[test]
 fn disabling_a_plugin_that_another_needs_is_refused_naming_both() {
     let dir = scratch("needed");
     std::fs::write(dir.join("off.toml"), "disabled_plugins = [\"events\"]\n").unwrap();

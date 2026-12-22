@@ -34,6 +34,15 @@ What `fprime-gk` 0.1.0 does not do. Differences from the Python GDS that are del
   is refused, for every subcommand, until `sequences` is in the list too.
 - Plugin code that blocks is not detected while the GDS runs: a decoder or a framing layer that does not return
   stalls the link and may stall the API ([plugins.md](plugins.md#a-handler)). Only the stop is bounded.
+- The options of a plugin named in `disabled_plugins` are still listed by `--help`; giving one is refused.
+- A panic in an adapter or a framing layer while a command is sent is reported as a fault of the plugin that
+  sent (`commands`), not of the adapter or the framing plugin. A panic in a storage while it answers a query
+  closes the HTTP connection without an answer and leaves no `gds.plugin_fault` record. The GDS keeps running
+  in both cases.
+- [plugins.md](plugins.md) has no section on writing an encoder, and shows a storage that wraps the stock
+  one only: `plugins/commands` and `plugins/storage-sqlite` are the models. What that storage and its test use
+  (`MemoryStorage`, `StorageConfig`, `testing::conformance`) is outside the prelude, so outside what
+  "What is stable" promises.
 - The log of the GDS itself goes to the terminal, not to a file.
 - A GDS that a script started with `&` ignores SIGINT, as any such process does: stop it with SIGTERM.
 

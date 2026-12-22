@@ -21,6 +21,8 @@ The project depends on the crate `groundkit` and composes its plugins in a funct
 [dependencies]
 groundkit = { git = "https://github.com/thomas-bc/fprime-groundkit", tag = "v0.1.0" }
 groundkit-framing-ccsds = { git = "https://github.com/thomas-bc/fprime-groundkit", tag = "v0.1.0" }
+# For an adapter (`tokio::net`, `tokio::io`) and for the tests (`#[tokio::test]`):
+tokio = { version = "1", features = ["net", "io-util", "macros", "rt-multi-thread"] }
 ```
 
 The second line is for a project that names something of a stock plugin, as the decoder below does. The crates are
@@ -47,7 +49,9 @@ pub fn gds() -> groundkit::GdsBuilder {
 name of its manifest, `with(plugin)` adds one. `replace(name, plugin)` puts a plugin in the place of a stock one, and `override_decoder(decoder)` replaces
 the stock decoder that has the same match rule. The binary has the command line of `fprime-gk`: `run`, `check`, and
 the subcommands of its plugins. `groundkit::core` re-exports `groundkit-core` and the third-party crates that appear in
-its traits (`axum`, `clap`, `serde_json`, `bytes`, `async_trait`), so a project needs no other line for them.
+its traits (`axum`, `clap`, `serde_json`, `bytes`, `async_trait`), so a project needs no other line for them;
+it names `tokio` itself where its own code uses it. Where an excerpt below is of a stock plugin and says
+`groundkit_core::`, a project writes `groundkit::core::`.
 
 ```
 cargo run -p custom-gds --bin custom-gds -- check --dictionary tests/data/dictionary.json
@@ -81,7 +85,11 @@ The manifest also holds:
 
 - `options`: each `OptionSpec { name, help, default, secret }` of plugin `p` is `--p-name` on the command line,
   `name` under `[plugins.p]` in the configuration file, and `cfg.get("name")` in the plugin. A key the manifest
-  does not declare is refused. `reg.add_option_check` refuses a bad value before anything is opened.
+  does not declare is refused. `cfg.get` gives the text of the value (`Option<String>`), whatever its type in the
+  file; `cfg.parse::<T>("name")` gives a `T` and an error that names the option (without the value when the option
+  is secret), `cfg.parse_optional` the same for an option without a default. `reg.add_option_check(check)` refuses
+  a bad value before anything is opened: `check` is an
+  `Arc<dyn Fn(&PluginConfig, &Startup) -> Result<()> + Send + Sync>`, and `add_option_check` returns nothing.
 - `requires_kinds`, `requires_routes`: the record kinds and route prefixes the plugin cannot work without. The
   GDS refuses to start when one is missing and says which plugin to disable too.
 
@@ -144,7 +152,8 @@ registered with `reg.add_decoder`, which takes a factory: `CameraPlugin::registe
 the option `apid`.
 
 - A match rule is a packet type (the first field of an F Prime packet), metadata set by the framing layers
-  (here the application identifier of the Space Packet), or both. A rule with metadata wins over a packet type
+  (here the application identifier of the Space Packet), or both. A packet type is written
+  `packet_type: Some(PacketType(0x10))`; `PacketType::EVENT` and the like name the ones of F Prime. A rule with metadata wins over a packet type
   alone. Two rules that can take the same packet with equal precedence stop the start, naming both plugins.
 - A decoder may return several records for one packet; `raw` of each is the bytes of that item.
 - An error, or a panic, becomes a `gds.decode_error` record with the reason and the packet. The link goes on.
@@ -173,7 +182,11 @@ impl Handler for FaultyHandler {
 
 `Context` is what a plugin works with: `dictionary`, `records` (publish, query, latest), `uplink` (send a
 request or a packet), `status` (the state and counters of the plugin, and `link()`, the `LinkState` of the flight link), `config` (its options), `run_dir` (the
-log directory of the run: write files under it) and `shutdown`. A handler that panics is reported as a
+log directory of the run: write files under it) and `shutdown`. To send, a handler calls
+`ctx.uplink.send_packet(&packet, &PacketMeta::default(), "my-plugin", true).await`: the encoded packet, the
+metadata for the framing layers, the name recorded as the client, and whether the bytes are kept in the `raw.sent`
+record. It gives the sequence number of that record or a `SendError`, which `?` does not turn into the `Error` of
+a handler: map it (`.map_err(|e| Error::Config(e.to_string()))`) or handle it. A handler that panics is reported as a
 `gds.plugin_fault` record and in the status; the rest of the GDS keeps running, which the example shows with a
 note that says `panic`.
 
@@ -436,7 +449,8 @@ async fn memory_storage_conforms() {
 }
 ```
 
-A storage that keeps its records across starts also runs `persistence_conformance`. The time-out of a commit,
+In a project the first two lines are `use groundkit::core::testing::conformance::storage_conformance;` and
+`use groundkit::core::MemoryStorage;`. A storage that keeps its records across starts also runs `persistence_conformance`. The time-out of a commit,
 the `stored: false` delivery and the gap records are in the pipeline: a storage only returns an error.
 [`plugins/storage-memory`](../plugins/storage-memory/src/lib.rs) is the short one,
 [`plugins/storage-sqlite`](../plugins/storage-sqlite/src/lib.rs) the real one.
