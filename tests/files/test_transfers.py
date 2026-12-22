@@ -125,6 +125,18 @@ def test_files_list_waits_until_a_downlink_is_whole_on_the_ground(gds):
     line = rf"down-\S+  finished  {DOWN_SIZE}/{DOWN_SIZE} bytes  down-source\.bin -> waited-down\.bin  waited-down\.bin\n"
     assert re.fullmatch(line, done.stdout) and done.stderr == "", (done.stdout, done.stderr)
 
+    # A second downlink to the same name: the wait is for it, not for the one that had ended before the
+    # command was sent and is still the latest listed when the wait begins.
+    first = done.stdout.split()[0]
+    gds.send("FileHandling.fileDownlink.SendFile", "down-source.bin", "waited-down.bin")
+    again = gds.cli("files", "list", "--wait", "waited-down.bin", "--timeout", "60")
+    # The file on the ground has another name, and the destination the flight software gave still names it.
+    assert again.stdout.split()[0] != first and again.stdout.endswith("-> waited-down.bin  waited-down.bin.1\n"), (
+        first,
+        again.stdout,
+    )
+    assert " finished " in again.stdout and read(f"{gds.store}/downlink/waited-down.bin.1") == content("down", DOWN_SIZE)
+
     never = gds.cli("files", "list", "--wait", "never.bin", "--timeout", "0.5", check=False)
     said = "Error: the downlink of 'never.bin' did not end within 0.5 seconds: no downlink of this name has started\n"
     assert (never.returncode, never.stdout, never.stderr) == (1, "", said)
