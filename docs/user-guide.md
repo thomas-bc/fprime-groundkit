@@ -208,6 +208,10 @@ fprime-gk events --history --no-follow
 fprime-gk channels --timeout 10 --search CommandsDispatched
 ```
 
+`events` and `channels` print in the order of the flight times, as far as 1000 items reach: the stored history is
+printed while it is read, so an item that arrived after more than 1000 printable items of later flight times
+is printed after them. With `--json`, `seq` gives the order of arrival.
+
 ### On files
 
 | Subcommand | Does |

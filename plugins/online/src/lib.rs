@@ -174,20 +174,21 @@ impl Subcommand for Records {
                 .ok_or_else(|| Error::Server("the cursor has no sequence number".into()))?;
             let mut after = if args.get_flag("history") { 0 } else { now };
             let shown = std::cell::Cell::new(false);
+            // The filter is applied before a record is held for ordering; only what it keeps is printed.
+            let accepts = |record: &Value| filter.accepts(&Item::from_record(record), json);
             let mut on_record = |record: &Value| {
-                let item = Item::from_record(record);
-                let accepted = filter.accepts(&item, json);
-                if accepted {
-                    shown.set(true);
-                    print(&item, json);
-                }
-                accepted
+                shown.set(true);
+                print(&Item::from_record(record), json);
             };
             if args.get_flag("no-follow") {
-                api::history(&api, self.kind, &mut after, Some(now), &mut on_record).await?;
+                api::history(&api, self.kind, &mut after, Some(now), &accepts, &mut on_record).await?;
                 return Ok(ExitCode::SUCCESS);
             }
-            let follow = api::follow(&api, self.kind, &mut after, timeout.is_some(), &mut on_record);
+            let mut taken = |record: &Value| {
+                on_record(record);
+                true
+            };
+            let follow = api::follow(&api, self.kind, &mut after, timeout.is_some(), &accepts, &mut taken);
             let limit = async {
                 match timeout {
                     Some(limit) => tokio::time::sleep(limit).await,
@@ -382,7 +383,7 @@ async fn outcome(api: &Client, sent: &Value, limit: std::time::Duration) -> Resu
     let before = at.to_string();
     // The record of the send, once it is stored.
     let (mut this, mut record) = (at - 1, Value::Null);
-    api::follow(api, kinds::COMMAND, &mut this, true, &mut |stored: &Value| {
+    api::follow(api, kinds::COMMAND, &mut this, true, &|_| true, &mut |stored: &Value| {
         record = stored.clone();
         true
     })
@@ -410,10 +411,9 @@ async fn outcome(api: &Client, sent: &Value, limit: std::time::Duration) -> Resu
         }
     }
     let mut found = Value::Null;
-    api::follow(api, kinds::EVENT, &mut at, true, &mut |event: &Value| {
-        if opcode_of(event) != Some(opcode) {
-            return false;
-        }
+    // Counted in the order given, of flight times: only the events of this opcode are held for it.
+    let answers = |event: &Value| opcode_of(event) == Some(opcode);
+    api::follow(api, kinds::EVENT, &mut at, true, &answers, &mut |event: &Value| {
         if ahead > 0 {
             ahead -= 1;
             return false;
