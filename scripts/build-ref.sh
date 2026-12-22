@@ -72,6 +72,22 @@ cfdp)
     sed -i 's/\(commsFileBuffCount *= *\)30/\1130/; s/\(comQueue *= *\)50/\1200/' \
         "$work/Svc/Subtopologies/ComCcsds/ComCcsdsConfig/ComCcsdsConfig.fpp"
     sed -i 's/\(cfdpManager *= *\)30/\1200/' "$work/Svc/Subtopologies/FileHandlingCfdp/FileHandlingCfdpConfig/FileHandlingCfdpConfig.fpp"
+    # `sed` says nothing of an edit that found no text to change: each one is looked for.
+    edited() {
+        grep -q -- "$1" "$2" && return
+        echo "build-ref.sh: no \"$1\" in ${2#"$work"/} after the edits for CFDP: F Prime has changed there" >&2
+        exit 1
+    }
+    for text in "$cfdp.run1Hz" "$cfdp.dataOut\[0\]" "$cfdp.dataReturnIn\[0\]" "$cfdp.dataIn\[0\]" \
+        "$cfdp.dataInReturn\[0\]" "$cfdp.fileIn" "$cfdp.fileDoneOut" "FileHandlingCfdp.fileManager.schedIn" \
+        "$cfdp.bufferAllocate\[0\] -> " "$cfdp.bufferDeallocate\[0\] -> "; do
+        edited "$text" "$top/topology.fpp"
+    done
+    edited "$cfdp.ChannelTelemetry" "$top/RefPackets.fppi"
+    edited "$cfdp.PRM_" "$top/RefPackets.fppi"
+    edited "commsFileBuffCount *= *130" "$work/Svc/Subtopologies/ComCcsds/ComCcsdsConfig/ComCcsdsConfig.fpp"
+    edited "comQueue *= *200" "$work/Svc/Subtopologies/ComCcsds/ComCcsdsConfig/ComCcsdsConfig.fpp"
+    edited "cfdpManager *= *200" "$work/Svc/Subtopologies/FileHandlingCfdp/FileHandlingCfdpConfig/FileHandlingCfdpConfig.fpp"
     ;;
 *)
     echo "build-ref.sh: the variant is ccsds, fprime or cfdp, not \"$variant\"" >&2
