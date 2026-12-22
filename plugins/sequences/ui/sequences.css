@@ -1,6 +1,6 @@
 /* The Sequences tab. Colours are the variables of the page shell. */
 groundkit-sequences .CodeMirror {
-  height: 26em; border: 1px solid var(--border); color: inherit; background: var(--page);
+  height: 26em; border: 1px solid var(--control-border); border-radius: var(--radius); color: inherit; background: var(--page);
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12.5px;
 }
 groundkit-sequences .CodeMirror-gutters { background: var(--head); border-right: 1px solid var(--border); }
@@ -15,7 +15,7 @@ groundkit-sequences .CodeMirror .cm-number { color: var(--number); }
 .CodeMirror-lint-marker-error { width: 10px; height: 10px; margin: 3px 2px; border-radius: 50%; background: var(--bad); cursor: pointer; }
 .CodeMirror-lint-mark-error { text-decoration: underline wavy var(--bad); }
 .CodeMirror-lint-tooltip {
-  position: fixed; z-index: 100; max-width: 600px; padding: 2px 6px; border: 1px solid var(--border); border-radius: 2px;
+  position: fixed; z-index: 100; max-width: 600px; padding: 2px 6px; border: 1px solid var(--border); border-radius: var(--radius);
   background: var(--panel); color: var(--text); white-space: pre-wrap; font-size: 12.5px;
 }
 .CodeMirror-hints { z-index: 100; font-size: 12.5px; border-color: var(--border); background: var(--page); }
