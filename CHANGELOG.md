@@ -14,6 +14,8 @@ First version.
 - `--deployment` finds the dictionary and starts the flight application; `--app`, `--no-app`, `--open`.
 - Adapters `tcp-server`, `tcp-client`, `udp`, `uart`; framing profiles `ccsds`, `ccsds-space-packet`, `fprime`.
 - The link and the page listen on this machine only by default.
+- A dictionary of F Prime v3 (by its `frameworkVersion`) gives a packet type field of 4 bytes; an
+  XML dictionary is refused by that name.
 - Records stored in SQLite, one database per run or one across runs (`--database`), with migration, retention
   by run and a free-space warning; `--storage memory`.
 - `--replay` serves the runs of a database without a link.

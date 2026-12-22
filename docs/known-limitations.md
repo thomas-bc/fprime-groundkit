@@ -16,6 +16,8 @@ What `fprime-gk` 0.1.0 does not do. Differences from the Python GDS that are del
 ## Running
 
 - `fprime-gk run --deployment` starts one application. It does not read `settings.ini` and has no `--root`.
+- The XML dictionary of F Prime before v3.5 is not read. F Prime v3.5 and v3.6 were tried with one project
+  only (the LED blinker workshop at `v3.6.0`: commands, events, channels, files both ways).
 - `disabled_plugins`, `framing_layers` and `[tab_order]` can be set in the configuration file only.
 - The `tcp-server` adapter keeps listening while the link is disabled.
 - The size of a dictionary is bounded by two constants, not options: one type expands to at most 100,000
