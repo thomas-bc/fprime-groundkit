@@ -37,6 +37,7 @@ subcommand or an option the command line does not have.
   [docs/migrating-from-fprime-gds.md](docs/migrating-from-fprime-gds.md).
 - Layout, checks and dependency rules in full: [CONTRIBUTING.md](CONTRIBUTING.md),
   [docs/architecture.md](docs/architecture.md). What is missing: [docs/known-limitations.md](docs/known-limitations.md).
+- Reviewing a pull request: [docs/reviewing.md](docs/reviewing.md).
 
 ## Checks
 

@@ -51,6 +51,7 @@ The workflow (`.github/workflows/check.yml`) runs `fast`, `ref` and a build with
 on every pull request and every push to `main`. Each night, and on request, it runs `compare` and `deep`: the
 property test of the framing layers with a hundred thousand cases instead of 256
 (`PROPTEST_CASES=100000 cargo test --locked --release -p groundkit --test hostile`).
+What a reviewer checks on a pull request is in [docs/reviewing.md](docs/reviewing.md).
 
 `cargo deny check` is part of `scripts/check.sh fast` and of nothing else: it reads the advisory database from
 the network, which `cargo test` must not need. `fast` also writes the licence texts of the crates with
