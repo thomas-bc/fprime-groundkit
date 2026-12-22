@@ -90,6 +90,11 @@ First version.
   take gigabytes of memory.
 - `GET /api/v1/data-products` lists every product of the run; it listed 10,000 at most.
 - Decoding a data product for one client no longer delays the answers to the others.
+- A telemetry packet with a channel that does not decode keeps its other channels; that channel is one
+  `gds.decode_error` record. A packet whose values are not the size of its channels in the dictionary is a
+  decode error, and a dictionary with several packet sets is a warning of the status: the first is used.
+- An event, channel or telemetry packet identifier beyond 32 bits is a decode error; it was read as the
+  identifier of its low 32 bits.
 - The time base and the time context of a flight time are kept up to 32 bits (`FwTimeBaseStoreType`,
   `FwTimeContextStoreType`); a value beyond 32 bits is a decode error, and a data product with such a value
   is listed as not valid, with that error.
@@ -298,6 +303,7 @@ First version.
   member was ignored, so `"dry_run": true` in the body sent the command (a dry run is `?dry_run=true`).
 - A JSON `true` or `false` for an integer or float argument is refused (`POST /commands` 422, `seqgen`,
   `prm-write`), as `command-send` refuses the word; it was sent as 1 or 0.
+- `Dictionary::packet_sets` names the telemetry packet sets of the dictionary.
 - `GET /api` lists the API versions served; `/version` has `revision`; `from` and `to` take ISO 8601.
 - A plugin route prefix is one segment of `a-z`, `0-9`, `-` that is no core route; record kinds under `gds.`
   and `raw.` are the core's.

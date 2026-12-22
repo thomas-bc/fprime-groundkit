@@ -55,7 +55,8 @@ Options that do not exist, with the reason:
 - `--log-directly`, `--log-prefix`, `--disable-data-logging`, `--log-to-stdout`, `--log-level-gds`: every run
   has one directory, records are always stored, and the GDS logs to the terminal.
 - `--no-clear-history`: the history is stored and every client reads it from where it wants.
-- `--packet-spec`, `--packet-set-name`: packets are read from the JSON dictionary.
+- `--packet-spec`, `--packet-set-name`: packets are read from the JSON dictionary, from its first packet set
+  ([known limitations](known-limitations.md#running)).
 - `--keepalive-interval`: the GDS writes only frames to the link. `fprime-gds` writes a keep-alive text to
   find out that a peer has left; `fprime-gk` finds it by reading the socket.
 - `--uart-skip-port-check`: not needed, the device is opened as named, a pseudo-terminal included.
