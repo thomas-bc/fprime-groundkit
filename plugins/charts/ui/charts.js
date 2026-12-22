@@ -1,6 +1,7 @@
 // The Charts tab, after the chart display of the Python GDS page: one channel per chart, chosen
 // from the numeric channels of the dictionary (array elements and structure members by path),
-// plotted from the moment it is chosen on an axis that scrolls with the workstation clock. The view
+// plotted from the moment it is chosen on an axis that scrolls with the clock of the GDS, or that ends at the
+// newest sample when the flight time is not that of this clock. The view
 // of a chart changes as on that page: ALT and the wheel, or ALT and a dragged selection, zoom;
 // SHIFT and a drag pan; `Reset Zoom` gives the first view back; `Lock Scale` gives every chart the
 // time range of the one that is changed.
@@ -33,11 +34,16 @@ export function entries(type, prefix) {
   return walk(type, prefix).sort();
 }
 
+// What a sample holds for an entry of its channel, as the record gives it: a 64-bit integer is text there.
+function held(record, entry) {
+  const keys = entry.slice(record.body.name.length + 1);
+  return keys ? keys.split(".").reduce((v, k) => (v === null || v === undefined ? v : v[k]), record.body.value)
+    : record.body.value;
+}
+
 // The number a sample holds for an entry of its channel; null when it holds none.
 function number(record, entry) {
-  const keys = entry.slice(record.body.name.length + 1);
-  const value = keys ? keys.split(".").reduce((v, k) => (v === null || v === undefined ? v : v[k]), record.body.value)
-    : record.body.value;
+  const value = held(record, entry);
   const y = typeof value === "string" ? Number(value) : value;
   return typeof y !== "number" || Number.isNaN(y) ? null : y;
 }
@@ -87,7 +93,7 @@ class ChartsTab extends LitElement {
     this.unknown = [];
     this.uncharted = [];
     this.views = new Map(); // chart id -> {x, y}: the ranges chosen by zoom and pan; none is the first view
-    this.data = new Map(); // chart id -> [{x, y}], the samples received since the channel was chosen
+    this.data = new Map(); // chart id -> [{x, y, text}], the samples received since the channel was chosen; `text` is the value as the record gives it
     this.drawn = new Map(); // chart id -> Chart
     this.names = [];
     this.channels = new Map(); // channel name -> its entries
@@ -126,9 +132,14 @@ class ChartsTab extends LitElement {
       if (!paths.includes(chart.selected)) continue;
       const y = number(record, chart.selected);
       if (y === null) continue;
-      const x = chart.mode === "ert" ? Date.parse(record.ground_time) : flightMillis(record);
+      const received = Date.parse(record.ground_time);
+      const x = chart.mode === "ert" ? received : flightMillis(record);
+      // A flight time that is not the time of day (a time base other than the workstation clock, 2), or that is
+      // further from the ground time than the axis shows, cannot be placed against the clock of the GDS.
+      const apart = chart.mode === "realtime" && (record.flight_time.base !== 2 || Math.abs(x - received) > SHOWN);
+      if (apart !== Boolean(chart.apart)) this.charts = this.charts.map((c) => (c.id === chart.id ? { ...c, apart } : c));
       const data = this.data.get(chart.id);
-      data.push({ x, y });
+      data.push({ x, y, text: String(held(record, chart.selected)) });
       // A paused or an anchored chart drops nothing by age: it keeps the newest samples up to this count.
       if (data.length > KEEP) data.splice(0, data.length - KEEP);
       this.show(chart);
@@ -138,10 +149,11 @@ class ChartsTab extends LitElement {
   change(chart, values) {
     const changed = { ...chart, ...values };
     // The picture of a paused chart stays at the time of the pause.
-    if ("paused" in values) changed.frozen = this.gds.clock.now();
+    if ("paused" in values) changed.frozen = this.now({ ...chart, paused: false });
     this.charts = this.charts.map((c) => (c === chart ? changed : c));
     // Another channel or another time: the chart starts again, empty.
     if ("selected" in values || "mode" in values) {
+      changed.apart = false;
       this.discard(chart.id);
       if (changed.selected) this.listen();
     }
@@ -158,12 +170,17 @@ class ChartsTab extends LitElement {
   // With `Lock Scale`, Pause stops and starts every chart, as on the Python GDS page.
   pause(chart) {
     const paused = !chart.paused;
-    const frozen = this.gds.clock.now();
-    this.charts = this.charts.map((c) => (c === chart || (this.locked && c.selected) ? { ...c, paused, frozen } : c));
+    const clock = this.gds.clock.now();
+    this.charts = this.charts.map((c) => (
+      c === chart || (this.locked && c.selected) ? { ...c, paused, frozen: this.now({ ...c, paused: false }, clock) } : c));
   }
 
-  now(chart) {
-    return chart.paused ? chart.frozen : this.gds.clock.now();
+  // The present of a chart, where its scrolling axis ends: the clock of the GDS; the newest sample when the
+  // flight time is apart from that clock, as for the `chart` widget of the Dashboard; the time of the pause.
+  now(chart, clock = this.gds.clock.now()) {
+    if (chart.paused) return chart.frozen;
+    const data = this.data.get(chart.id);
+    return chart.apart && data && data.length ? data[data.length - 1].x : clock;
   }
 
   // The ranges of a chart become these; a time range is kept as a distance to the present on a scrolling axis,
@@ -195,7 +212,10 @@ class ChartsTab extends LitElement {
     for (const chart of this.charts) {
       if (chart === leader || !this.drawn.has(chart.id)) continue;
       if (chosen) {
-        this.view(chart, { x: [min, max] }, false);
+        // Two scrolling charts whose presents differ share the distance to the present, not the times.
+        const clock = this.gds.clock.now();
+        const moved = leader.mode === "anchored" || chart.mode === "anchored" ? 0 : this.now(chart, clock) - this.now(leader, clock);
+        this.view(chart, { x: [min + moved, max + moved] }, false);
       } else if ((this.views.get(chart.id) || {}).x) {
         // The leader is on its first view (after `Reset Zoom`): so are the others, not on a copy of its range.
         delete this.views.get(chart.id).x;
@@ -313,9 +333,10 @@ class ChartsTab extends LitElement {
     this.download(new Blob([text], { type: "text/plain" }), "current-charts.txt");
   }
 
-  // The samples the chart holds, one per line: the time of its axis (UTC) and the value.
+  // The samples the chart holds, one per line: the time of its axis (UTC) and the value as the record gives
+  // it, not the number plotted, which is rounded beyond 2^53.
   exportData(chart) {
-    const lines = this.data.get(chart.id).map((point) => `${new Date(point.x).toISOString()},${point.y}`);
+    const lines = this.data.get(chart.id).map((point) => `${new Date(point.x).toISOString()},${point.text}`);
     this.download(new Blob([["time,value", ...lines, ""].join("\n")], { type: "text/csv" }), `${chart.selected}.csv`);
   }
 
@@ -356,14 +377,14 @@ class ChartsTab extends LitElement {
     }
   }
 
-  // Samples older than the data window are dropped; the scrolling axis ends at the present (by the clock of
-  // the GDS, not the one of this computer), or where zoom and
+  // Samples older than the data window are dropped; the scrolling axis ends at the present of the chart
+  // (`now`: by the clock of the GDS, not the one of this computer), or where zoom and
   // pan have put it. A paused chart is drawn again only when its view is changed.
   show(chart, now = this.gds.clock.now(), changed = false) {
     chart = this.charts.find((c) => c.id === chart.id) || chart;
     const drawn = this.drawn.get(chart.id);
     if (!drawn || (chart.paused && !changed)) return;
-    if (chart.paused) now = chart.frozen;
+    now = this.now(chart, now);
     const data = this.data.get(chart.id);
     const scrolling = chart.mode !== "anchored";
     if (scrolling && !chart.paused) {
@@ -459,6 +480,7 @@ class ChartsTab extends LitElement {
             <button class="chart-export-image" ?disabled=${!chart.selected} title="Save the picture of the chart as PNG"
               @click=${() => this.exportImage(chart)}>Export Image</button>
           </div>
+          ${chart.apart ? html`<p class="note chart-apart">The flight time of these samples is not the time of the GDS clock: the chart ends at its newest sample, not at the present. Earth Received Time plots them by their time of arrival.</p>` : ""}
           ${chart.selected ? html`<div class="chart-area"><canvas data-chart=${chart.id}></canvas></div>` : ""}
           </div>
         </div>`)}`;

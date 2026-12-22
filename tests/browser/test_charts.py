@@ -87,6 +87,63 @@ def test_the_present_of_a_chart_is_the_one_of_the_gds_not_the_one_of_the_browser
     assert 0 <= float(drawn["now"]) + 2000 - received < 10000, (drawn, sample["ground_time"])
 
 
+def test_a_flight_time_that_is_not_the_time_of_day_is_plotted_up_to_its_newest_sample(page, charts, gds):
+    """Flight software without a clock set stamps its samples with the seconds since it started (time base 1):
+    by the clock of the GDS they are decades old. The chart then ends at its newest sample, and says so."""
+    charts.locator(".chart-channel").first.select_option(COUNTER)
+    canvas = charts.locator("canvas")
+    expect(canvas).to_have_count(1)
+    # The chart gets the samples given here alone: a late one of the flight software would be of the present.
+    page.evaluate('() => { const tab = document.querySelector("charts-tab"); tab.stop(); tab.stop = () => {}; }')
+    note = charts.locator(".chart-apart")
+    expect(note).to_have_count(0)
+    accept = """([name, base, seconds]) => {
+        const at = seconds === null ? gds.clock.now() / 1000 : seconds < 0 ? gds.clock.now() / 1000 + seconds : seconds;
+        document.querySelector("charts-tab").accept({
+            kind: "fprime.channel", seq: "1", ground_time: new Date(gds.clock.now()).toISOString(),
+            flight_time: { base, context: 0, seconds: Math.floor(at), microseconds: 0 }, body: { name, value: 5 } });
+        return { ...document.querySelector("charts-tab canvas").dataset }; }"""
+    drawn = page.evaluate(accept, [COUNTER, 1, 100])
+    assert drawn["points"] == "1", "the sample was dropped"
+    assert (float(drawn["from"]), float(drawn["to"])) == (40000, 100000), drawn
+    expect(note).to_contain_text("the chart ends at its newest sample")
+    # The axis follows the newest sample, and the data window (an hour) is measured from it.
+    drawn = page.evaluate(accept, [COUNTER, 1, 200])
+    assert drawn["points"] == "2" and float(drawn["to"]) == 200000, drawn
+    drawn = page.evaluate(accept, [COUNTER, 1, 3750])
+    assert drawn["points"] == "2" and float(drawn["to"]) == 3750000, drawn
+    # Paused, the picture stays where it was; resumed, it ends at the newest sample again.
+    pause = charts.locator(".chart-pause").first
+    pause.click()
+    expect(pause).to_have_text("Resume")
+    assert float(page.evaluate(accept, [COUNTER, 1, 3760])["to"]) == 3750000
+    pause.click()
+    expect(pause).to_have_text("Pause")
+    wait_for("the axis at the newest sample", lambda: float(canvas.get_attribute("data-to")) == 3760000)
+    # With `Lock Scale`, a chart that ends at the present takes the distance to the present, not the times.
+    charts.locator("#chart-add").click()
+    charts.locator(".chart-channel").nth(1).select_option(f"{array_channel(gds)[1]}.1")
+    expect(canvas).to_have_count(2)
+    charts.locator("#chart-lock").click()
+    views = page.evaluate("""() => { const tab = document.querySelector("charts-tab");
+        tab.view(tab.charts[0], { x: [3730000, 3750000] });
+        return [...tab.querySelectorAll("canvas")].map((c) => [c.dataset.from - c.dataset.now, c.dataset.to - c.dataset.now]); }""")
+    assert all(abs(low + 30000) < 1 and abs(high + 10000) < 1 for low, high in views) and len(views) == 2, views
+    charts.locator(".chart-reset").first.click()
+    charts.locator("#chart-lock").click()
+    charts.locator(".chart-remove").nth(1).click()
+    expect(canvas).to_have_count(1)
+    wait_for("the first chart drawn again, on its first view", lambda: canvas.get_attribute("data-zoomed") == "false")
+    # The time of day of a clock that is two hours late is no nearer to the present of the GDS.
+    drawn = page.evaluate(accept, [COUNTER, 2, -7200])
+    assert drawn["points"] == "1" and float(drawn["to"]) == float(drawn["now"]) < float(page.evaluate("gds.clock.now()")) - 7000000, drawn
+    expect(note).to_have_count(1)
+    # A sample of the present: the chart ends at the clock of the GDS, as before, and the line leaves.
+    drawn = page.evaluate(accept, [COUNTER, 2, None])
+    assert drawn["points"] == "1" and abs(float(drawn["to"]) - float(page.evaluate("gds.clock.now()"))) < 10000, drawn
+    expect(note).to_have_count(0)
+
+
 @pytest.fixture
 def two_charts(page, charts, gds):
     """The command counter in the first chart and an element of an array in the second, each with a point."""
@@ -250,6 +307,22 @@ def test_export_gives_the_points_as_csv_and_the_chart_as_png(page, charts, two_c
         charts.locator(".chart-export-image").first.click()
     assert download.value.suggested_filename == f"{COUNTER}.png"
     assert open(download.value.path(), "rb").read(8) == b"\x89PNG\r\n\x1a\n"
+
+
+def test_export_gives_a_64_bit_value_as_the_record_holds_it(page, charts, gds):
+    """A 64-bit integer beyond 2^53 is text in the record, and no number of the page holds it."""
+    name, command, value = "Ref.typeDemo.ScalarU64Ch", "Ref.typeDemo.SEND_SCALARS", "9007199254740993"
+    charts.locator(".chart-channel").first.select_option(name)
+    canvas = charts.locator("canvas")
+    expect(canvas).to_have_count(1)
+    members = {member: "1" for member in "i8 i16 i32 i64 u8 u16 u32 f32 f64".split()}
+    gds.client.send_command(command, {"scalar_input": {**members, "u64": value}})
+    wait_for("a point in the chart", lambda: points(canvas))
+    assert samples(gds, name)[-1]["body"]["value"] == value, samples(gds, name)[-1]
+    with page.expect_download() as download:
+        charts.locator(".chart-export-data").first.click()
+    lines = open(download.value.path()).read().splitlines()
+    assert [line.split(",")[1] for line in lines[1:]] == [value], lines
 
 
 def test_load_gives_a_chart_per_known_channel_of_the_file_and_names_the_others(page, charts, two_charts, gds):
