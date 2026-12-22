@@ -1,14 +1,15 @@
 name: check
 
-# One job per level of scripts/check.sh. `fast` and `ref` run on every push; `compare` (against the
-# Python GDS) runs each night and on request, and gates no change. GitHub starts a schedule only from
-# the workflow file of the default branch: on any other branch `compare` runs on request only
-# (`gh workflow run check.yml --ref <branch>`).
+# One job per level of scripts/check.sh, and two small ones. `fast`, `msrv` and `ref` run on every pull
+# request and on every push to main, and are the ones a change must pass. `compare` (against the Python
+# GDS) and `deep` (the property test of the framing layers, with many more cases) run each night and on
+# request (`gh workflow run check.yml --ref <branch>`), and gate no change.
 #
-# Actions are pinned by commit, with the release in a comment; .github/dependabot.yml moves them once this
-# is the default branch (CONTRIBUTING.md).
+# Actions are pinned by commit, with the release in a comment; .github/dependabot.yml moves them
+# (CONTRIBUTING.md).
 on:
   push:
+    branches: [main]
   pull_request:
   schedule:
     - cron: "17 7 * * *"
@@ -19,11 +20,12 @@ permissions:
 
 concurrency:
   group: check-${{ github.ref }}
-  cancel-in-progress: true
+  # A new push to a pull request replaces the run of the one before; every commit of main is checked.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   fast:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -65,7 +67,7 @@ jobs:
 
   # The oldest toolchain the workspace says it builds with (`rust-version` of Cargo.toml).
   msrv:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -76,7 +78,7 @@ jobs:
           cargo "+$version" check --workspace --all-targets --locked
 
   ref:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -125,9 +127,23 @@ jobs:
           path: target/check
           retention-days: 7
 
+  # What a fuzzer would be given, with the test that is there: no framing layer panics or grows its input,
+  # whatever bytes the link delivers. 256 cases in `fast`, a hundred thousand here, new ones every night.
+  deep:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Rust (rust-toolchain.toml)
+        run: rustup show active-toolchain || rustup toolchain install
+      - run: cargo test --locked --release -p groundkit --test hostile
+        env:
+          PROPTEST_CASES: 100000
+
   compare:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

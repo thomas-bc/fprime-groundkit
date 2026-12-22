@@ -46,6 +46,11 @@ for the tests of the page that need no flight software; `ref` and
 `FPRIME=<checkout>` names one that has its virtual environment in `fprime-venv`. The script fails when a check
 leaves a file in the tree or a process running.
 
+The workflow (`.github/workflows/check.yml`) runs `fast`, `ref` and a build with the oldest supported toolchain
+on every pull request and every push to `main`. Each night, and on request, it runs `compare` and `deep`: the
+property test of the framing layers with a hundred thousand cases instead of 256
+(`PROPTEST_CASES=100000 cargo test --locked --release -p groundkit --test hostile`).
+
 `cargo deny check` is part of `scripts/check.sh fast` and of nothing else: it reads the advisory database from
 the network, which `cargo test` must not need. `fast` also writes the licence texts of the crates with
 `cargo about` and fails when [THIRD_PARTY_RUST.txt](THIRD_PARTY_RUST.txt) is not that file

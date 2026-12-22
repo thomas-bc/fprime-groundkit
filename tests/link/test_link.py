@@ -13,24 +13,6 @@ from lib.gds import CHANNEL, EVENT, Gds, start_ref
 from lib.process import stop, wait_for
 
 VERSION_EVENTS = (0x1003000, 0x1003001)
-IDLE_APID, EVENT_PACKET = 0x7FF, b"\x00\x02"
-
-
-def event_ids(stream, frame_size):
-    """The identifiers of the event packets in a stream of TM frames, in order."""
-    found = []
-    for frame in wire.frames(stream, "ccsds", frame_size):
-        at, end = 6, frame_size - 2
-        while at + 6 <= end:
-            apid = int.from_bytes(frame[at:at + 2], "big") & 0x7FF
-            size = int.from_bytes(frame[at + 4:at + 6], "big") + 1
-            if apid == IDLE_APID:
-                break
-            data = frame[at + 6:at + 6 + size]
-            if data[:2] == EVENT_PACKET:
-                found.append(int.from_bytes(data[2:6], "big"))
-            at += 6 + size
-    return found
 
 
 @pytest.mark.parametrize("start", range(8))
@@ -49,7 +31,7 @@ def test_raw_log_and_events_are_the_bytes_ref_wrote(groundkit_bin, ref_bin, dict
                             for line in open(path) if line.split()[1] == "recv")
         wait_for("the raw log", lambda: len(raw()) >= len(wire_bytes), 10)
         assert raw() == wire_bytes, f"the raw log has {len(raw())} bytes, Ref wrote {len(wire_bytes)}"
-        sent = event_ids(wire_bytes, frame_size)
+        sent = wire.event_ids(wire_bytes, "ccsds", frame_size)
         wait_for("the event records", lambda: len(gds.records(EVENT, after_seq=0)) >= len(sent), 10)
         assert [r["id"] for r in gds.records(EVENT, after_seq=0)] == sent
         with open(f"{out}/ref.log", errors="replace") as file:
