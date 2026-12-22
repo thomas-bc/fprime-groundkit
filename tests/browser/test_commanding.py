@@ -12,8 +12,11 @@ from lib.process import wait_for
 from pages import HTML, NO_OP, NO_OP_STRING, TEST_CMD, choose, dispatched_since, events_named, flown, rows, run, settled, show
 
 
-def last_command(gds):
-    return gds.records(COMMAND)[-1]
+def stored(page, gds):
+    """The record of the command the page says it sent, once stored: the last one stored may be of a command before."""
+    expect(page.locator("#command-message")).to_contain_text("sent (record")
+    seq = re.search(r"sent \(record (\d+)\)", page.text_content("#command-message")).group(1)
+    return wait_for("the command", lambda: next((r for r in gds.records(COMMAND) if r["seq"] == seq), None), 10)
 
 
 def typed(page, gds, values):
@@ -26,10 +29,7 @@ def typed(page, gds, values):
     expect(page.locator("#command-message")).to_be_visible()
     if "error-text" in (page.get_attribute("#command-message", "class") or ""):
         return shown, None
-    # The record the page names: the last one may be of a refusal before, stored after its answer.
-    seq = re.search(r"sent \(record (\d+)\)", page.text_content("#command-message")).group(1)
-    record = wait_for("the command", lambda: next((r for r in gds.records(COMMAND) if r["seq"] == seq), None), 10)
-    return shown, base64.b64decode(record["raw"])
+    return shown, base64.b64decode(stored(page, gds)["raw"])
 
 
 def listed(page):
@@ -130,7 +130,7 @@ def test_a_command_string_for_the_command_shown_fills_the_form_it_is_sent_from(p
         expect(page.locator('[data-arg="arg1"]')).to_have_value("")
 
 
-def test_the_command_string_shows_the_numbers_that_are_sent(page, gds):
+def test_the_command_string_shows_the_numbers_that_are_stored(page, gds):
     """`0x10` and `1_000` are numbers for the GDS: the line showed `0` and `1` while 16 and 1000 were sent."""
     send_test_command(page)
     for arg1, arg3, sent in (("0x10", "1_00", (16, 100)), ("1_000", "0X10", (1000, 16)), ("-0b101", "+0o17", (-5, 15))):
@@ -145,10 +145,8 @@ def test_the_command_string_shows_the_numbers_that_are_sent(page, gds):
         expect(page.locator('[data-arg="arg1"]')).to_have_value(arg1)
         expect(page.locator('[data-arg="arg3"]')).to_have_value(arg3)
         expect(page.locator("#command-string")).to_have_value(line)
-        before = last_command(gds)["seq"]
         page.click("#command-send")
-        wait_for("the command", lambda: last_command(gds)["seq"] != before, 10)
-        assert base64.b64decode(last_command(gds)["raw"]).endswith(struct.pack(">ifB", sent[0], 2.5, sent[1]))
+        assert base64.b64decode(stored(page, gds)["raw"]).endswith(struct.pack(">ifB", sent[0], 2.5, sent[1]))
 
 
 def test_a_boolean_nobody_touched_is_not_sent_and_an_array_keeps_its_elements(page, gds):
@@ -189,7 +187,7 @@ def test_the_tooltip_of_an_argument_is_its_type_and_description_and_an_enum_is_a
     expect(page.locator("#command-message")).to_contain_text("SET_EVENT_FILTER sent")
 
 
-def test_a_string_longer_than_its_type_is_refused_and_an_empty_one_is_sent(page, gds):
+def test_a_string_longer_than_its_type_is_refused_and_an_empty_one_is_stored(page, gds):
     choose(page, NO_OP_STRING)
     page.fill("[data-arg=arg1]", "x" * 60)
     sent = len(flown(gds))
@@ -252,16 +250,14 @@ def test_a_32_bit_float_is_shown_in_the_history_as_it_was_typed(page, gds):
     digits of the 64-bit number that carries them. What is sent, and sent again, is the same value."""
     page.fill("#command-string", "Ref.SG1.Settings, 1, 0.1, -3.4e38, SINE")
     page.press("#command-string", "Enter")
-    before = len(gds.records(COMMAND))
     page.click("#command-send")
-    wait_for("the command", lambda: len(gds.records(COMMAND)) > before, 10)
-    first = last_command(gds)
+    first = stored(page, gds)
     assert base64.b64decode(first["raw"]).endswith(struct.pack(">IffI", 1, 0.1, -3.4e38, 2)), first
     expect(page.locator("#command-history tbody tr:first-child td[data-col=string]")).to_have_text(
         "Ref.SG1.Settings, 1, 0.1, -3.4e+38, SINE")
     page.click("#command-history tbody tr:first-child button[data-action=resend]")
-    wait_for("the command sent again", lambda: last_command(gds)["seq"] != first["seq"], 10)
-    assert last_command(gds)["raw"] == first["raw"], (first, last_command(gds))
+    again = stored(page, gds)
+    assert again["seq"] != first["seq"] and again["raw"] == first["raw"], (first, again)
 
 
 def test_a_command_the_gds_refuses_has_a_history_row(page, gds):
@@ -339,7 +335,7 @@ def test_resend_pressed_twice_sends_the_command_once(page, gds):
     expect(row.locator("[data-action=resend]")).to_be_enabled()
 
 
-def test_a_float_its_field_cannot_show_is_refused_or_shown_as_the_value_sent(page, gds):
+def test_a_float_its_field_cannot_show_is_refused_or_shown_as_the_value_stored(page, gds):
     """A number input holds no `inf`, `nan`, `+1.5` or `5.`: the field was empty and unmarked, and Send sent the
     text of the Command String. The first two are refused with the field marked, from the line and from a
     history row; the others are written as the same value."""
@@ -386,10 +382,8 @@ def test_a_float_its_field_cannot_show_is_refused_or_shown_as_the_value_sent(pag
         expect(field).to_have_value(shown)
         expect(field).not_to_have_class(re.compile("invalid"))
         expect(page.locator("#command-string")).to_have_value(f"{TEST_CMD}, 1, {shown}, 3")
-        before = last_command(gds)["seq"]
         page.click("#command-send")
-        wait_for("the command", lambda: last_command(gds)["seq"] != before, 10)
-        assert base64.b64decode(last_command(gds)["raw"]).endswith(struct.pack(">ifB", 1, value, 3))
+        assert base64.b64decode(stored(page, gds)["raw"]).endswith(struct.pack(">ifB", 1, value, 3))
         sent += 1
     assert len(flown(gds)) == sent
 
