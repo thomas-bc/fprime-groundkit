@@ -131,7 +131,7 @@ with TestApi("http://127.0.0.1:5000") as api:
 ```
 
 - With pytest installed next to the package, the fixture `groundkit_api` is that object, on the GDS at
-  `--groundkit-url` (default `http://127.0.0.1:5000`); nothing is imported or registered. `help(TestApi)` lists
+  the URL of `$GROUNDKIT_URL` (default `http://127.0.0.1:5000`); nothing is imported or registered. `help(TestApi)` lists
   the methods, which are those of the test API of `fprime-gds`.
 
 ```python
