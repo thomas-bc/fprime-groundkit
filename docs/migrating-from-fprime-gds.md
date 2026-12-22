@@ -76,6 +76,8 @@ Stricter than the Python tools:
 - A command with the wrong number of arguments, a string longer than its type, a float beyond `F32`, or a
   number with a fraction for an integer is refused and nothing is sent. `command-send` with the link down is an
   error.
+- An array or a structure given to `command-send` is strict JSON: a bare `NaN` or `Infinity` in it, which `fprime-cli`
+  sends, is refused.
 - A sequence with a day the year does not have, a float beyond a double, or two values run together is refused.
 - `dp decode` checks the data checksum before it reads the records, and refuses an output that is the
   product it reads, which `fprime-dp` replaces by its JSON.
