@@ -267,7 +267,7 @@ impl Subcommand for CommandSend {
                     .num_args(0..)
                     .action(ArgAction::Append)
                     .allow_negative_numbers(true)
-                    .help("The arguments of the command, in order; one that starts with a dash and is no number is written --arguments=VALUE"),
+                    .help("The arguments of the command, in order; one that starts with a dash and is no number is written --arguments=VALUE. An array or a structure is JSON text, each member in the forms of a value given alone (\"NaN\", \"Infinity\", an integer as a number or as text)"),
             )
             .arg(
                 Arg::new("dry-run")

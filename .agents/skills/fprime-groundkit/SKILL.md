@@ -68,6 +68,10 @@ kill <pid>                 # SIGTERM to the GDS: it stops, and the flight softwa
   printed line; `-c <component>` and `-i <id>` filter too.
 - `--json` prints one record per line: `seq`, `kind`, `id`, `ground_time`, `flight_time`, and `body` with
   `name`, `display_text` and `args` (event) or `value` (channel).
+- An argument that is an array or a structure is its JSON text: `--arguments '{"x": 1, "gains": [0.5, "NaN"]}'`.
+  A member is taken in the forms of a value given alone, at any depth: a number or its text, `"NaN"`,
+  `"Infinity"`, `"-Infinity"`. So the `args` of a command record can be given back. An argument that starts
+  with a dash and is no number is written `--arguments=-x`.
 - Exit code 0 is success. A refused command (unknown name, wrong argument, link down) prints the reason and
   exits 1; nothing was sent. `--timeout` with no match exits 1; `--timeout 0` does not wait:
   with `--history` it prints the first stored match, or exits 1. A wrong option exits 2.

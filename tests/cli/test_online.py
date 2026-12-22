@@ -62,6 +62,36 @@ def test_a_command_takes_a_deadline_of_at_most_ten_seconds(gds):
     assert len(gds.records(COMMAND, after_seq=start)) == 2
 
 
+def test_command_send_takes_the_members_of_a_structure_as_the_records_print_them(gds):
+    """A float that is not finite and an integer of 64 bits are text in a record: `command-send` takes that
+    text inside a structure and encodes what the API encodes."""
+    name = "Ref.typeDemo.SEND_SCALARS"
+    scalars = {member: 0 for member in ("i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "f32", "f64")}
+    scalars.update(f32="-Infinity", f64="NaN", i64="-9223372036854775808", u64="18446744073709551615")
+    packet = gds.client.send_command(name, [scalars], dry_run=True)["packet"].hex()
+    dry = gds.cli("command-send", name, "--dry-run", "--arguments", json.dumps(scalars), check=False)
+    assert dry.stdout.strip() == packet, dry.stderr
+    # Sent, the record holds the members as they were given.
+    start = gds.client.cursor()
+    gds.cli("command-send", name, "--arguments", json.dumps(scalars))
+    sent = wait_for("the command record", lambda: gds.records(COMMAND, after_seq=start))
+    printed = sent[0]["body"]["args"]["scalar_input"]
+    assert printed == scalars, sent[0]["body"]
+    # What the record prints is taken back.
+    again = gds.cli("command-send", name, "--dry-run", "--arguments", json.dumps(printed), check=False)
+    assert again.stdout.strip() == packet, again.stderr
+
+
+def test_command_send_says_how_to_give_an_argument_that_starts_with_a_dash(gds):
+    string = NO_OP + "_STRING"
+    for before in ([], ["first"]):
+        refused = gds.cli("command-send", string, "--dry-run", "--arguments", *before, "-x", check=False)
+        assert refused.returncode == 2 and "use '--arguments=-x'" in refused.stderr and "-- -x" not in refused.stderr, refused.stderr
+    advised = gds.cli("command-send", string, "--dry-run", "--arguments=-x", check=False)
+    assert advised.returncode == 0, advised.stderr
+    assert advised.stdout.strip() == gds.client.send_command(string, ["-x"], dry_run=True)["packet"].hex()
+
+
 def test_command_send_waits_for_what_ref_says_of_the_command(gds):
     start = gds.client.cursor()
     done = gds.cli("command-send", NO_OP, "--wait")
