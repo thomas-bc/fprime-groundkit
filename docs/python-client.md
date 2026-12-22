@@ -49,6 +49,9 @@ with client.stream("fprime.event", after_seq=client.cursor()) as stream:
 `None` without one): `client.stream(..., after_seq=error.last_seq)` goes on from there with nothing lost and nothing
 twice. A GDS started again with a new database numbers its records from 1: when `client.cursor()` is below `last_seq`,
 start again from 0. `TestApi` connects again by itself, and its searches raise `ConnectionError` in that last case.
+It goes on trying for 30 s (`TestApi.RECONNECT_SECONDS`) while the GDS does not answer, the time of a GDS that is
+started again; past it every search raises `ConnectionError`. A search during that time waits as it does for a
+record that has not come.
 
 `Client` follows no redirect, as the command line: a request or a stream answered by 301, 302, 303, 307 or 308 raises
 `ApiError` with the code `redirect`, which names where the address redirects to, and nothing is sent again. Give
@@ -68,7 +71,7 @@ pytest --groundkit-url http://127.0.0.1:5000 --dictionary <dictionary.json> --de
 | `--groundkit-url` | Address of the running `fprime-gk`. Default: `$GROUNDKIT_URL`, then `http://127.0.0.1:5000` |
 | `--groundkit-logs` | Directory of the test log (`test-<time>.log`). Default: no log |
 | `--dictionary` | Path that `fprime_test_api.dictionaries.dictionary_path` reports. Default: a copy fetched from the server into the temporary directory, removed by `teardown` |
-| `--deployment-config` | The JSON file `get_mnemonic`, `get_deployment` and `load_config_file` read |
+| `--deployment-config` | The JSON file `get_mnemonic`, `get_prm_db_path` and `load_config_file` read. `get_deployment` is the deployment name of the dictionary of the GDS, whatever the file holds |
 
 `uplink_sequence` runs `fprime-gk seqgen`: `fprime-gk` must be on the path, or `$FPRIME_GK` name the binary.
 
@@ -121,7 +124,7 @@ Compared method by method with `fprime_gds.common.testing_fw.api.IntegrationTest
 
 | Method | Does |
 | --- | --- |
-| `await_file_downlink(name, timeout)` | Waits for the downlink of a file to finish and returns its content, so the test need not share a disk with the GDS |
+| `await_file_downlink(name, timeout)` | Waits for the downlink of a file to finish and returns its content, so the test need not share a disk with the GDS. A second call for the same name in a test case waits for a second downlink |
 | `await_data_product(name, timeout)` | Waits for the GDS to index a data product file and returns it decoded |
 | `Client.downlinks`, `download`, `data_products`, `data_product` | The file and data-product routes |
 

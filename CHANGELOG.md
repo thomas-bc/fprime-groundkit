@@ -302,6 +302,14 @@ First version.
 - `fprime_groundkit`: `TestApi.send_command` sends arguments given by name (a `dict`) by name; it sent the names
   of the parameters as the values. `uplink_file_and_await_completion` and `uplink_sequence_and_await_completion`
   wait for `RxFileTransferCompleted` when the GDS transfers files by CFDP (they raised `KeyError` for `FileReceived`).
+- `fprime_groundkit`, `TestApi`: `await_file_downlink` called again for a name waits for a second downlink and
+  returns its content (it returned the first file at once). A subhistory filter that raises is written to the
+  test log and the item still reaches the other histories. After `teardown()` a search raises `RuntimeError`
+  (it returned `None` after its time) and `setup()` again reads records. The reader tries a GDS that does not
+  answer for 30 s (`TestApi.RECONNECT_SECONDS`; it gave up after 2 s).
+- `fprime_groundkit`, `Client`: a boolean argument read from an event is sent as the boolean (`TypeError`);
+  an address that ends with `/api` is taken (`/api/api/v1` was asked); `upload` no longer names a wait for a
+  file of the same name, which the GDS never asked for (`wait` is not read).
 - A timeout or cooldown above 1e9 s is refused. A link address that is not of this machine is a warning of
   the status, for TCP and UDP.
 - Page: `gds.api.post(path, body, query)` sends bytes as they are; `gds.records.follow` leaves out kinds

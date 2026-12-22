@@ -75,6 +75,16 @@ def test_arguments_by_name_are_sent_by_name(gds, api):
     assert received == [{"arg1": "hello"}]
 
 
+def test_a_boolean_argument_of_an_event_is_sent_back_as_the_boolean(gds, api):
+    """As a number or a text is: the argument of an event is a value a command takes."""
+    received = []
+    gds.on_command = lambda name, args: received.append(args)
+    gds.event("a.b.Done", {"on": True, "off": False})
+    on, off = api.await_event("a.b.Done", start=0, timeout=5).get_args()
+    api.send_command("a.b.RUN", [on, {"member": off}])
+    assert received == [[True, {"member": False}]] and received[0][0] is True
+
+
 def test_the_arguments_of_a_sent_command_are_numbers(gds, api):
     usage = {"name": "34", "sizes": ["1", "2"], "pair": ["3", "18446744073709551615"]}
     gds.publish("fprime.command", "a.b.STORE", {"args": {"usage": usage, "ratio": "-Infinity"}})
@@ -203,6 +213,56 @@ def test_dataflow_is_seen_after_the_flight_time_went_back(gds, api):
     api.assert_telemetry_count(1, timeout=5)
     later(api, gds.channel, "a.b.Count", 2, 5)
     api.wait_for_dataflow(timeout=5)
+
+
+def test_a_subhistory_filter_that_raises_keeps_the_item_for_the_other_histories(gds, api):
+    first = api.get_telemetry_subhistory(lambda item: item.get_val() > 5)  # raises for a value that is text
+    second = api.get_telemetry_subhistory()
+    gds.channel("a.b.Mode", "RUNNING")
+    gds.channel("a.b.Count", 9)
+    api.await_telemetry("a.b.Count", history=second, timeout=5)
+    assert [item.get_val() for item in second.retrieve()] == ["RUNNING", 9]
+    assert [item.get_val() for item in first.retrieve()] == [9]
+    assert log_text(api).count("the filter of a subhistory raised TypeError") == 1
+
+
+def test_a_gds_that_does_not_answer_is_tried_again_for_the_time_of_the_api(gds, api, monkeypatch):
+    """A GDS that is started again takes longer than 20 attempts 0.1 s apart, which was all it was given."""
+    stream, refused, down = api.client.stream, [], threading.Event()
+
+    def stream_of_a_gds_that_may_be_down(*args, **kwargs):
+        if down.is_set():
+            refused.append(args)
+            raise ConnectionRefusedError("Connection refused")
+        return stream(*args, **kwargs)
+
+    monkeypatch.setattr(api.client, "stream", stream_of_a_gds_that_may_be_down)
+    while not gds.sockets:  # the stream of the API is open
+        time.sleep(0.01)
+    down.set()
+    gds.cut()
+    while len(refused) < 25 and api._reader.is_alive():
+        time.sleep(0.01)
+    down.clear()
+    gds.event("a.b.Done", {"code": 1})
+    assert api.await_event("a.b.Done", timeout=5) is not None
+    # Past its time the searches say that the stream is lost.
+    api.RECONNECT_SECONDS = 0
+    down.set()
+    gds.cut()
+    with pytest.raises(ConnectionError, match="record stream of .* lost: "):
+        api.await_event("a.b.Stored", timeout=5)
+
+
+def test_an_api_set_up_again_after_teardown_reads_records(gds):
+    api = TestApi(gds.url)
+    api.setup()
+    api.teardown()
+    with pytest.raises(RuntimeError, match="teardown"):  # not `None` after the time of the search
+        api.await_event("a.b.Done", timeout=0.1)
+    with api:
+        gds.event("a.b.Done", {"code": 1})
+        assert api.await_event("a.b.Done", timeout=5) is not None
 
 
 def test_a_gds_restarted_with_an_empty_database_is_reported(gds, api):
@@ -395,8 +455,21 @@ def test_set_tlm_packet_level_sends_each_set_level_command_of_the_dictionary(gds
     assert [(r["body"]["name"], r["body"]["args"]) for r in gds.records if r["kind"] == "fprime.command"] == [(level["name"], {"arg1": 2})]
 
 
-def downlink(gds, name, state, reason=None):
-    gds.publish("fprime.file.downlink", name, {"state": state, "size": 4, "reason": reason})
+def downlink(gds, name, state, reason=None, transfer=None):
+    gds.publish("fprime.file.downlink", name, {"state": state, "size": 4, "reason": reason}, entity=transfer)
+
+
+def test_a_second_downlink_of_the_same_name_is_waited_for(gds, api):
+    """The records are those of `fprime-gk`: the GDS replaces no file, the second transfer ends as `<name>.1`."""
+    gds.downlinked.update({"down.bin": b"old!", "down.bin.1": b"new!", "other.bin": b"else"})
+    downlink(gds, "down.bin", "transferring", transfer="downlink-1")
+    downlink(gds, "down.bin", "finished", transfer="downlink-1")
+    assert api.await_file_downlink("down.bin", timeout=5) == b"old!"
+    downlink(gds, "down.bin", "transferring", transfer="downlink-2")
+    downlink(gds, "other.bin", "finished", transfer="downlink-3")
+    gds.after_records = lambda: downlink(gds, "down.bin.1", "finished", transfer="downlink-2")
+    assert api.await_file_downlink("down.bin", timeout=5) == b"new!"
+    assert api.await_file_downlink("down.bin", timeout=0.1) is None, "no third downlink"
 
 
 def test_await_file_downlink_gives_the_content_of_a_finished_downlink(gds, api):

@@ -11,7 +11,7 @@ import re
 
 import pytest
 
-from fprime_groundkit import ApiError
+from fprime_groundkit import ApiError, TestApi
 from lib import wire
 from lib.gds import EVENT, Gds, start_ref
 from lib.process import stop, wait_for
@@ -79,6 +79,17 @@ def test_files_queued_while_paused_are_sent_in_order_and_reach_ref_whole(gds):
     # The source path of each start packet is <uplink directory>/<name>, in the order queued.
     starts = [p for p in file_packets(gds)[before:] if p[2] == 0]
     assert [p[12:12 + p[11]].decode() for p in starts] == [f"{gds.store}/uplink/{name}" for name in names]
+
+
+def test_the_python_client_waits_for_a_second_downlink_of_the_same_name(gds):
+    """The GDS replaces no file: the second one is stored as `twice.bin.1`, and is what the second wait returns."""
+    with TestApi(gds.url) as api:
+        gds.send("FileHandling.fileDownlink.SendFile", "down-source.bin", "twice.bin")
+        assert api.await_file_downlink("twice.bin", timeout=60) == content("down", DOWN_SIZE)
+        gds.send("FileHandling.fileDownlink.SendPartial", "down-source.bin", "twice.bin", 0, DOWN_SIZE // 4)
+        assert api.await_file_downlink("twice.bin", timeout=60) == read(f"{gds.store}/downlink/twice.bin.1")
+    assert read(f"{gds.store}/downlink/twice.bin.1")[:DOWN_SIZE // 4] == content("down", DOWN_SIZE)[:DOWN_SIZE // 4]
+    assert read(f"{gds.store}/downlink/twice.bin.1") != read(f"{gds.store}/downlink/twice.bin")
 
 
 def test_a_file_and_a_part_of_a_file_come_down_with_the_bytes_of_the_source(gds):
