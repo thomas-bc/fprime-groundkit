@@ -30,6 +30,8 @@ First version.
   was loaded: a command with two arguments of one name was recorded with one, and sent one value twice.
 - Records stored in SQLite, one database per run or one across runs (`--database`), with migration, retention
   by run and a free-space warning; `--storage memory`.
+- A history request still running when the GDS stops is ended with an error: the stop waited for it, ended
+  with status 1 after 5 s, and the database file alone lacked the records of the run.
 - A dictionary with many channels in telemetry packets loads in a time that grows with their number, not
   with its square: 30,000 channels in packets added 2 s to each start of a GDS or of a tool that reads it.
 - `--replay` serves the runs of a database without a link.
