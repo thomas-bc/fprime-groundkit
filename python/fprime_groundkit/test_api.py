@@ -45,6 +45,10 @@ class History:
         self.arrivals: List[Any] = []
         self._retrieved = 0
 
+    @staticmethod
+    def time_key(item: Any) -> Any:
+        return item.get_time()._key()
+
     def add(self, item: Any) -> None:
         if self.filter_pred is not None and not self.filter_pred(item):
             return
@@ -728,14 +732,23 @@ class TestApi:
         return self.__search("Item search", history, start, timeout, accept, lambda: found[0] if found else None)
 
     def find_history_sequence(self, seq_preds: Sequence[Predicate], history: Optional[History], start: Start = None, timeout: float = 0) -> List[Any]:
-        """The items satisfying the predicates in order, other items allowed in between."""
-        found, waiting = [], list(seq_preds)
+        """The items satisfying the predicates in the order of the history, other items allowed in between."""
+        found, waiting, searched = [], list(seq_preds), []
         self.__log(f"Beginning a sequence search of {len(waiting)} items.")
 
         def accept(items, _first):
+            if history.by_time:
+                items = sorted(items, key=History.time_key)
+                if items and searched and History.time_key(items[0]) < History.time_key(searched[-1]):
+                    # An item of an earlier flight time arrived late: search again, in the order of the history.
+                    items = sorted(searched + items, key=History.time_key)
+                    searched.clear()
+                    found.clear()
+                    waiting[:] = seq_preds
             for item in items:
                 if not waiting:
                     break
+                searched.append(item)
                 if waiting[0](item):
                     self.__log(f"Sequence search found the next item: {item}")
                     found.append(item)

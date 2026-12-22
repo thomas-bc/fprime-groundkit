@@ -144,6 +144,23 @@ def test_telemetry_awaits_and_asserts(gds, api):
         api.await_telemetry("Nothing")
 
 
+def test_an_awaited_sequence_is_in_flight_time_order(gds, api):
+    """`Svc::TlmChan` sends the channels of a cycle in no order of time: an await answers as the history does."""
+    history = api.get_telemetry_subhistory()
+    for order, start in ((["Count", "Mode"], 0), (["Mode", "Count"], api.NOW)):
+        history.clear()
+
+        def publish():
+            gds.channel("a.b.Mode", "IDLE", seconds=80)
+            gds.channel("a.b.Count", 1, seconds=70)
+
+        later(api, publish)
+        found = api.await_telemetry_sequence(order, history, start, timeout=0.5)
+        assert len(found) == (2 if order[0] == "Count" else 1)
+        api.await_telemetry_count(2, None, history, start=0, timeout=5)
+        assert found == api.await_telemetry_sequence(order, history, start=0, timeout=0)
+
+
 def test_histories_clear_and_report_new_items(gds, api):
     gds.event("a.b.Done", {"code": 1}, seconds=50)
     gds.event("a.b.Done", {"code": 2}, seconds=40)
