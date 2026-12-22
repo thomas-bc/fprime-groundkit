@@ -669,6 +669,12 @@ About the database:
   as another type or in another order (`not a database this GDS reads: the table `records` has no column
   `body`; it is left as it is: restore a copy or name another file`). A table that is missing is not made
   again. Tables and indexes of yours beside those of the GDS are accepted.
+- While a GDS runs, and after one that was killed, what it stored is in `<file>-wal` beside the database (the
+  whole run, up to about 4 MB), not yet in the database file. Copy, archive or attach the two together.
+  `gds.db` alone is then a database with no table, or one that lacks its last records: `--replay` refuses the
+  first by name (`not a GDS database: it holds no table, and what a GDS that was killed or still runs has
+  stored is in <file>-wal, which is not beside it: copy the two files together`) and cannot tell the
+  second. A GDS that stopped in order leaves one file.
 - A database of an earlier version of `fprime-gk` is copied to `<file>.bak`, then migrated; one of a later version
   is refused.
 - The status reports the size of the database and the free space of its disk, and warns below
@@ -697,6 +703,7 @@ With `--logs <directory>` (default `logs`) every run has its own directory, `<lo
 | File | Content |
 |---|---|
 | `gds.db` | The records, unless `--database` names another file |
+| `gds.db-wal`, `gds.db-shm` | While the GDS runs and after it was killed: the write-ahead log of `gds.db`, which holds the records not yet moved into it. A stop in order moves them and removes both |
 | `raw.log` | The bytes received from and sent to the link |
 | `gds.db.lost-run-<run>-wal`, `-shm` | Only after `gds.db` was removed or replaced during the run: the write-ahead log of the lost database, put aside so that no other database takes it |
 | `app.log` | The output of the application started with `--app` or `--deployment` |
