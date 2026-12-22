@@ -26,6 +26,8 @@ kill <pid>                 # SIGTERM to the GDS: it stops, and the flight softwa
 - Flight software that listens instead of connecting (its `app.log` says it failed to listen on the port
   while the link stays `disconnected`): add `--comm tcp-client`. The GDS then connects to `--comm-tcp-address`,
   and gives the application it starts that address as `-a <host> -p <port>` in both cases.
+- The `fprime-gds.yml` of a project (the options of the Python GDS) is not read. `check` and `run` print a
+  line `notice:` that names the options of `fprime-gk` that do the same: run `check` first and add them.
 - `fprime-gk check --deployment <directory>` starts nothing and prints what `run` would start: the dictionary,
   the application, the directory it would run in, the adapter and the framing. `-d` is `--dictionary` wherever
   one is taken. A file `fprime-gk.toml` in the current directory sets options too: `check` shows the result.
@@ -144,7 +146,10 @@ with TestApi("http://127.0.0.1:5000") as api:
   the methods, which are those of the test API of `fprime-gds`: `assert_*` fails the test when nothing matches
   in `timeout`, `await_*` returns `None` instead and asserts nothing. A value is compared for equality; for a
   condition give a predicate (`from fprime_groundkit import predicates`, `value=predicates.greater_than(3)`).
-  An enumeration constant is its name as text (`"ON"`), in Python and after `--arguments`.
+  An enumeration constant is its name as text (`"ON"`), in Python and after `--arguments`. The arguments of
+  an event are a list in order (`assert_event(name, args=["ON"])`, `.get_args()` of what is returned).
+- Both see only what arrives after the object was made. The value a channel has now:
+  `api.client.latest("fprime.channel", filters=["name:eq:<channel name>"])[0]["body"]["value"]`.
 
 ```python
 def test_no_op(groundkit_api):
