@@ -60,9 +60,12 @@ To send a command: on the Commanding tab choose `CdhCore.cmdDisp.CMD_NO_OP`, pre
 its events on the Events tab. Or from another terminal:
 
 ```
-target/release/fprime-gk command-send CdhCore.cmdDisp.CMD_NO_OP
+target/release/fprime-gk command-send CdhCore.cmdDisp.CMD_NO_OP --wait
 target/release/fprime-gk events --history --no-follow
 ```
+
+`--wait` ends when the flight software has said the command completed: without it the second line can run
+before `Ref` has sent the events of the command, and not list them.
 
 Ctrl-C stops the GDS and `Ref`. What was received is in `logs/<start time>/`.
 
