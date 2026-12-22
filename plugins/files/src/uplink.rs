@@ -14,9 +14,14 @@ use tokio::io::{AsyncReadExt, AsyncSeekExt};
 const POLL: Duration = Duration::from_millis(100);
 
 /// How long after the end packet the flight side is watched for its answer; the next file of the queue
-/// is sent meanwhile. `FileReceived` of `Svc.FileUplink` for the destination ends the wait as `finished`,
+/// waits meanwhile. `FileReceived` of `Svc.FileUplink` for the destination ends the wait as `finished`,
 /// a refusal as `failed`; without either the transfer ends as `sent`: nothing says the file arrived.
 const CONFIRM: Duration = Duration::from_secs(2);
+
+/// How long the queue waits for `UplinkCanceled` after the cancel packet of a file that did not end well.
+/// That event comes after every event about the packets sent before it, by the same path as the answer
+/// to an end packet, hence the same time; without it a flight side that reports nothing stops no queue.
+const SETTLE: Duration = CONFIRM;
 
 /// The same wait with CFDP, for `RxFileTransferCompleted` and `RxFileTransferFailed` of `CfdpManager`,
 /// which reports in its 1 Hz cycle, at times some cycles after the EOF PDU.
@@ -39,6 +44,9 @@ const REFUSALS: [&str; 7] = [
     "DecodeError",
 ];
 
+/// The type of a start packet, as `InvalidReceiveMode` names it.
+const START: u64 = 0;
+
 /// What an event says about the transfer in progress.
 #[derive(Debug, PartialEq)]
 pub(crate) enum Seen {
@@ -48,6 +56,8 @@ pub(crate) enum Seen {
 
 /// What an event record says about the uplink to `destination`. A refusal that names a file counts for
 /// that file only; one that names none counts for the transfer the flight software is receiving.
+/// `InvalidReceiveMode` for a start packet is no refusal: `Svc.FileUplink` closes the file that was left
+/// unfinished and receives the new one.
 pub(crate) fn seen(record: &Record, destination: &str) -> Option<Seen> {
     if record.kind != kinds::EVENT {
         return None;
@@ -62,8 +72,14 @@ pub(crate) fn seen(record: &Record, destination: &str) -> Option<Seen> {
     if short == "FileReceived" {
         return file.is_some_and(|file| names(file, destination)).then_some(Seen::Received);
     }
-    let warning = event.severity == "WARNING_HI" && REFUSALS.contains(&short);
+    let unfinished = short == "InvalidReceiveMode" && event.args["packetType"] == START;
+    let warning = event.severity == "WARNING_HI" && REFUSALS.contains(&short) && !unfinished;
     (warning && file.is_none_or(|file| names(file, destination))).then(reason)
+}
+
+/// Whether the record is the answer of `Svc.FileUplink` to a cancel packet.
+fn canceled(record: &Record) -> bool {
+    record.kind == kinds::EVENT && kinds::read::<EventBody>(&record.body).name.ends_with(".UplinkCanceled")
 }
 
 /// The shortest file name of an event that is taken as the start of a longer destination: the flight
@@ -85,6 +101,10 @@ pub(crate) struct UplinkHandler {
     /// CFDP: the sequence number of the last transaction, and when the last `CFDP_HELD` ended.
     transaction: u32,
     ended: std::collections::VecDeque<tokio::time::Instant>,
+    /// F Prime: the index of the packet after the last one sent.
+    seq: u32,
+    /// F Prime: until when the queue waits for `UplinkCanceled` after a cancel packet.
+    settling: Option<tokio::time::Instant>,
 }
 
 pub(crate) struct Unconfirmed {
@@ -102,6 +122,8 @@ struct Progress {
     seq: u32,
     offset: u64,
     checksum: Checksum,
+    /// The start packet is sent and no packet since was refused by the link: a cancel packet can be sent.
+    open: bool,
 }
 
 /// Why a transfer stopped before its end packet.
@@ -140,6 +162,10 @@ impl Handler for UplinkHandler {
                 let mut state = self.shared.state();
                 // CFDP: the flight software has no room yet for one more transaction; the queue waits.
                 let held = self.ended.len() == CFDP_HELD && self.ended[CFDP_HELD - 1].elapsed() < CFDP_HOLD;
+                // F Prime: the events of `Svc.FileUplink` name no transfer, so the next file waits until
+                // those about the last one are in.
+                let settling = self.settling.is_some_and(|until| tokio::time::Instant::now() < until);
+                let held = held || settling || (self.options.cfdp.is_none() && !self.unconfirmed.is_empty());
                 let paused = state.paused || !connected || held;
                 state.uplinks.iter_mut().find(|t| t.state == TransferState::Queued && !paused).map(|t| {
                     t.state = TransferState::Transferring;
@@ -207,7 +233,15 @@ impl UplinkHandler {
         // CFDP: `CfdpManager` remembers an ended transaction for a while and ignores its sequence number
         // meanwhile, so the numbers of this run do not start where those of the last run did.
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
-        UplinkHandler { shared, options, unconfirmed: Vec::new(), transaction: now as u32, ended: Default::default() }
+        UplinkHandler {
+            shared,
+            options,
+            unconfirmed: Vec::new(),
+            transaction: now as u32,
+            ended: Default::default(),
+            seq: 0,
+            settling: None,
+        }
     }
 
     /// What an event record says about an uplink.
@@ -264,17 +298,31 @@ impl UplinkHandler {
         }
         let meta = PacketMeta::default();
         let sending = ctx.uplink.send_packet(&bytes, &meta, "files", false);
-        match tokio::time::timeout(self.options.timeout, sending).await {
+        let outcome = match tokio::time::timeout(self.options.timeout, sending).await {
             Ok(Ok(_)) => Ok(()),
             Ok(Err(SendError::LinkDown)) => Err(Stop::LinkLost),
             Ok(Err(e)) => Err(Stop::Failed(e.to_string())),
             Err(_) => Err(Stop::Failed(format!("no progress for {} s", self.options.timeout.as_secs_f64()))),
-        }
+        };
+        sent.open = outcome.is_ok();
+        outcome
+    }
+
+    /// F Prime: tell the flight side that the file it may still hold open has ended, and hold the queue
+    /// until it answers: its events about the packets of that file are then all in.
+    async fn cancel(&mut self, ctx: &Context) {
+        let mut sent = Progress { seq: self.seq, ..Progress::default() };
+        let _ = self.send(ctx, &mut sent, FilePacket::Cancel).await;
+        self.seq = sent.seq;
+        self.settling = Some(tokio::time::Instant::now() + SETTLE);
     }
 
     /// After an end packet: finished on `FileReceived`; failed when the link goes away or the flight
     /// software refuses the file; `sent` when `CONFIRM` (`CFDP_CONFIRM`) has passed without either.
     async fn settle(&mut self, ctx: &Context, record: Option<&Record>) {
+        if record.is_some_and(canceled) {
+            self.settling = None;
+        }
         let connected = ctx.status.link() == groundkit_core::LinkState::Connected;
         let now = tokio::time::Instant::now();
         let mut waiting = Vec::new();
@@ -290,6 +338,9 @@ impl UplinkHandler {
                 waiting.push(item);
                 continue;
             };
+            if self.options.cfdp.is_none() && connected && matches!(outcome, Err(Some(_))) {
+                self.cancel(ctx).await;
+            }
             let ended = self.update(&item.id, |t| match outcome {
                 Ok(()) => t.state = TransferState::Finished,
                 Err(Some(reason)) => (t.state, t.reason) = (TransferState::Failed, Some(reason)),
@@ -303,7 +354,8 @@ impl UplinkHandler {
         self.unconfirmed = waiting;
     }
 
-    /// Start packet, data packets, end packet.
+    /// Send the file. F Prime: one given up after its start packet ends with a cancel packet, or the
+    /// flight side would still be receiving it when the next file starts.
     async fn transfer(
         &mut self,
         ctx: &Context,
@@ -311,10 +363,31 @@ impl UplinkHandler {
         transaction: u32,
         records: &mut RecordStream,
     ) -> Result<(), Stop> {
+        let mut sent = Progress::default();
+        let outcome = self.packets(ctx, transfer, transaction, records, &mut sent).await;
+        if self.options.cfdp.is_none() {
+            self.seq = sent.seq;
+            match outcome {
+                Err(Stop::Failed(_)) if sent.open => self.cancel(ctx).await,
+                Err(Stop::Canceled) => self.settling = Some(tokio::time::Instant::now() + SETTLE),
+                _ => {}
+            }
+        }
+        outcome
+    }
+
+    /// Start packet, data packets, end packet.
+    async fn packets(
+        &mut self,
+        ctx: &Context,
+        transfer: &Transfer,
+        transaction: u32,
+        records: &mut RecordStream,
+        sent_so_far: &mut Progress,
+    ) -> Result<(), Stop> {
         let failed = |e: std::io::Error| Stop::Failed(format!("{}: {e}", transfer.name));
         let path = self.options.uplink_dir().map_err(Stop::Failed)?.join(&transfer.id);
         let mut file = tokio::fs::File::open(&path).await.map_err(failed)?;
-        let mut sent_so_far = Progress::default();
         if self.options.cfdp.is_some() {
             sent_so_far.seq = transaction;
         }
@@ -323,7 +396,7 @@ impl UplinkHandler {
             source: transfer.source.clone().into_bytes(),
             destination: transfer.destination.clone().into_bytes(),
         };
-        self.send(ctx, &mut sent_so_far, start).await?;
+        self.send(ctx, sent_so_far, start).await?;
         let (mut offset, mut percent) = (0u64, 0);
         let size = transfer.chunk.unwrap_or(self.options.chunk);
         let cooldown = transfer.cooldown.unwrap_or(self.options.cooldown);
@@ -361,15 +434,20 @@ impl UplinkHandler {
             }
             // Pausing the queue cancels the file being sent.
             if stopped {
-                self.send(ctx, &mut sent_so_far, FilePacket::Cancel).await?;
+                self.send(ctx, sent_so_far, FilePacket::Cancel).await?;
                 return Err(Stop::Canceled);
             }
             let length = match listed.as_mut().map(Iterator::next) {
                 Some(None) => 0,
                 Some(Some(number)) => {
                     offset = (number - 1).saturating_mul(size as u64);
-                    file.seek(std::io::SeekFrom::Start(offset)).await.map_err(failed)?;
-                    read_chunk(&mut file, &mut chunk).await.map_err(failed)?
+                    // A number beyond the end of the file ends it; its offset may be one no seek takes.
+                    if offset >= transfer.size {
+                        0
+                    } else {
+                        file.seek(std::io::SeekFrom::Start(offset)).await.map_err(failed)?;
+                        read_chunk(&mut file, &mut chunk).await.map_err(failed)?
+                    }
                 }
                 None => read_chunk(&mut file, &mut chunk).await.map_err(failed)?,
             };
@@ -377,12 +455,12 @@ impl UplinkHandler {
             let length = length.min(transfer.size.saturating_sub(offset) as usize);
             if length == 0 {
                 let end = FilePacket::End { checksum: sent_so_far.checksum.0 };
-                self.send(ctx, &mut sent_so_far, end).await?;
+                self.send(ctx, sent_so_far, end).await?;
                 return Ok(());
             }
             sent_so_far.checksum.update(&chunk[..length], offset);
             let data = FilePacket::Data { offset: offset as u32, data: chunk[..length].to_vec() };
-            self.send(ctx, &mut sent_so_far, data).await?;
+            self.send(ctx, sent_so_far, data).await?;
             offset += length as u64;
             sent_so_far.offset = offset;
             sent += 1;
@@ -453,6 +531,9 @@ mod tests {
         assert_eq!(seen(&refused, "/other.bin"), None);
         let mode = event("f.fileUplink.InvalidReceiveMode", "WARNING_HI", json!({"packetType": 1, "mode": 0}));
         assert!(matches!(seen(&mode, to), Some(Seen::Failed(_))));
+        // A start packet that found a file left unfinished: warned about, and received.
+        let unfinished = event("f.fileUplink.InvalidReceiveMode", "WARNING_HI", json!({"packetType": 0, "mode": 1}));
+        assert_eq!(seen(&unfinished, to), None);
         // A warning of another component says nothing about the file.
         assert_eq!(seen(&event("f.cmdDisp.OpCodeError", "WARNING_HI", json!({})), to), None);
         assert!(matches!(seen(&event("f.x.Stop", "FATAL", json!({})), to), Some(Seen::Failed(_))));

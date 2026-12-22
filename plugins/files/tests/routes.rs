@@ -706,6 +706,116 @@ async fn a_cancel_and_a_pause_do_not_wait_for_the_cooldown() {
     server.healthy();
 }
 
+impl Server {
+    /// An event of `Svc.FileUplink`, as the events plugin would publish it.
+    async fn uplink_event(&self, name: &str, severity: &str, args: Value) {
+        let name = format!("FileHandling.fileUplink.{name}");
+        let body = json!({"name": name, "severity": severity, "args": args, "display_text": name});
+        let record = groundkit_core::NewRecord::new("fprime.event", body);
+        self.gds.context("events").records.publish(record).await.unwrap();
+    }
+
+    /// Wait for the newest uplink named `name` to end, and return it.
+    async fn ended(&self, name: &str) -> Value {
+        let going = ["queued", "transferring", "null"];
+        wait_for!(
+            format!("{name} to end"),
+            Some(self.uplink(name).await).filter(|t| !going.contains(&t["state"].as_str().unwrap_or("null")))
+        )
+    }
+
+    /// The types of the file packets on the link: 0 start, 1 data, 2 end, 3 cancel.
+    fn types(&self) -> Vec<u8> {
+        self.sent().iter().map(|p| p[0]).collect()
+    }
+}
+
+/// `Svc.FileUplink` warns `InvalidReceiveMode` for a start packet that comes while it holds a file left
+/// unfinished, and receives the new file: the warning does not end the uplink.
+#[tokio::test]
+async fn a_start_packet_the_flight_side_warns_about_and_accepts_does_not_fail_the_uplink() {
+    let server = Server::start("warned-start", &[("cooldown", "0.02")]).await;
+    assert_eq!(server.upload(&[("name", "a.bin"), ("destination", "a.bin")], &[7; 5000]).await.0, 200);
+    wait_for!("the start packet", (!server.sent().is_empty()).then_some(()));
+    // Ref: "Packet type 0 received in mode 1".
+    server.uplink_event("InvalidReceiveMode", "WARNING_HI", json!({"packetType": 0, "mode": 1})).await;
+    wait_for!("the uplink to stop or reach its end packet", {
+        let ended = server.uplink("a.bin").await["state"] != "transferring";
+        (ended || server.types().contains(&2)).then_some(())
+    });
+    server.uplink_event("FileReceived", "ACTIVITY_HI", json!({"fileName": "a.bin"})).await;
+    let ended = server.ended("a.bin").await;
+    assert_eq!(ended["state"], "finished", "{ended}");
+    assert_eq!(server.types(), [vec![0], vec![1; 5000usize.div_ceil(256)], vec![2]].concat());
+    server.healthy();
+}
+
+/// An uplink the ground gives up while its data is sent ends with a cancel packet: without one
+/// `Svc.FileUplink` keeps the file open and warns about the next start packet.
+#[tokio::test]
+async fn an_uplink_given_up_while_data_is_sent_ends_with_a_cancel_packet() {
+    let server = Server::start("given-up", &[("cooldown", "0.02")]).await;
+    assert_eq!(server.upload(&[("name", "a.bin"), ("destination", "a.bin")], &[7; 50_000]).await.0, 200);
+    wait_for!("data to be sent", server.types().contains(&1).then_some(()));
+    server.uplink_event("PacketOutOfOrder", "WARNING_HI", json!({"packetIndex": 3, "lastPacketIndex": 1})).await;
+    let ended = server.ended("a.bin").await;
+    assert_eq!(ended["state"], "failed", "{ended}");
+    assert_eq!(server.types().last(), Some(&3), "the last packet on the link is not a cancel packet");
+    server.healthy();
+}
+
+/// The events about a file the flight side refused come after its last packet has left. The next file
+/// of the queue waits for them, and for the answer to the cancel packet that follows them: none of them
+/// is taken for a refusal of that next file. The events are those of Ref for a destination it cannot open.
+#[tokio::test]
+async fn the_late_refusals_of_one_file_do_not_fail_the_next_file_of_the_queue() {
+    let server = Server::start("late-refusals", &[("cooldown", "0.02")]).await;
+    assert_eq!(server.upload(&[("name", "bad.bin"), ("destination", "/nope/bad.bin")], &[7; 600]).await.0, 200);
+    wait_for!("bad.bin to be sent", server.types().contains(&2).then_some(()));
+    assert_eq!(server.upload(&[("name", "good.bin"), ("destination", "good.bin")], &[7; 5000]).await.0, 200);
+    server.uplink_event("FileOpenError", "WARNING_HI", json!({"fileName": "/nope/bad.bin"})).await;
+    for packet_type in [1, 1, 1, 2] {
+        server.uplink_event("InvalidReceiveMode", "WARNING_HI", json!({"packetType": packet_type, "mode": 0})).await;
+    }
+    server.uplink_event("UplinkCanceled", "ACTIVITY_HI", json!({})).await;
+    let bad = server.ended("bad.bin").await;
+    assert_eq!(bad["state"], "failed", "{bad}");
+    wait_for!("good.bin to stop or reach its end packet", {
+        let state = server.uplink("good.bin").await["state"].clone();
+        let ended = state != "queued" && state != "transferring";
+        (ended || server.types().iter().filter(|kind| **kind == 2).count() == 2).then_some(())
+    });
+    server.uplink_event("FileReceived", "ACTIVITY_HI", json!({"fileName": "good.bin"})).await;
+    let good = server.ended("good.bin").await;
+    assert_eq!(good["state"], "finished", "{good}");
+    // bad.bin whole, the cancel packet, and only then good.bin.
+    let good_packets = [vec![0], vec![1; 5000usize.div_ceil(256)], vec![2]].concat();
+    assert_eq!(server.types(), [vec![0, 1, 1, 1, 2, 3], good_packets].concat());
+    server.healthy();
+}
+
+/// The largest packet number the route takes ends the file as any other number beyond its end does:
+/// the packets before it, then the end packet.
+#[tokio::test]
+async fn the_largest_packet_number_ends_the_file_as_any_number_beyond_its_end() {
+    let server = Server::start("largest-packet", &[("cooldown", "0")]).await;
+    for (destination, packets) in [("/near.bin", "2,999"), ("/far.bin", "2,18446744073709551615")] {
+        let before = server.sent().len();
+        let query = [("name", "a.bin"), ("destination", destination), ("packets", packets)];
+        let (status, answer) = server.upload(&query, &[7; 3000]).await;
+        assert_eq!(status, 200, "{answer}");
+        wait_for!(
+            format!("{destination} to end"),
+            Some(server.uplink("a.bin").await).filter(|t| t["destination"] == destination
+                && !["queued", "transferring"].contains(&t["state"].as_str().unwrap()))
+        );
+        let ended = server.uplink("a.bin").await;
+        assert_eq!(ended["state"], "sent", "{packets}: {ended}");
+        assert_eq!(server.types()[before..], [0, 1, 2], "{packets}");
+    }
+    server.healthy();
+}
+
 /// The content of an upload goes to its staged copy as it arrives, and a transfer is in the queue only
 /// once that copy is whole: an upload that stops, is too large or cannot be staged leaves nothing.
 #[tokio::test]
