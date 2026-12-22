@@ -174,4 +174,6 @@ def test_kill_restart_changed_dictionary_and_replay(groundkit_bin, ref_bin, dict
     finally:
         gds.stop()
     assert digest() == before, "the database changed while it was open read-only"
-    assert sorted(os.listdir(out)) == files, "files were created beside the database"
+    # The two files with which SQLite follows a GDS that starts on the database; the log is empty.
+    assert sorted(set(os.listdir(out)) - {"gds.db-shm", "gds.db-wal"}) == files, "files were created beside the database"
+    assert os.path.getsize(f"{database}-wal") == 0, "a replay wrote to the write-ahead log"

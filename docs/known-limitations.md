@@ -214,6 +214,7 @@ meets in part:
 | CLI-6 | `fprime-gk --version` prints the version of the GDS only |
 | DP-1 | Data products are indexed from the watched directory only. A downlinked product is listed when `--data-products-dir` is the downlink directory |
 | API-2 | There is no OpenAPI document. [api.md](api.md) is written by hand |
+| STO-12 | On macOS, and for a database in a directory that cannot be written, a replay does not follow a GDS that starts on its database ([Checks](#checks)) |
 | SEC-5 | The address of the client is not recorded |
 | MNT-9 | On macOS the release workflow builds the wheels and runs a part of the tests, not all of them, and not on every change |
 
@@ -223,6 +224,13 @@ meets in part:
   the tests of the Python client, of the command line and of data products; no test runs `Ref` or the page there. The
   wheels are run on the macOS of the runner, not on macOS 11, the oldest they are built for. Windows is not built.
 - On macOS no other process reads the database of a running GDS: `--replay` of it ends with `database is locked`.
+  A replay that began before is not locked out: there, and on Linux when the directory of the database cannot be
+  written, a database that was closed properly is read as a file that does not change, so a GDS can start on
+  it. The replay then does not follow that GDS: its pages can show runs that were deleted or answer
+  `database disk image is malformed`; start the replay again. On macOS the replay of a database whose GDS was
+  killed (a `gds.db-wal` remains) keeps a GDS from starting on it until the replay is stopped.
+- After a GDS that stopped properly, a start with `--database` does not compare the indexes with their tables:
+  an index damaged since then is found by `--replay`, `--read-only` or the start after a kill.
 - The code blocks of [plugins.md](plugins.md) are compared with the code, not compiled: a block whose parts
   around a `// ...` are each in the file is accepted whatever they make together, and the TOML and shell
   blocks, like the blocks of the other documents, are not compared at all.
