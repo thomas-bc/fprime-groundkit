@@ -28,8 +28,7 @@ kill <pid>                 # SIGTERM to the GDS: it stops, and the flight softwa
 - Flight software that listens instead of connecting (its `app.log` says it failed to listen on the port
   while the link stays `disconnected`): add `--comm tcp-client`. The GDS then connects to `--comm-tcp-address`,
   and gives the application it starts that address as `-a <host> -p <port>` in both cases.
-- The `fprime-gds.yml` of a project (the options of the Python GDS) is not read. `check` and `run` print a
-  line `notice:` that names the options of `fprime-gk` that do the same: run `check` first and add them.
+- `fprime-gds.yml` (Python GDS) is not read: give its settings as options (`ip-client:` is `--comm tcp-client`).
 - `fprime-gk check --deployment <directory>` starts nothing and prints what `run` would start: the dictionary,
   the application, the directory it would run in, the adapter and the framing. It exits 1 with the error of
   `run` for an application, a database or a log directory `run` could not use, and makes no file. `-d` is `--dictionary` wherever

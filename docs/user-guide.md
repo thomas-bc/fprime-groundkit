@@ -104,16 +104,6 @@ of `run`: an application that cannot be started, a `--database` that cannot be o
 cannot be made. It makes and changes no file to find out, so what only a start shows passes: a database that
 is damaged or in use.
 
-The `fprime-gds.yml` of a project is not read. When `run` or `check` finds one (in the directory it is started
-from, in the source directory of the deployment given, or in the project directory) that sets the link
-(client or server, adapter, address, framing, `no-app`), it prints one line with the options that do the
-same, without those already given and those that are what `fprime-gk` does anyway (`--framing ccsds`,
-`--comm tcp-server`, the address `127.0.0.1:50000`):
-
-```text
-notice: /home/me/led-blinker/LedBlinker/LedBlinkerDeployment/fprime-gds.yml is not read; the same with fprime-gk: --comm tcp-client
-```
-
 `-d` is the short form of `--dictionary` on every subcommand that takes a dictionary.
 
 A dictionary is refused, with a message naming the file and the place, when its types are larger than what

@@ -337,8 +337,7 @@ First version.
   passed.
 - `fprime-gk commands -d <dictionary>` lists from the file without a GDS, as `command-send --list -d` does; it
   was refused. `command-send <name>` with `-s`, `-i` or `-c` and no `--list` is refused; the command was sent
-  and the filter dropped. The notice about `fprime-gds.yml` no longer reads `ip-client: false` and
-  `no-app: false` as set.
+  and the filter dropped.
 - `file-uplink` and `files upload` need a destination, and their usage says so: without one they exit 2 as
   any wrong usage. A refusal, a failed or unconfirmed uplink and a time-out are printed on the error output,
   exit 1; the standard output keeps the progress and the receipt.
