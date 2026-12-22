@@ -308,7 +308,10 @@ fprime-gk command-send DataProducts.dpCat.START_XMIT_CATALOG --arguments NO_WAIT
 By default files are transferred with `Fw::FilePacket`, the protocol of `Svc.FileUplink` and
 `Svc.FileDownlink`. A deployment built with `Svc.Ccsds.CfdpManager` in their place (the subtopology
 `FileHandlingCfdp`) speaks CFDP (CCSDS 727.0-B-5) instead: choose `cfdp` for it, and only for it. The GDS does
-not guess the protocol from what it receives.
+not guess the protocol from what it receives. It only gives a hint: when the dictionary has commands of an
+instance named `cfdpManager`, none of `fileDownlink`, and the protocol is `fprime`, it says so once at start, in
+its log and in the warnings of its status; likewise for `cfdp` with a dictionary that has `fileDownlink`
+commands and none of `cfdpManager`. A deployment that names its instances otherwise gets no hint.
 The transfers are class 1 (unacknowledged); what is not supported is in
 [known-limitations.md](known-limitations.md#cfdp).
 

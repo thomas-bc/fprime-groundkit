@@ -428,6 +428,23 @@ pub(crate) fn chunk_fits(
     }
 }
 
+/// A hint, when the dictionary has the commands of the file component of the other protocol and none of
+/// this one. The protocol stays the one configured: a deployment names its components as it likes.
+pub(crate) fn protocol_hint(dictionary: &Dictionary, cfdp: bool) -> Option<String> {
+    let has = |component| dictionary.commands.iter().any(|c| c.name.rsplit('.').nth(1) == Some(component));
+    match (cfdp, has("cfdpManager"), has("fileDownlink")) {
+        (false, true, false) => Some(
+            "the dictionary has cfdpManager commands and the files protocol is fprime:              flight software with CfdpManager needs --files-protocol cfdp"
+                .into(),
+        ),
+        (true, false, true) => Some(
+            "the dictionary has fileDownlink commands, none of cfdpManager, and the files protocol is cfdp:              flight software with FileUplink and FileDownlink needs --files-protocol fprime"
+                .into(),
+        ),
+        _ => None,
+    }
+}
+
 impl Shared {
     pub fn state(&self) -> MutexGuard<'_, State> {
         // A poisoned lock only means a panic elsewhere; the data is still usable.

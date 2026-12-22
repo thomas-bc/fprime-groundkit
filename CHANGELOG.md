@@ -34,6 +34,8 @@ First version.
   `--files-cfdp-ground-entity` and `--files-cfdp-flight-entity`. Uplink through the same queue and
   `file-uplink`; a downlink is started by the flight command `SendFile`
   ([user-guide.md](docs/user-guide.md#file-transfer-over-cfdp)).
+- A dictionary with `cfdpManager` commands and the files protocol `fprime`, or with `fileDownlink` commands
+  only and `cfdp`, gives one warning at start, in the log and in the status. The protocol stays as configured.
 
 ### Page
 
@@ -76,6 +78,7 @@ First version.
   `FwPrmIdType`, up to 64 bits.
 - A request whose `Host` is not `localhost`, a loopback address, the address of `--bind` or a name of
   `--allow-host`, or whose `Origin` is another site, answers 403.
+- `StatusHandle::warn`: a plugin adds a warning to the status.
 - `GET /api` lists the API versions served; `/version` has `revision`; `from` and `to` take ISO 8601.
 - A plugin route prefix is one segment of `a-z`, `0-9`, `-` that is no core route; record kinds under `gds.`
   and `raw.` are the core's.

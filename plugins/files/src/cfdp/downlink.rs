@@ -10,8 +10,8 @@ use super::Received;
 use crate::downlink::{close, set, write_at};
 use crate::packet::Checksum;
 use crate::{
-    downlink_name, path_inside, publish, Options, Shared, State, Transfer, TransferState, KIND_DOWNLINK, KIND_PACKET,
-    KIND_PROBLEM, PARTIAL,
+    downlink_name, publish, Options, Shared, State, Transfer, TransferState, KIND_DOWNLINK, KIND_PACKET, KIND_PROBLEM,
+    PARTIAL,
 };
 use groundkit_core::serde_json::{self, json};
 use groundkit_core::{async_trait, Context, Filter, Handler, NewRecord, Record, RecordStream, Result};
@@ -138,11 +138,8 @@ impl DownlinkHandler {
                 active.metadata = true;
                 (active.transfer.source, active.transfer.destination, active.transfer.size) =
                     (source, destination, size);
-                let name = self.options.downlink_dir().and_then(|directory| {
-                    let name = downlink_name(&active.transfer.destination)?;
-                    path_inside(&directory, &name).map(|_| name)
-                });
-                let refused = match name {
+                // One path component (FIL-3): the file is kept under this name in the downlink directory.
+                let refused = match downlink_name(&active.transfer.destination) {
                     Err(reason) => Some(reason),
                     Ok(name) => {
                         active.transfer.name = name;
