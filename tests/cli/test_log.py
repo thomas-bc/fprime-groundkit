@@ -1,4 +1,7 @@
-"""`fprime-gk run` keeps its link when its own log cannot be written (LNK-6, LNK-17)."""
+"""`fprime-gk run` keeps its link when its own log cannot be written (LNK-6, LNK-17), and answers and stops when
+nobody reads it (LNK-14)."""
+import os
+import signal
 import socket
 import struct
 import subprocess
@@ -40,6 +43,41 @@ def test_link_survives_a_log_that_cannot_be_written(groundkit_bin, dictionary, o
         assert status["link"]["error"] is None and gds.poll() is None, status["link"]
     finally:
         stop(gds)
+
+
+def fill(pipe):
+    """Write to the pipe until not one more byte fits: the next write of its other writers waits."""
+    os.set_blocking(pipe, False)
+    for size in (4096, 1):
+        try:
+            while True:
+                os.write(pipe, b"\n" * size)
+        except BlockingIOError:
+            pass
+    os.set_blocking(pipe, True)
+
+
+def test_a_log_that_is_not_read_holds_neither_the_api_nor_the_stop(groundkit_bin, dictionary_kept, out):
+    """A full pipe, or a terminal stopped with Ctrl-S: a write to it waits, it does not fail."""
+    http = free_port()
+    command = [str(groundkit_bin), "run", "--bind", f"127.0.0.1:{http}", "--dictionary", str(dictionary_kept),
+               "--logs", f"{out}/logs", "--comm-tcp-address", f"127.0.0.1:{free_port()}"]
+    unread, log = os.pipe()
+    gds = subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=log, cwd=out, start_new_session=True)
+    adopt(gds)
+    client = Client(f"http://127.0.0.1:{http}", name="check", check_version=False)
+    try:
+        wait_for("fprime-gk to answer", client.version)
+        fill(log)
+        # Each switch of the link is a line of the log.
+        for enabled in (False, True) * 10:
+            client.post("link", {"enabled": enabled})
+        gds.send_signal(signal.SIGTERM)
+        assert gds.wait(timeout=30) == 0
+    finally:
+        stop(gds)
+        os.close(unread)
+        os.close(log)
 
 
 def test_a_log_directory_that_cannot_be_made_is_named(groundkit_bin, dictionary_kept, out):

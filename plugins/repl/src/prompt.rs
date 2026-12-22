@@ -301,12 +301,8 @@ fn repl(args: &ArgMatches, env: &CliEnv) -> Result<ExitCode> {
         let (api, follower) = session.follower();
         // A closed pipe (`fprime-gk repl | head`) ends the command, it is not an error.
         let print = |line: String| groundkit_core::print_line(&line);
-        session.runtime.block_on(async {
-            tokio::select! {
-                () = stream_lines(api, follower, colour, print) => {}
-                () = groundkit_core::interrupt() => {}
-            }
-        });
+        groundkit_core::exit_on_interrupt().map_err(Error::Io)?;
+        session.runtime.block_on(stream_lines(api, follower, colour, print));
         Ok(ExitCode::SUCCESS)
     }
 }

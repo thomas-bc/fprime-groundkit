@@ -204,11 +204,12 @@ impl Subcommand for Records {
                     None => std::future::pending().await,
                 }
             };
+            // Not a branch of the `select!`: `print` waits for the reader of standard output.
+            groundkit_core::exit_on_interrupt().map_err(Error::Io)?;
             tokio::select! {
                 result = follow => result.map(|()| ExitCode::SUCCESS),
                 // Nothing in time is a failure, so that a script can wait for an event.
                 () = limit => Ok(if shown.get() { ExitCode::SUCCESS } else { ExitCode::FAILURE }),
-                () = groundkit_core::interrupt() => Ok(ExitCode::SUCCESS),
             }
         })?
     }

@@ -48,6 +48,15 @@ pub fn default_plugins() -> Vec<Box<dyn Plugin>> {
     ]
 }
 
+/// Gives the reader of standard error 1 s to take the last lines of the log.
+struct FinishLog;
+
+impl Drop for FinishLog {
+    fn drop(&mut self) {
+        groundkit_core::finish_log(std::time::Duration::from_secs(1));
+    }
+}
+
 pub struct Gds;
 
 impl Gds {
@@ -111,6 +120,8 @@ impl GdsBuilder {
         I: IntoIterator<Item = T>,
         T: Into<OsString> + Clone,
     {
+        // Also when a panic ends the command: its text is in the log.
+        let _last_lines = FinishLog;
         match cli::run(&self, args.into_iter().map(Into::into).collect()) {
             Ok(code) => code,
             Err(e) => {

@@ -9,6 +9,7 @@ mod error;
 mod http;
 pub mod kinds;
 mod link;
+mod log;
 mod memory;
 pub mod offline;
 mod opened;
@@ -47,6 +48,8 @@ pub use router::keep_decoded;
 pub use runtime::{Context, ShutdownToken};
 // For the binary that runs the plugins (`fprime-gk`, `groundkit-shell`), not for a plugin: outside the versioned interface.
 #[doc(hidden)]
+pub use log::{finish_log, log_line, start_log};
+#[doc(hidden)]
 pub use router::Router;
 #[doc(hidden)]
 pub use runtime::{framing_layers, named, open_read_only, preflight, stored_dictionary, Core, Preflight};
@@ -81,6 +84,17 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 pub fn crc32(bytes: &[u8]) -> u32 {
     const CRC32: crc::Crc<u32> = crc::Crc::<u32>::new(&crc::CRC_32_ISO_HDLC);
     CRC32.checksum(bytes)
+}
+
+/// End the process with status 0 on Ctrl-C (see `interrupt`), for a subcommand that prints until then. From a
+/// thread of its own: `print_line` holds the caller for as long as nobody reads standard output.
+pub fn exit_on_interrupt() -> std::io::Result<()> {
+    let watch = || {
+        let Ok(runtime) = tokio::runtime::Builder::new_current_thread().enable_all().build() else { return };
+        runtime.block_on(interrupt());
+        std::process::exit(0);
+    };
+    std::thread::Builder::new().name("interrupt".into()).spawn(watch).map(drop)
 }
 
 /// Completes on Ctrl-C. Never completes when the process was started with SIGINT ignored (a
