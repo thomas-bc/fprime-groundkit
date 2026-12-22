@@ -32,7 +32,8 @@ First version.
 - A dictionary of F Prime v3 (by its `frameworkVersion`) gives a packet type field of 4 bytes; an
   XML dictionary is refused by that name.
 - CCSDS framing refuses at start a value no frame can have, from the option or, with the profile `ccsds`,
-  the dictionary: a TM frame size above 1 MiB, a spacecraft identifier above 1023, a virtual channel above 7
+  the dictionary: a TM frame size above 65,535 bytes (it took up to 1 MiB, and held that many bytes of a
+  link that sends no such frame), a spacecraft identifier above 1023, a virtual channel above 7
   (`--framing-ccsds-vcid` took 8 to 63, which a TC frame carries and a TM frame does not, so no telemetry
   was read).
 - A dictionary that gives twice a name or a number that must be unique is refused at start, with the item and

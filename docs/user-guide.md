@@ -211,7 +211,7 @@ frame sizes and identifiers are options: `--framing-ccsds-scid`, `--framing-ccsd
 refused at start, from the option, or from the dictionary (`ComCfg.SpacecraftId`, `ComCfg.TmFrameFixedSize`)
 when the profile is `ccsds`: a spacecraft identifier above 1023, a virtual channel above 7 (the TM frame of
 CCSDS 132.0-B carries 0 to 7, the TC frame of CCSDS 232.0-B 0 to 63, and the one value is used in both
-directions), a TM frame above 1 MiB.
+directions), a TM frame above 65,535 bytes.
 
 Flight software that frames as F Prime does (start word, length, packet, CRC-32) under another start word needs
 no project binary: `--framing fprime --framing-fprime-start-word 0xDECAFBAD`, or in the configuration file
