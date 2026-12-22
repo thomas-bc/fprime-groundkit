@@ -65,6 +65,12 @@ impl Dictionary {
         Some(members.iter().map(|i| &self.channels[*i]).collect())
     }
 
+    /// The names of the telemetry packet sets of the file. Packets are those of the first.
+    pub fn packet_sets(&self) -> Vec<&str> {
+        let sets = self.json["telemetryPacketSets"].as_array();
+        sets.into_iter().flatten().map(|set| set["name"].as_str().unwrap_or("")).collect()
+    }
+
     /// A framework type such as `FwOpcodeType`, or `default` when the
     /// dictionary does not define it.
     pub fn config_type(&self, name: &str, default: Type) -> Type {

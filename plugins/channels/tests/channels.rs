@@ -82,6 +82,10 @@ async fn a_telemetry_packet_becomes_one_sample_per_channel() {
 
     let errors = gds.records(&["gds.decode_error"]).await;
     assert_eq!(errors[0].body["reason"], "telemetry packet 7 is not in the dictionary");
+    assert_eq!(
+        errors[1].body["reason"],
+        "telemetry packet 1 holds 17 bytes of values, its channels in the dictionary take 18"
+    );
     assert_eq!(errors.len(), 2);
 }
 
@@ -149,4 +153,95 @@ async fn a_telemetry_packet_has_the_packet_type_the_dictionary_gives_it() {
     assert_eq!(got, [(770, json!("hi")), (768, json!(9)), (769, json!(1.25)), (768, json!(10))]);
     let unknown = gds.records(&["gds.unknown_packet"]).await;
     assert_eq!(unknown.iter().map(|r| r.body["packet_type"].clone()).collect::<Vec<_>>(), [json!(4)]);
+}
+
+/// The test dictionary changed by `change`.
+fn dictionary_with(change: impl FnOnce(&mut groundkit_core::serde_json::Value)) -> Dictionary {
+    let mut json = groundkit_core::serde_json::from_str(DICTIONARY).unwrap();
+    change(&mut json);
+    Dictionary::parse("changed.json", &json.to_string()).unwrap()
+}
+
+/// The flight software sends a packet once one of its channels was written; the others are zeros.
+#[tokio::test]
+async fn a_channel_that_does_not_decode_keeps_the_others_of_its_telemetry_packet() {
+    let dictionary = dictionary_with(|json| {
+        // T.Mode without a constant 0, and a channel of it second in packet 1.
+        json["typeDefinitions"][1]["enumeratedConstants"] =
+            json!([{"name": "ON", "value": 1}, {"name": "SAFE", "value": 2}]);
+        json["typeDefinitions"][1]["default"] = json!("T.Mode.ON");
+        json["commands"] = json!([]);
+        json["telemetryChannels"].as_array_mut().unwrap().push(json!({
+            "name": "T.c.Mode", "type": {"name": "T.Mode", "kind": "qualifiedIdentifier"}, "id": 771,
+            "telemetryUpdate": "always"
+        }));
+        json["telemetryPacketSets"][0]["members"][0]["members"].as_array_mut().unwrap().insert(1, json!("T.c.Mode"));
+    });
+    let gds = FakeGds::start(&[&groundkit_channels::ChannelsPlugin], dictionary).await.unwrap();
+    // Label "hi", Mode never written, Count 9, Temp 1.25.
+    let label = [0, 2, b'h', b'i', 0, 0, 0, 0, 0, 0];
+    let values = [&label[..], &[0], &[0, 0, 0, 9], &1.25f32.to_be_bytes()].concat();
+    gds.receive(&[&[0, 4, 0, 1][..], &TIME, &values].concat()).await;
+
+    let samples = gds.records(&["fprime.channel"]).await;
+    let got: Vec<_> = samples.iter().map(|r| (r.id.unwrap(), r.body["value"].clone())).collect();
+    assert_eq!(got, [(770, json!("hi")), (768, json!(9)), (769, json!(1.25))]);
+    let errors = gds.records(&["gds.decode_error"]).await;
+    assert_eq!(errors.len(), 1);
+    assert_eq!(errors[0].body["reason"], "channel T.c.Mode: 0 is not a constant of enum T.Mode");
+    assert_eq!((errors[0].raw.as_ref(), &errors[0].body["partial"]), (&[0][..], &json!(true)));
+}
+
+#[tokio::test]
+async fn a_packet_of_another_packet_set_is_an_error_not_wrong_values() {
+    let dictionary = dictionary_with(|json| {
+        let packet = |members| json!({"name": "P", "id": 1, "group": 1, "members": members});
+        json["telemetryPacketSets"] = json!([
+            {"name": "Ground", "members": [packet(json!(["T.c.Count"]))], "omitted": []},
+            {"name": "Flight", "members": [packet(json!(["T.c.Temp", "T.c.Count"]))], "omitted": []},
+        ]);
+    });
+    let gds = FakeGds::start(&[&groundkit_channels::ChannelsPlugin], dictionary).await.unwrap();
+    let warnings = gds.core.status.snapshot()["warnings"].to_string();
+    assert!(warnings.contains("2 telemetry packet sets") && warnings.contains("the first, Ground"), "{warnings}");
+    // The flight software uses "Flight": Temp 1.25, Count 9.
+    gds.receive(&[&[0, 4, 0, 1][..], &TIME, &1.25f32.to_be_bytes(), &[0, 0, 0, 9]].concat()).await;
+
+    assert_eq!(gds.records(&["fprime.channel"]).await, []);
+    let errors = gds.records(&["gds.decode_error"]).await;
+    assert_eq!(errors.len(), 1);
+    assert_eq!(
+        errors[0].body["reason"],
+        "telemetry packet 1 holds 8 bytes of values, its channels in the dictionary take 4"
+    );
+    // One packet set: no warning.
+    assert_eq!(self::gds().await.core.status.snapshot()["warnings"], json!([]));
+}
+
+#[tokio::test]
+async fn an_identifier_above_32_bits_is_not_the_channel_or_packet_of_its_low_bits() {
+    let dictionary = dictionary_with(|json| {
+        let ty = json!({"name": "U64", "kind": "integer", "size": 64, "signed": false});
+        for name in ["FwChanIdType", "FwTlmPacketizeIdType"] {
+            let alias = json!({"kind": "alias", "qualifiedName": name, "type": ty, "underlyingType": ty});
+            json["typeDefinitions"].as_array_mut().unwrap().push(alias);
+        }
+    });
+    let gds = FakeGds::start(&[&groundkit_channels::ChannelsPlugin], dictionary).await.unwrap();
+    // 0x1_0000_0300 is not channel 0x300 (T.c.Count); 0x300 still is.
+    gds.receive(&[&[0, 1, 0, 0, 0, 1, 0, 0, 3, 0][..], &TIME, &[0, 0, 0, 9]].concat()).await;
+    gds.receive(&[&[0, 1, 0, 0, 0, 0, 0, 0, 3, 0][..], &TIME, &[0, 0, 0, 9]].concat()).await;
+    // 0x1_0000_0001 is not telemetry packet 1.
+    let label = [0, 2, b'h', b'i', 0, 0, 0, 0, 0, 0];
+    let values = [&label[..], &[0, 0, 0, 9], &1.25f32.to_be_bytes()].concat();
+    gds.receive(&[&[0, 4, 0, 0, 0, 1, 0, 0, 0, 1][..], &TIME, &values].concat()).await;
+
+    let samples = gds.records(&["fprime.channel"]).await;
+    assert_eq!(samples.iter().map(|r| r.id).collect::<Vec<_>>(), [Some(768)]);
+    let errors = gds.records(&["gds.decode_error"]).await;
+    let reasons: Vec<_> = errors.iter().map(|r| r.body["reason"].as_str().unwrap()).collect();
+    assert_eq!(
+        reasons,
+        ["channel 4294968064 is not in the dictionary", "telemetry packet 4294967297 is not in the dictionary"]
+    );
 }

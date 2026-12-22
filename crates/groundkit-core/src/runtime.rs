@@ -130,6 +130,7 @@ impl Core {
         let run = opened.map_err(refused)?;
         if !config.read_only {
             warn_if_dictionary_changed(storage.as_ref(), &run, &status).await;
+            warn_if_several_packet_sets(&dictionary, &status);
         }
         let options = PipelineOptions {
             commit_timeout: Duration::from_millis(config.commit_timeout_ms),
@@ -343,6 +344,19 @@ async fn warn_if_dictionary_changed(storage: &dyn Storage, run: &RunInfo, status
             "the dictionary (version {}) differs from the dictionary of run {} (version {}): \
              records of earlier runs are shown as decoded at the time",
             run.dictionary_version, previous.run, previous.dictionary_version
+        );
+        tracing::warn!("{message}");
+        status.warn(&message);
+    }
+}
+
+/// Telemetry packets are decoded with the first packet set of the dictionary only.
+fn warn_if_several_packet_sets(dictionary: &Dictionary, status: &Status) {
+    if let [first, _, ..] = dictionary.packet_sets()[..] {
+        let message = format!(
+            "the dictionary has {} telemetry packet sets: packets are decoded with the first, {first}; \
+             a packet of another set is a decode error, or wrong values when its size is the same",
+            dictionary.packet_sets().len()
         );
         tracing::warn!("{message}");
         status.warn(&message);

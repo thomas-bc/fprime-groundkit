@@ -64,6 +64,10 @@ What `fprime-gk` 0.1.0 does not do. Differences from the Python GDS that are del
 - `prm-write dat` for a dictionary of F Prime v4.2 writes the checksum little-endian: a flight software of
   v4.2 on a big-endian processor refuses the file (reverse its first four bytes). v4.3 and newer are not
   concerned.
+- Telemetry packets are decoded with the first packet set of the dictionary; no option chooses another. With
+  more than one set the GDS warns at start. A packet whose values are not the size of its channels in that
+  set is a decode error; a packet of another set that has the same identifier and the same size is decoded
+  with the wrong channels. The result of `fprime-gk merge-dictionary` holds the packet sets of both inputs.
 
 ## API
 
