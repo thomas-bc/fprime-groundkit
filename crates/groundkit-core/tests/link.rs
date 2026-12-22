@@ -345,3 +345,42 @@ async fn the_start_of_a_frame_is_discarded_when_the_link_is_switched_off() {
 async fn the_start_of_a_frame_is_discarded_when_a_write_fails() {
     assert_eq!(discarded_after("a failed write").await, the_start_of_the_frame());
 }
+
+async fn discarded(gds: &FakeGds, bytes: u64) {
+    let counter = || gds.core.status.snapshot()["counters"]["bytes_discarded"].as_u64().unwrap_or(0);
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while counter() < bytes {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .expect("the bytes are discarded in time");
+}
+
+#[tokio::test]
+async fn a_link_that_delivers_bytes_and_no_packet_warns_of_the_framing() {
+    let warnings = |gds: &FakeGds| gds.core.status.snapshot()["warnings"].as_array().unwrap().clone();
+    // A zero length is no frame of the test framing: the read is discarded.
+    let noise = [0u8; 600];
+    let gds = gds().await;
+    gds.link.push(&noise);
+    discarded(&gds, 600).await;
+    assert!(warnings(&gds).is_empty(), "not yet: {:?}", warnings(&gds));
+    gds.link.push(&noise);
+    discarded(&gds, 1200).await;
+    let all = warnings(&gds);
+    assert!(all.len() == 1 && all[0].as_str().unwrap().contains("hold no packet") && all[0].as_str().unwrap().contains("--framing"), "{all:?}");
+
+    // Noise after a packet is not the wrong framing.
+    let gds = gds_after_packet().await;
+    gds.link.push(&noise);
+    gds.link.push(&noise);
+    discarded(&gds, 1200).await;
+    assert!(warnings(&gds).is_empty(), "{:?}", warnings(&gds));
+}
+
+async fn gds_after_packet() -> FakeGds {
+    let gds = gds().await;
+    gds.receive(&[0, 1]).await;
+    gds
+}

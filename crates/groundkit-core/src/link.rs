@@ -20,6 +20,8 @@ const RETRY_MAX: Duration = Duration::from_secs(30);
 const READ_BUFFER: usize = 64 * 1024;
 /// Longest a write may take before the send fails (docs/architecture.md, "Sending").
 const WRITE_TIMEOUT: Duration = Duration::from_secs(5);
+/// Bytes discarded on a connection that gave no packet yet, after which the framing is said to be suspect.
+const NO_PACKET_WARNING: usize = 1024;
 
 #[derive(Debug, PartialEq, thiserror::Error)]
 pub enum LinkError {
@@ -329,6 +331,8 @@ impl Downlink {
                     self.link.set_state(LinkState::Connected, Some(peer.address.clone()), None);
                     let mut chain = Chain::new(&shared.layers, &peer);
                     let mut buf = BytesMut::new();
+                    // Bytes discarded since the connection while no packet came out of the framing layers.
+                    let mut unframed = Some(0);
                     loop {
                         // `split` below leaves no room: without this a read gets 64 bytes.
                         buf.reserve(READ_BUFFER);
@@ -348,7 +352,20 @@ impl Downlink {
                                     log.write("recv", &chunk);
                                 }
                                 chain.input(0).extend_from_slice(&chunk);
-                                self.publish(chain.run(peer.message_boundaries)).await;
+                                let (packets, discarded) = self.publish(chain.run(peer.message_boundaries)).await;
+                                unframed = match unframed {
+                                    Some(bytes) if packets == 0 => Some(bytes + discarded),
+                                    _ => None,
+                                };
+                                if unframed.is_some_and(|bytes| bytes >= NO_PACKET_WARNING) {
+                                    unframed = None;
+                                    let warning = format!(
+                                        "the first {NO_PACKET_WARNING} bytes received from the link hold no packet: \
+                                         the flight software probably does not frame as --framing says (`fprime-gk check` prints the profile)"
+                                    );
+                                    tracing::warn!("{warning}");
+                                    shared.status.warn(&warning);
+                                }
                             }
                             Ok(_) => break,
                             Err(e) => {
@@ -383,16 +400,20 @@ impl Downlink {
         }
     }
 
-    async fn publish(&self, items: Vec<Deframed>) {
+    /// Returns the packets and the discarded bytes among `items`.
+    async fn publish(&self, items: Vec<Deframed>) -> (usize, usize) {
         let status = &self.link.0.status;
+        let (mut packets, mut discarded) = (0, 0);
         for item in items {
             let records = match item {
                 Deframed::Packet { bytes, meta } => {
                     status.count("packets_received", 1);
+                    packets += 1;
                     self.router.route(&bytes, &meta, &self.dict)
                 }
                 Deframed::Discarded { bytes, reason } => {
                     status.count("bytes_discarded", bytes.len() as u64);
+                    discarded += bytes.len();
                     vec![NewRecord { raw: bytes, ..NewRecord::new(KIND_DISCARDED, json!({"reason": reason})) }]
                 }
             };
@@ -402,6 +423,7 @@ impl Downlink {
                 }
             }
         }
+        (packets, discarded)
     }
 }
 
