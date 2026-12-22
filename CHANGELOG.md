@@ -304,6 +304,10 @@ First version.
   `--app` that is missing or cannot be executed, a `--database` that is empty, a directory, in a missing
   directory or not writable (with `--read-only`: missing), a `--logs` that is a file or cannot be made. They
   passed.
+- `fprime-gk commands -d <dictionary>` lists from the file without a GDS, as `command-send --list -d` does; it
+  was refused. `command-send <name>` with `-s`, `-i` or `-c` and no `--list` is refused; the command was sent
+  and the filter dropped. The notice about `fprime-gds.yml` no longer reads `ip-client: false` and
+  `no-app: false` as set.
 - `file-uplink` and `files upload` need a destination, and their usage says so: without one they exit 2 as
   any wrong usage. A refusal, a failed or unconfirmed uplink and a time-out are printed on the error output,
   exit 1; the standard output keeps the progress and the receipt.
