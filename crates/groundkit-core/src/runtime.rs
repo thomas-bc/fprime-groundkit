@@ -1,6 +1,6 @@
 use crate::{
     spawn_supervised, Config, Error, Link, PipelineOptions, PluginConfig, Records, Registry, Result, Router, RunInfo,
-    Status, StatusHandle, Storage, StorageConfig, Timestamp, Uplink, VERSION,
+    Status, StatusHandle, Stopped, Storage, StorageConfig, Timestamp, Uplink, VERSION,
 };
 use groundkit_dictionary::Dictionary;
 use sha2::{Digest, Sha256};
@@ -14,6 +14,9 @@ use tokio::task::JoinHandle;
 const STOP_TASKS: Duration = Duration::from_secs(2);
 /// How long `Core::stop` waits for storage to flush and close.
 const STOP_STORAGE: Duration = Duration::from_secs(3);
+/// The most `Core::stop` gives what plugins do with the stored run (`Registry::add_after_stop`), of the time
+/// the tasks did not use.
+const AFTER_STOP: Duration = Duration::from_secs(1);
 
 /// Tells plugin tasks to stop. Cheap to clone.
 #[derive(Clone)]
@@ -233,7 +236,9 @@ impl Core {
     /// the way out is kept; then flush and close storage. All within 5 s (LNK-14):
     /// tasks still running after 2 s are aborted, and an error says when storage did
     /// not finish.
+    /// Between the two, what plugins registered with `add_after_stop`, in the time the tasks left.
     pub async fn stop(&self) -> Result<()> {
+        let began = tokio::time::Instant::now();
         self.stop.send_replace(true);
         let tasks: Vec<JoinHandle<()>> = std::mem::take(&mut *self.tasks.lock().unwrap_or_else(|e| e.into_inner()));
         let aborts: Vec<_> = tasks.iter().map(JoinHandle::abort_handle).collect();
@@ -250,7 +255,8 @@ impl Core {
         let link = self.link.clone();
         let raw_log = tokio::task::spawn_blocking(move || link.end_raw_log());
         let storage = self.registry.storages[&self.config.storage].1.clone();
-        let close = async {
+        let storage_end = tokio::time::Instant::now() + STOP_STORAGE;
+        let store = async {
             // The tasks have ended and what they sent on their way out is recorded. A request still open
             // must not write what would have no record: no write starts from here, and one that began
             // ends, and is recorded, before the records are closed.
@@ -258,9 +264,22 @@ impl Core {
             // One that does not end is not waited for: it fails at its own time limit.
             let _ = tokio::time::timeout(Duration::from_secs(1), self.link.close()).await;
             self.records.stop().await;
-            storage.close().await
         };
-        let closed = tokio::time::timeout(STOP_STORAGE, close).await;
+        let stored = tokio::time::timeout_at(storage_end, store).await;
+        // The time of the plugins is what the tasks left of theirs: storage keeps its own, the stop its limit.
+        let spent = match stored {
+            Ok(()) => self.after_stop(&storage, began + STOP_TASKS).await,
+            Err(_) => {
+                for (_, after_stop) in self.registry.after_stops.iter().filter(|_| self.run_dir.is_some()) {
+                    tracing::warn!("{}: the records were not stored in time", after_stop.failed);
+                }
+                Duration::ZERO
+            }
+        };
+        let closed = match stored {
+            Ok(()) => tokio::time::timeout_at(storage_end + spent, storage.close()).await,
+            Err(late) => Err(late),
+        };
         let _ = raw_log.await;
         match closed {
             Ok(result) => result,
@@ -269,6 +288,32 @@ impl Core {
                 Err(Error::storage("storage did not close in time: records not yet written are lost"))
             }
         }
+    }
+
+    /// What plugins do with the records of the run (`Registry::add_after_stop`), all stored: until `end`,
+    /// for `AFTER_STOP` at most. A failure is one line of the log each, never a failed stop. The time it took.
+    async fn after_stop(&self, storage: &Arc<dyn Storage>, end: tokio::time::Instant) -> Duration {
+        let (Some(run_dir), false) = (&self.run_dir, self.registry.after_stops.is_empty()) else {
+            return Duration::ZERO;
+        };
+        let began = tokio::time::Instant::now();
+        let until = (began + AFTER_STOP).min(end);
+        for (_, after_stop) in &self.registry.after_stops {
+            let stopped = Stopped { run_dir: run_dir.clone(), storage: storage.clone(), run: self.run.clone() };
+            // A plugin that fails must not fail the stop: its panic is caught as its error is.
+            let run = tokio::spawn((after_stop.run)(stopped));
+            let abort = run.abort_handle();
+            match tokio::time::timeout_at(until, run).await {
+                Ok(Ok(Ok(()))) => {}
+                Ok(Ok(Err(e))) => tracing::warn!("{}: {e}", after_stop.failed),
+                Ok(Err(e)) => tracing::warn!("{}: {e}", after_stop.failed),
+                Err(_) => {
+                    abort.abort();
+                    tracing::warn!("{}: the stop has no more time for it", after_stop.failed);
+                }
+            }
+        }
+        began.elapsed()
     }
 }
 

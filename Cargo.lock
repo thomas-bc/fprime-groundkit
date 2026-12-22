@@ -904,7 +904,9 @@ dependencies = [
  "futures-util",
  "groundkit-core",
  "groundkit-shell",
+ "groundkit-storage-sqlite",
  "reqwest",
+ "tempfile",
  "tokio",
 ]
 

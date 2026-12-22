@@ -177,12 +177,13 @@ moves it):
 |---|---|
 | `gds.db` | Every record of the run (SQLite). Do not open it while its GDS runs: ask the GDS |
 | `raw.log` | The bytes received from and sent to the link: text, one line per read or write with its time and the bytes in hexadecimal |
+| `event.log`, `channel.log`, `command.log` | Only after the GDS stopped in order: one line per event, channel value and command sent, `<time received>,<flight time>,<name>,<identifier>,...`. After a kill (`kill -9`, out of memory) or a stop that ran out of time there are none: `fprime-gk export-logs --database <gds.db>` writes them from the database |
 | `app.log` | Output of the flight software the GDS started; look here when it crashed or asserted |
 | `files/downlink/` | Downlinked files, data products (`.fdp`) among them. `<name>.incomplete` is what came of a file that lost packets: its transfer is `failed`, downlink it again |
 | `files/uplink/` | Each file being uplinked, removed when its uplink ends or the GDS stops |
 
-- There are no event, channel or command log files: `fprime-gk events --json --history --no-follow` is that
-  content, and `GET /api/v1/logs` lists text logs made on request.
+- During the run there are no event, channel or command log files: `fprime-gk events --json --history --no-follow`
+  is that content, and `GET /api/v1/logs` lists text logs made on request.
 - A finished run is read with `fprime-gk run --replay <gds.db> --no-page` (no link, read only: it is ready
   when `/api/v1/status` answers, with the link `disabled`), then `fprime-gk events --json --history --no-follow`
   for its last run, or `GET /api/v1/runs` and `GET /api/v1/records?run=<n>` for any.

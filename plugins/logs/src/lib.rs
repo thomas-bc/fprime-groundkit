@@ -1,6 +1,10 @@
 //! Text logs: the records of the run as lines of text, one log per record kind and one
 //! (`gds`) for what the GDS itself reports (decode errors, unknown packets, discarded
 //! bytes, plugin faults, storage gaps). Routes `/logs` and `/logs/:name`, and the Logs tab.
+//! `export`: `event.log`, `channel.log` and `command.log` of a stored run, in the columns of the Python GDS.
+
+mod export;
+pub use export::{csv_line, export, FILES as EXPORTED};
 
 use groundkit_core::axum::body::Body;
 use groundkit_core::axum::extract::{Path, Query as UrlQuery, State};
@@ -34,6 +38,8 @@ impl Plugin for LogsPlugin {
             router: Router::new().route("/", get(list)).route("/{name}", get(lines)),
         })?;
         reg.add_query(groundkit_core::axum::http::Method::GET, "/logs/{name}", &["after_seq", "limit", "format"])?;
+        reg.add_subcommand(std::sync::Arc::new(export::ExportLogs))?;
+        reg.add_after_stop(export::after_stop());
         reg.add_tab(UiBundle { tab_id: "logs", title: Some("Logs"), order: 80, module: "logs.js", files: FILES })
     }
 }

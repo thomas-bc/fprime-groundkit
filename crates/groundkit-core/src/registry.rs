@@ -1,7 +1,8 @@
 use crate::record::core_kinds;
 use crate::{
-    AdapterFactory, Config, Decoder, DecoderFactory, Encoder, EncoderFactory, Error, FramingFactory, HandlerFactory,
-    KindSpec, Manifest, OptionCheck, PacketMatch, Plugin, Result, Routes, Storage, Subcommand, UiBundle,
+    AdapterFactory, AfterStop, Config, Decoder, DecoderFactory, Encoder, EncoderFactory, Error, FramingFactory,
+    HandlerFactory, KindSpec, Manifest, OptionCheck, PacketMatch, Plugin, Result, Routes, Storage, Subcommand,
+    UiBundle,
 };
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -62,6 +63,8 @@ pub struct Registry {
     pub subcommands: Vec<Arc<dyn Subcommand>>,
     /// (owning plugin, check): what `run` and `check` refuse in the options of a plugin before anything starts.
     pub option_checks: Vec<(String, OptionCheck)>,
+    /// (owning plugin, what it does once a run has stopped)
+    pub after_stops: Vec<(String, AfterStop)>,
 }
 
 impl Registry {
@@ -264,6 +267,14 @@ impl Registry {
     /// opened: every value the plugin would refuse or ignore later is refused here.
     pub fn add_option_check(&mut self, check: OptionCheck) {
         self.option_checks.push((self.current.clone(), check));
+    }
+
+    /// What the plugin does with the records of a run that stops in order and has a log directory (never
+    /// read-only): called once the last record is stored, before the storage closes, with the time the plugin
+    /// tasks left of their 2 s, 1 s at most. A failure, or the time being up, is one line of the log; the
+    /// stop does not fail and takes no longer than without. Nothing is called when the GDS is killed.
+    pub fn add_after_stop(&mut self, after_stop: AfterStop) {
+        self.after_stops.push((self.current.clone(), after_stop));
     }
 
     pub fn add_subcommand(&mut self, subcommand: Arc<dyn Subcommand>) -> Result<()> {
