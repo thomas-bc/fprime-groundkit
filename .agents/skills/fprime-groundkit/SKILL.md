@@ -91,6 +91,8 @@ These events name the opcode, not the send, and have no `entity`. `--wait` gives
 that is not answered yet the n-th outcome; another sender of the same command at the same time (a sequence,
 another ground system) can make it wrong. By hand: records are numbered (`seq`) and stored before they are
 shown, so note a `seq`, send, then read what follows; do not sleep and hope.
+The sends themselves are the records of kind `fprime.command` (`/api/v1/records?kind=fprime.command`); their
+`outcome` (`sent`, `rejected`, `failed`) is what the GDS did, never the answer of the flight software.
 
 ```sh
 curl -s http://127.0.0.1:5000/api/v1/cursor                         # {"seq":"502","run":1}
