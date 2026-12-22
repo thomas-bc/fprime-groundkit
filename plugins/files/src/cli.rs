@@ -64,8 +64,10 @@ fn wait_args() -> [Arg; 2] {
             .long("timeout")
             .value_name("SECONDS")
             .value_parser(groundkit_core::clap::value_parser!(f64))
-            .default_value("60")
-            .help("Maximum time to wait for the uplink to complete"),
+            .help(
+                "Maximum time to wait for the uplink to complete [default: as long as it progresses; \
+                 60 seconds without progress end the wait]",
+            ),
         Arg::new("no-wait")
             .long("no-wait")
             .action(ArgAction::SetTrue)
@@ -142,8 +144,74 @@ struct Request {
     content: Vec<u8>,
     /// The query of `POST /files/uplink`.
     query: Vec<(&'static str, String)>,
-    /// How long the uplink is waited for.
-    timeout: Duration,
+    /// How long the uplink is waited for at most; without it, as long as it progresses.
+    timeout: Option<Duration>,
+    /// The pause between two packets that this uplink asks for.
+    cooldown: Option<f64>,
+}
+
+/// How long the queue may show nothing new of an uplink before the wait for it ends, the pause between two of
+/// its packets aside.
+const STALL: Duration = Duration::from_secs(60);
+
+/// The time without progress that ends the wait: `STALL` and the pause between two packets, the one this
+/// uplink asked for or the one of the GDS, which `queue` gives.
+fn stall(asked: Option<f64>, queue: &Value) -> Duration {
+    let cooldown = asked.or_else(|| queue["cooldown"].as_f64()).unwrap_or(0.0);
+    STALL + Duration::try_from_secs_f64(cooldown.min(crate::MAX_COOLDOWN)).unwrap_or_default()
+}
+
+/// What the queue last showed of an uplink that is waited for, and when that last changed.
+struct Progress {
+    /// The state of the uplink, its bytes sent, and the bytes sent of the files before it while it is queued.
+    seen: Option<(String, u64, u64)>,
+    since: tokio::time::Instant,
+}
+
+impl Progress {
+    fn new(now: tokio::time::Instant) -> Progress {
+        Progress { seen: None, since: now }
+    }
+
+    /// Reads the queue at `now` and gives the time since the uplink `id` last progressed: since its state or
+    /// its bytes sent changed or, while it is queued, since a file before it had more bytes sent. A paused
+    /// queue changes none of these.
+    fn stalled(&mut self, queue: &Value, id: &str, now: tokio::time::Instant) -> Duration {
+        let files = queue["files"].as_array().map(Vec::as_slice).unwrap_or_default();
+        let at = files.iter().position(|file| file["id"] == id).unwrap_or(files.len());
+        let state = files.get(at).and_then(|file| file["state"].as_str()).unwrap_or_default();
+        let done = |file: &Value| file["done"].as_u64().unwrap_or(0);
+        let ahead = if state == TransferState::Queued.as_str() { files[..at].iter().map(done).sum() } else { 0 };
+        let seen = Some((state.to_string(), files.get(at).map_or(0, done), ahead));
+        if self.seen != seen {
+            (self.seen, self.since) = (seen, now);
+        }
+        now.saturating_duration_since(self.since)
+    }
+}
+
+/// How a wait that the uplink did not end is said: `limit` is the `--timeout` that ended it, and without one
+/// it ended after `stalled` without progress. `entry` is the uplink in `queue`.
+fn still_queued(name: &str, limit: Option<Duration>, stalled: Duration, queue: &Value, entry: &Value) -> String {
+    let ended = match limit {
+        Some(limit) => format!("uplink of '{name}' did not complete within {:?} seconds", limit.as_secs_f64()),
+        None => format!("no progress of the uplink of '{name}' for {} seconds", stalled.as_secs()),
+    };
+    let still = match entry["state"].as_str() == Some(TransferState::Transferring.as_str()) {
+        true => format!("it is still being sent ({}%)", percent(entry)),
+        false => "it is still queued".to_string(),
+    };
+    // A paused queue sends nothing: without this the wait ends with no reason.
+    let paused = match queue["paused"] == true {
+        true => ": the uplink queue is paused, `fprime-gk files resume` starts it",
+        false => "",
+    };
+    format!("Error: {ended}; {still}{paused}")
+}
+
+/// The part of an uplink of the queue that is sent, in percent.
+fn percent(entry: &Value) -> u64 {
+    entry["done"].as_u64().unwrap_or(0) * 100 / entry["size"].as_u64().unwrap_or(0).max(1)
 }
 
 /// What the command line asks to queue, refused here as the GDS would refuse it; the inner error is the line to print.
@@ -158,23 +226,27 @@ fn request(args: &ArgMatches) -> Result<std::result::Result<Request, String>> {
     if let Some(chunk) = args.try_get_one::<u16>("file-uplink-chunk-size").ok().flatten() {
         query.push(("chunk", chunk.to_string()));
     }
-    if let Some(cooldown) = args.try_get_one::<f64>("file-uplink-cooldown").ok().flatten() {
+    let cooldown = args.try_get_one::<f64>("file-uplink-cooldown").ok().flatten().copied();
+    if let Some(cooldown) = &cooldown {
         if let Err(Error::Config(wrong)) = crate::cooldown("--file-uplink-cooldown", *cooldown) {
             return Ok(Err(format!("Error starting file uplink: {wrong}")));
         }
         query.push(("cooldown", cooldown.to_string()));
     }
-    let seconds = args.try_get_one::<f64>("timeout").ok().flatten().copied().unwrap_or(60.0);
-    match groundkit_core::options::seconds("--timeout", seconds) {
-        Ok(timeout) => Ok(Ok(Request { name, content, query, timeout })),
-        Err(wrong) => Ok(Err(format!("Error: {wrong}"))),
-    }
+    let timeout = match args.try_get_one::<f64>("timeout").ok().flatten() {
+        Some(seconds) => match groundkit_core::options::seconds("--timeout", *seconds) {
+            Ok(timeout) => Some(timeout),
+            Err(wrong) => return Ok(Err(format!("Error: {wrong}"))),
+        },
+        None => None,
+    };
+    Ok(Ok(Request { name, content, query, timeout, cooldown }))
 }
 
 /// `fprime-gk file-uplink`: queue the file and follow its entry in the queue until the GDS settles it:
 /// `finished` when the flight software confirmed this file, otherwise the state and its reason.
 async fn upload(args: &ArgMatches, api: &Client) -> Result<ExitCode> {
-    let Request { name, content, query, timeout } = match request(args)? {
+    let Request { name, content, query, timeout, cooldown } = match request(args)? {
         Ok(request) => request,
         Err(refused) => {
             groundkit_core::err!("{refused}");
@@ -184,7 +256,7 @@ async fn upload(args: &ArgMatches, api: &Client) -> Result<ExitCode> {
     // Read before the file is queued: the events of this uplink come after it.
     let cursor = api.get("/cursor", &[]).await?;
     let after = cursor["seq"].as_str().unwrap_or("0").to_string();
-    let deadline = tokio::time::Instant::now() + timeout;
+    let deadline = timeout.map(|timeout| (tokio::time::Instant::now() + timeout, timeout));
 
     let query: Vec<_> = query.iter().map(|(name, value)| (*name, value.as_str())).collect();
     let json = match api.post_bytes("/files/uplink", &query, content).await {
@@ -204,7 +276,7 @@ async fn upload(args: &ArgMatches, api: &Client) -> Result<ExitCode> {
         return Ok(ExitCode::SUCCESS);
     }
     let cfdp = json["protocol"] == "cfdp";
-    match wait_sent(api, json["id"].as_str().unwrap_or_default(), &name, cfdp, deadline).await? {
+    match wait_sent(api, json["id"].as_str().unwrap_or_default(), &name, cfdp, deadline, cooldown).await? {
         // With CFDP the GDS matched the event of the transaction of this file: `finished` says it all.
         Some(true) if cfdp => {
             groundkit_core::out!("Flight software confirmed receipt: '{}' for '{name}'", receipt(cfdp));
@@ -212,40 +284,30 @@ async fn upload(args: &ArgMatches, api: &Client) -> Result<ExitCode> {
         }
         Some(true) => confirmed(api, after, shown).await,
         Some(false) => Ok(ExitCode::FAILURE),
-        None => {
-            // A paused queue sends nothing: without this the wait ends with no reason.
-            let paused = match api.get("/files/uplink", &[]).await {
-                Ok(queue) if queue["paused"] == true => {
-                    ": the uplink queue is paused, `fprime-gk files resume` starts it"
-                }
-                _ => "",
-            };
-            groundkit_core::err!(
-                "Error: uplink of '{name}' did not complete within {:?} seconds{paused}",
-                timeout.as_secs_f64()
-            );
-            Ok(ExitCode::FAILURE)
-        }
+        None => Ok(ExitCode::FAILURE),
     }
 }
 
 /// Follows the queue until every packet of the uplink `id` is sent (`true`) or it ended otherwise, which is
-/// said (`false`); `None` at `deadline`.
+/// said (`false`). `None` when the wait ended first, which is said too: at `deadline`, the time of `--timeout`
+/// with its length, or without one when the uplink did not progress for `stall` (`cooldown` is what it asked).
 async fn wait_sent(
     api: &Client,
     id: &str,
     name: &str,
     cfdp: bool,
-    deadline: tokio::time::Instant,
+    deadline: Option<(tokio::time::Instant, Duration)>,
+    cooldown: Option<f64>,
 ) -> Result<Option<bool>> {
     let mut last = None;
-    while tokio::time::Instant::now() < deadline {
+    let mut progress = Progress::new(tokio::time::Instant::now());
+    loop {
         let queue = api.get("/files/uplink", &[]).await?;
         let Some(entry) = queue["files"].as_array().into_iter().flatten().find(|t| t["id"] == id) else {
             groundkit_core::err!("Error: '{name}' is no longer tracked by the uplinker");
             return Ok(Some(false));
         };
-        let percent = entry["done"].as_u64().unwrap_or(0) * 100 / entry["size"].as_u64().unwrap_or(0).max(1);
+        let percent = percent(entry);
         // A state this command line does not know is waited out like one that has not ended.
         match entry["state"].as_str().unwrap_or_default().parse::<TransferState>().ok() {
             Some(TransferState::Transferring) if last != Some(percent) => {
@@ -276,9 +338,19 @@ async fn wait_sent(
             }
             Some(TransferState::Queued | TransferState::Transferring) | None => {}
         }
+        let now = tokio::time::Instant::now();
+        let stalled = progress.stalled(&queue, id, now);
+        let ended = match deadline {
+            Some((deadline, _)) => now >= deadline,
+            None => stalled >= stall(cooldown, &queue),
+        };
+        if ended {
+            let limit = deadline.map(|(_, limit)| limit);
+            groundkit_core::err!("{}", still_queued(name, limit, stalled, &queue, entry));
+            return Ok(None);
+        }
         tokio::time::sleep(Duration::from_millis(250)).await;
     }
-    Ok(None)
 }
 
 /// The uplink is `finished`: the GDS saw the `FileReceived` of this file. Prints that event, found among
@@ -417,11 +489,98 @@ mod tests {
             let refused = asked(&[file, "/a", &format!("--timeout={timeout}")]).unwrap_err();
             assert!(refused.contains("--timeout"), "{refused}");
         }
-        assert_eq!(asked(&[file, "/a", "--timeout=1.5"]).unwrap().timeout, Duration::from_millis(1500));
+        assert_eq!(asked(&[file, "/a", "--timeout=1.5"]).unwrap().timeout, Some(Duration::from_millis(1500)));
+        // No time given: the wait has no limit of its own, it lasts as long as the uplink progresses.
+        assert_eq!(asked(&[file, "/a"]).unwrap().timeout, None);
         for cooldown in ["-1", "NaN", "inf", "1e19", "60.5"] {
             let refused = asked(&[file, "/a", &format!("--file-uplink-cooldown={cooldown}")]).unwrap_err();
             assert!(refused.starts_with("Error starting file uplink: --file-uplink-cooldown"), "{refused}");
         }
+    }
+
+    #[test]
+    fn the_wait_ends_when_the_uplink_does_not_progress_and_not_after_a_fixed_time() {
+        use groundkit_core::serde_json::json;
+        let file = |id: &str, state: &str, done: u64| json!({"id": id, "state": state, "done": done, "size": 300_000});
+        let queue = |files: &[Value]| json!({"paused": false, "cooldown": 0.05, "files": files});
+        let start = tokio::time::Instant::now();
+        let at = |seconds: u64| start + Duration::from_secs(seconds);
+        let limit = stall(None, &queue(&[]));
+        assert_eq!(limit, Duration::from_secs_f64(60.05));
+
+        // A file of 300 kB at 5 kB a second: each read of the queue shows more bytes, for longer than the limit.
+        let mut progress = Progress::new(start);
+        for second in 0..=70 {
+            let stalled = progress.stalled(&queue(&[file("1", "transferring", second * 4_000)]), "1", at(second));
+            assert_eq!(stalled, Duration::ZERO, "{second}");
+        }
+        // The bytes stay where they are: the time counts from the last one that changed them.
+        let stuck = queue(&[file("1", "transferring", 280_000)]);
+        assert_eq!(progress.stalled(&stuck, "1", at(100)), Duration::from_secs(30));
+        assert!(progress.stalled(&stuck, "1", at(130)) < limit);
+        assert!(progress.stalled(&stuck, "1", at(131)) >= limit);
+
+        // Queued behind another file: the bytes of that one are progress, and so is the turn of this one.
+        let mut progress = Progress::new(start);
+        let behind = |done| queue(&[file("1", "transferring", done), file("2", "queued", 0)]);
+        assert_eq!(progress.stalled(&behind(0), "2", at(0)), Duration::ZERO);
+        assert_eq!(progress.stalled(&behind(0), "2", at(50)), Duration::from_secs(50));
+        assert_eq!(progress.stalled(&behind(256), "2", at(55)), Duration::ZERO);
+        assert_eq!(progress.stalled(&behind(256), "2", at(100)), Duration::from_secs(45));
+        let turn = queue(&[file("1", "finished", 300_000), file("2", "transferring", 0)]);
+        assert_eq!(progress.stalled(&turn, "2", at(110)), Duration::ZERO);
+        // A file after this one says nothing of it, nor does a file before it once this one is being sent.
+        let mut progress = Progress::new(start);
+        let after = |done| queue(&[file("2", "queued", 0), file("3", "transferring", done)]);
+        assert_eq!(progress.stalled(&after(0), "2", at(0)), Duration::ZERO);
+        assert_eq!(progress.stalled(&after(4_000), "2", at(61)), Duration::from_secs(61));
+        let mut progress = Progress::new(start);
+        let both = |done| queue(&[file("1", "transferring", done), file("2", "transferring", 512)]);
+        assert_eq!(progress.stalled(&both(0), "2", at(0)), Duration::ZERO);
+        assert_eq!(progress.stalled(&both(4_000), "2", at(61)), Duration::from_secs(61));
+
+        // A paused queue shows the same at each read: no progress.
+        let mut progress = Progress::new(start);
+        let mut paused = queue(&[file("2", "queued", 0)]);
+        paused["paused"] = json!(true);
+        assert_eq!(progress.stalled(&paused, "2", at(0)), Duration::ZERO);
+        assert_eq!(progress.stalled(&paused, "2", at(61)), Duration::from_secs(61));
+
+        // The pause between two packets is added: the one this uplink asked for, else the one of the GDS.
+        assert_eq!(stall(Some(30.0), &queue(&[])), Duration::from_secs(90));
+        let mut slow = queue(&[]);
+        slow["cooldown"] = json!(60.0);
+        assert_eq!(stall(None, &slow), Duration::from_secs(120));
+        assert_eq!(stall(Some(0.0), &slow), Duration::from_secs(60));
+        assert_eq!(stall(None, &json!({})), Duration::from_secs(60));
+    }
+
+    #[test]
+    fn a_wait_that_ends_says_that_the_file_is_still_queued() {
+        use groundkit_core::serde_json::json;
+        let entry = |state: &str| json!({"id": "1", "state": state, "done": 75_000, "size": 300_000});
+        let said = |limit, state: &str, paused: bool| {
+            let queue = json!({"paused": paused, "files": [entry(state)]});
+            still_queued("a.bin", limit, Duration::from_secs_f64(60.25), &queue, &entry(state))
+        };
+        let limit = Some(Duration::from_secs(2));
+        assert_eq!(
+            said(limit, "queued", false),
+            "Error: uplink of 'a.bin' did not complete within 2.0 seconds; it is still queued"
+        );
+        assert_eq!(
+            said(limit, "transferring", false),
+            "Error: uplink of 'a.bin' did not complete within 2.0 seconds; it is still being sent (25%)"
+        );
+        assert_eq!(
+            said(None, "transferring", false),
+            "Error: no progress of the uplink of 'a.bin' for 60 seconds; it is still being sent (25%)"
+        );
+        assert_eq!(
+            said(None, "queued", true),
+            "Error: no progress of the uplink of 'a.bin' for 60 seconds; it is still queued: \
+             the uplink queue is paused, `fprime-gk files resume` starts it"
+        );
     }
 
     #[test]
