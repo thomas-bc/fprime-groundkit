@@ -27,18 +27,20 @@ let liveRun = null;
 let kinds = new Set(); // the record kinds the plugins of this GDS registered
 const NOTICE = "gds.notice";
 
-// The clock of the GDS, for what is compared with a ground time (the age of a sample): the clock of this
-// computer may differ from it. The difference is measured once, from the `Date` of the first `/status`
-// answer that came within a second; until then, and when it is under 2 s (the header counts whole
-// seconds), the clock of this computer is used as it is.
+// The clock of the GDS, for what is compared with a ground time (the age of a sample, the present of a
+// chart): the clock of this computer may differ from it, and may be set while the page is open. The
+// difference is measured from the `Date` of each `/status` answer that came within a second, so about
+// every second; a slower answer is not used. The header counts whole seconds: a first difference under
+// 2 s is taken as none, and a later one replaces the one kept only when they are 2 s apart or more.
 const clock = {
   offset: null, // milliseconds to add to the clock of this computer; null until measured
   now() { return Date.now() + (this.offset || 0); },
   measure(sent, received, date) {
     const time = Date.parse(date);
-    if (this.offset !== null || Number.isNaN(time) || received - sent > 1000) return;
+    if (Number.isNaN(time) || received - sent > 1000) return;
     const offset = time + 500 - (sent + received) / 2;
-    this.offset = Math.abs(offset) < 2000 ? 0 : offset;
+    if (this.offset === null) this.offset = Math.abs(offset) < 2000 ? 0 : offset;
+    else if (Math.abs(offset - this.offset) >= 2000) this.offset = offset;
   },
 };
 

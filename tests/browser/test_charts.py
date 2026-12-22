@@ -71,6 +71,22 @@ def test_a_chart_plots_from_the_first_sample_after_it_was_chosen_and_changes_siz
         and abs(canvas.first.bounding_box()["width"] - box["width"] + 100) < 12))
 
 
+def test_the_present_of_a_chart_is_the_one_of_the_gds_not_the_one_of_the_browser(page, charts, gds):
+    """With the browser 10 minutes ahead, the minute shown ended 10 minutes after the newest sample: an empty chart."""
+    page.evaluate("() => { const real = Date.now.bind(Date); Date.now = () => real() + 600000; }")
+    page.wait_for_function("() => Math.abs(window.gds.clock.offset + 600000) < 2000")
+    known = len(samples(gds, COUNTER))
+    charts.locator(".chart-channel").first.select_option(COUNTER)
+    canvas = charts.locator("canvas")
+    gds.send(NO_OP)
+    wait_for("a point in the chart", lambda: points(canvas))
+    sample = wait_for("the sample of the counter", lambda: samples(gds, COUNTER)[known:])[-1]
+    received = datetime.fromisoformat(sample["ground_time"].replace("Z", "+00:00")).timestamp() * 1000
+    drawn = canvas.evaluate("(canvas) => ({ ...canvas.dataset })")
+    assert float(drawn["from"]) < received <= float(drawn["to"]) + 2000, (drawn, sample["ground_time"])
+    assert 0 <= float(drawn["now"]) + 2000 - received < 10000, (drawn, sample["ground_time"])
+
+
 @pytest.fixture
 def two_charts(page, charts, gds):
     """The command counter in the first chart and an element of an array in the second, each with a point."""

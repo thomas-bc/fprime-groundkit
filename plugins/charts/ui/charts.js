@@ -138,7 +138,7 @@ class ChartsTab extends LitElement {
   change(chart, values) {
     const changed = { ...chart, ...values };
     // The picture of a paused chart stays at the time of the pause.
-    if ("paused" in values) changed.frozen = Date.now();
+    if ("paused" in values) changed.frozen = this.gds.clock.now();
     this.charts = this.charts.map((c) => (c === chart ? changed : c));
     // Another channel or another time: the chart starts again, empty.
     if ("selected" in values || "mode" in values) {
@@ -158,12 +158,12 @@ class ChartsTab extends LitElement {
   // With `Lock Scale`, Pause stops and starts every chart, as on the Python GDS page.
   pause(chart) {
     const paused = !chart.paused;
-    const frozen = Date.now();
+    const frozen = this.gds.clock.now();
     this.charts = this.charts.map((c) => (c === chart || (this.locked && c.selected) ? { ...c, paused, frozen } : c));
   }
 
   now(chart) {
-    return chart.paused ? chart.frozen : Date.now();
+    return chart.paused ? chart.frozen : this.gds.clock.now();
   }
 
   // The ranges of a chart become these; a time range is kept as a distance to the present on a scrolling axis,
@@ -356,9 +356,10 @@ class ChartsTab extends LitElement {
     }
   }
 
-  // Samples older than the data window are dropped; the scrolling axis ends at the present, or where zoom and
+  // Samples older than the data window are dropped; the scrolling axis ends at the present (by the clock of
+  // the GDS, not the one of this computer), or where zoom and
   // pan have put it. A paused chart is drawn again only when its view is changed.
-  show(chart, now = Date.now(), changed = false) {
+  show(chart, now = this.gds.clock.now(), changed = false) {
     chart = this.charts.find((c) => c.id === chart.id) || chart;
     const drawn = this.drawn.get(chart.id);
     if (!drawn || (chart.paused && !changed)) return;
@@ -394,7 +395,7 @@ class ChartsTab extends LitElement {
   }
 
   scroll() {
-    const now = Date.now();
+    const now = this.gds.clock.now();
     for (const chart of this.charts) if (chart.mode !== "anchored") this.show(chart, now);
     // With `Lock Scale` every chart keeps the time range of the first one.
     const first = this.charts.find((chart) => this.drawn.has(chart.id));
@@ -494,7 +495,7 @@ class ChartWidget extends HTMLElement {
     this.chart = lineChart(canvas, channel, data);
     // `accept` and `draw` are properties so that tests/browser/test_dashboard.py can give samples and draw at once.
     this.draw = () => {
-      const newest = data.length ? data[data.length - 1].x : Date.now();
+      const newest = data.length ? data[data.length - 1].x : this.gds.clock.now();
       const kept = data.findIndex((point) => point.x >= newest - span);
       data.splice(0, Math.max(kept, data.length - KEEP));
       Object.assign(this.chart.options.scales.x, { min: newest - span, max: newest });
