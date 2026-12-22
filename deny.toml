@@ -3,6 +3,8 @@
 [advisories]
 # RustSec advisories are errors, unmaintained crates included; so is a version its author withdrew.
 yanked = "deny"
+# An unsound crate is an error wherever it is in the tree, not only when a crate of the workspace names it.
+unsound = "all"
 
 [licenses]
 allow = [

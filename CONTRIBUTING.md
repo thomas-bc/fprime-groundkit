@@ -49,7 +49,8 @@ of that checkout, and at every run while it holds changes that are not committed
 when the branch moves: `scripts/fprime.sh` stops instead when it holds a change that is not committed or a
 commit that is on no remote, so work goes in a checkout of your own. Without network it uses the
 `target/fprime` a run before made, and says so. The script fails when a check
-leaves a file in the tree or a process running.
+leaves a file in the tree or a process running. One `scripts/check.sh` runs in a tree at a time: a second one
+stops at once with `another scripts/check.sh runs in this tree` and touches nothing (use a second worktree).
 
 The workflow (`.github/workflows/check.yml`) runs `fast`, `ref` and a build with the oldest supported toolchain
 on every pull request and every push to `main`. Each night, and on request, it runs `compare` and `deep`: the

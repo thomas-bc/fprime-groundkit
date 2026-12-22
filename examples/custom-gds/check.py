@@ -5,6 +5,7 @@ Usage: check.py <directory of the built binaries> <dictionary> <directory for th
 """
 import json
 import pathlib
+import re
 import signal
 import socket
 import struct
@@ -63,7 +64,7 @@ assert "fprime.channel" not in kinds.stdout and "fprime.event" in kinds.stdout
 step("subcommand `kinds` lists example.note and no channel kind")
 check = run("custom-gds", "check", "--dictionary", DICTIONARY, "--framing", "station-fprime")
 assert check.returncode == 0, check.stderr
-assert "framing: station > fprime" in check.stdout and "channels 0.1.0" not in check.stdout, check.stdout
+assert "framing: station > fprime" in check.stdout and not re.search(r"^\s*channels \d", check.stdout, re.M), check.stdout
 step("`check` shows framing station > fprime and no channels plugin")
 
 http, link = free_port(), free_port()
@@ -133,6 +134,12 @@ try:
     assert [r["body"]["author"] for r in found] == ["ops"], found
     found = get("/api/v1/records?kind=example.note&filter=author:eq:lead")["records"]
     assert [r["body"]["text"] for r in found] == ["Pass complete"], found
+    # More notes than one page of the store holds: the route lists each, the newest too.
+    for number in range(999):
+        assert call("/api/v1/notes", {"text": f"note {number}"})[0] == 200
+    wait_for("the last note", lambda: get("/api/v1/records?kind=example.note&text=note%20998")["records"])
+    listed = get("/api/v1/notes")
+    assert len(listed) == 1001 and listed[-1] == "note 998", f"{len(listed)} notes listed of 1001, the last {listed[-1]!r}"
     step("record kind example.note stored; queried by its route, by text and by declared field")
 
     # The tab: listed, and its module and the page shell are served.

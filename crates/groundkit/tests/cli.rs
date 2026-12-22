@@ -328,7 +328,8 @@ fn a_plugin_can_be_disabled_in_the_configuration() {
     std::fs::write(dir.join("off.toml"), "disabled_plugins = [\"charts\"]\n").unwrap();
     let (output, stdout, _) = fprime_gk(&["check", "--config", "off.toml", "--dictionary", DICTIONARY], &dir);
     assert!(output.status.success());
-    assert!(!stdout.contains("charts 0.1.0") && stdout.contains("channels 0.1.0"));
+    let version = env!("CARGO_PKG_VERSION");
+    assert!(!stdout.contains(&format!("charts {version}")) && stdout.contains(&format!("channels {version}")));
 }
 
 /// The command line is built before the file is read: the subcommand is still parsed, then refused.
