@@ -380,6 +380,10 @@ First version.
   still wait when the GDS stops are removed, and an upload that ends after that answers 503 `stopped`.
 - A stop of the GDS sends nothing of the files that wait in the uplink queue. Over CFDP it sent a Metadata
   PDU and a cancel for the first of them, and the flight software emptied their destinations.
+- `POST /files/uplink/<id>/cancel` answers 409 `conflict` once the last packet of the uplink is sent (it
+  answered 200 and did nothing): the uplink ends by the answer of the flight software.
+- `POST /files/uplink` answers 422 when the name of the file holds a control character, whatever the
+  destination (it was accepted with a destination of its own): the name is sent in the source path.
 - A request with the header `x-groundkit-run` that names a run that is no longer the live one answers 409
   `run_changed`; a file route of a GDS that has no directory for files answers 507 `no_directory`.
 - Page modules: a tab module exports `{ element, live? }`; `gds.records.follow` is the one way to read

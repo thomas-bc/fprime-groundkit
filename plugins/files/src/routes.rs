@@ -112,13 +112,7 @@ impl Upload {
             Some(store) => crate::source_path(&format!("{store}/fprime-uplink/{name}")),
             None => crate::source_path(&format!("{}/{name}", directory.display())),
         };
-        if source.len() > 255 {
-            return Err(format!(
-                "the source path \"{}\" is {} bytes long in UTF-8; the file packet carries at most 255",
-                groundkit_core::visible(&source),
-                source.len()
-            ));
-        }
+        crate::flight_path("source", &source)?;
         // Sorted, each number once; an empty list is the whole file.
         let mut packets = Vec::new();
         for token in self.packets.iter().flat_map(|list| list.split(',')).map(str::trim).filter(|t| !t.is_empty()) {
@@ -349,6 +343,11 @@ async fn cancel(
             TransferState::Queued => {
                 transfer.state = TransferState::Removed;
                 Some(transfer.clone())
+            }
+            // The last packet has left and the answer of the flight side is awaited: nothing is left to cancel.
+            TransferState::Transferring if transfer.ended.is_some() => {
+                let message = "every packet is sent: the uplink ends by the answer of the flight software";
+                return Err(error(StatusCode::CONFLICT, "conflict", message));
             }
             TransferState::Transferring => {
                 transfer.cancel = true;

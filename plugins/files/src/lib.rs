@@ -206,7 +206,7 @@ pub fn base_name(name: &str) -> Result<&str, String> {
 /// The name of an uploaded file: what follows the last `/` of the name given. A `\\` is a character of
 /// the name, as on the machines the GDS runs on. The name is used on the spacecraft only (the copy on the
 /// GDS host is named by the transfer), so a control character is refused where it is sent, by
-/// `flight_path` of the destination, not here. Refused: empty, `.`, `..`, a NUL.
+/// `flight_path` of the destination and of the source, not here. Refused: empty, `.`, `..`, a NUL.
 pub fn upload_name(name: &str) -> Result<&str, String> {
     let base = name.rsplit('/').next().unwrap_or_default();
     if matches!(base, "" | "." | "..") || base.contains('\0') {
