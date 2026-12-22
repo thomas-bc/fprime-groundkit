@@ -24,6 +24,11 @@ First version.
   otherwise) is refused when it is opened, with what differs; a missing table is no longer made again.
 - A request body sent slower than 8 KiB a second, however regularly, is refused: slow senders no longer
   hold the connections of the API.
+- A client that reads nothing of its answer for 30 s is closed: it no longer holds a connection of the API.
+- The record stream is closed by a text or binary message of its client and reads none of more than 125
+  bytes (it read up to 64 MiB and dropped it). A ping is still answered.
+- An `x-groundkit-run` header whose value is not text is refused (409 `run_changed`), and so is an `Origin`
+  whose value is not text (403); each was taken for an absent header.
 - Configuration file `fprime-gk.toml`; `fprime-gk check` prints what would start, and takes `--deployment`,
   `--app` and `--no-app` as `run` does.
 - `run` logs and `check` prints the directory the flight application runs in: the one `fprime-gk` is started from.

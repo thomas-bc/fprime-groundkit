@@ -108,7 +108,8 @@ when `next` is absent. A parameter that does not exist, or a value that does not
 ### The stream
 
 `GET /api/v1/stream?kind=&after_seq=` is upgraded to a WebSocket. The server sends text messages and reads
-none:
+none: a text or binary message of the client closes the stream (close code 1003), and one of more than 125
+bytes is not read. A ping is answered. The messages:
 
 | Message | When |
 |---|---|
@@ -128,7 +129,8 @@ come from the page of the same server. At most 128 streams are open at once: one
 A request of which a further part of the body takes more than 30 s to arrive is ended with 400 `bad_request`;
 a header that does not arrive in that time closes the connection. So is a request whose body, as a whole,
 arrives slower than 8 KiB a second after its first 30 s, however regularly its parts come (`the body of the
-request arrives too slowly`): the largest upload accepted by default, 64 MiB, has 2 h 17 min.
+request arrives too slowly`): the largest upload accepted by default, 64 MiB, has 2 h 17 min. A client that
+takes nothing of its answer for 30 s is closed too.
 
 ## Routes of the stock plugins
 

@@ -21,7 +21,8 @@ pub use groundkit_core::API_VERSION;
 #[derive(Debug, Clone, Copy)]
 pub struct Limits {
     /// How long a client may take to send the header of a request, also of the next request of a connection
-    /// it keeps open, and each further part of a request body; then the request ends and the connection is closed.
+    /// it keeps open, and each further part of a request body, or to take a further part of what is sent to
+    /// it; then the request ends and the connection is closed.
     pub read: Duration,
     /// Bytes a second a request body arrives at, at least, counted from its start with `read` to spare: a
     /// body sent slower, however regularly, ends as an error of the request.
@@ -122,7 +123,8 @@ pub async fn serve(
         };
         let service = hyper_util::service::TowerToHyperService::new(app.clone());
         // The permit goes with the stream: a WebSocket outlives the HTTP connection it began as.
-        let stream = TokioIo::new(Counted(stream, permit));
+        let stream = Counted { stream, _permit: permit, stalled_after: limits.read, stalled: None };
+        let stream = TokioIo::new(stream);
         let connection = server.serve_connection(stream, service).with_upgrades();
         let mut stopping = stop.subscribe();
         tokio::spawn(async move {
@@ -141,8 +143,15 @@ pub async fn serve(
     Ok(())
 }
 
-/// A connection that counts toward `Limits::connections` until it is closed.
-struct Counted<P>(tokio::net::TcpStream, P);
+/// A connection that counts toward `Limits::connections` until it is closed, and that is closed when
+/// its client takes nothing of what is written to it for `stalled_after`.
+struct Counted<P> {
+    stream: tokio::net::TcpStream,
+    _permit: P,
+    stalled_after: Duration,
+    /// Ends when the write being waited for is late; `None` while no write waits.
+    stalled: Option<std::pin::Pin<Box<tokio::time::Sleep>>>,
+}
 
 impl<P: Unpin> tokio::io::AsyncRead for Counted<P> {
     fn poll_read(
@@ -150,7 +159,7 @@ impl<P: Unpin> tokio::io::AsyncRead for Counted<P> {
         cx: &mut std::task::Context<'_>,
         buffer: &mut tokio::io::ReadBuf<'_>,
     ) -> std::task::Poll<std::io::Result<()>> {
-        std::pin::Pin::new(&mut self.0).poll_read(cx, buffer)
+        std::pin::Pin::new(&mut self.stream).poll_read(cx, buffer)
     }
 }
 
@@ -160,19 +169,28 @@ impl<P: Unpin> tokio::io::AsyncWrite for Counted<P> {
         cx: &mut std::task::Context<'_>,
         buffer: &[u8],
     ) -> std::task::Poll<std::io::Result<usize>> {
-        std::pin::Pin::new(&mut self.0).poll_write(cx, buffer)
+        use std::{future::Future, task::Poll};
+        let this = &mut *self;
+        if let Poll::Ready(written) = std::pin::Pin::new(&mut this.stream).poll_write(cx, buffer) {
+            this.stalled = None;
+            return Poll::Ready(written);
+        }
+        let limit = this.stalled_after;
+        let stalled = this.stalled.get_or_insert_with(|| Box::pin(tokio::time::sleep(limit)));
+        let error = || std::io::Error::new(std::io::ErrorKind::TimedOut, "the client stopped reading");
+        stalled.as_mut().poll(cx).map(|()| Err(error()))
     }
     fn poll_flush(
         mut self: std::pin::Pin<&mut Self>,
         cx: &mut std::task::Context<'_>,
     ) -> std::task::Poll<std::io::Result<()>> {
-        std::pin::Pin::new(&mut self.0).poll_flush(cx)
+        std::pin::Pin::new(&mut self.stream).poll_flush(cx)
     }
     fn poll_shutdown(
         mut self: std::pin::Pin<&mut Self>,
         cx: &mut std::task::Context<'_>,
     ) -> std::task::Poll<std::io::Result<()>> {
-        std::pin::Pin::new(&mut self.0).poll_shutdown(cx)
+        std::pin::Pin::new(&mut self.stream).poll_shutdown(cx)
     }
 }
 
@@ -218,7 +236,12 @@ fn refusal(request: &Request, config: &groundkit_core::Config) -> Option<String>
         let (host, name) = (groundkit_core::visible(host), groundkit_core::visible(host_name(host).unwrap_or(host)));
         return Some(format!("\"{host}\" is not a name of this server: start it with --allow-host {name}"));
     }
-    let origin = header(header::ORIGIN)?;
+    // A value that is not text is not an absent header: it names no page of this server.
+    let origin = request.headers().get(header::ORIGIN)?;
+    let Ok(origin) = origin.to_str() else {
+        let origin = String::from_utf8_lossy(origin.as_bytes());
+        return Some(format!("the page at {} is not this server", groundkit_core::visible(&origin)));
+    };
     // The scheme is not compared: behind a proxy that adds TLS the page is `https` and this server is not.
     let page = ["http://", "https://"].iter().find_map(|scheme| origin.strip_prefix(scheme));
     let same = page.is_some_and(|page| host_name(page).is_some() && page.eq_ignore_ascii_case(host));
@@ -331,9 +354,11 @@ async fn contain(State((core, plugin)): State<(Arc<Core>, String)>, request: Req
 /// A client that names the run it takes for the live one (`x-groundkit-run`) is refused once the GDS writes
 /// another: a page left open across a restart sends no command while it still shows the run before.
 async fn same_run(State(core): State<Arc<Core>>, request: Request, next: Next) -> Response {
-    match request.headers().get("x-groundkit-run").and_then(|v| v.to_str().ok()) {
-        Some(run) if run != core.run.run.to_string() => {
-            let message = format!("the live run is {}, not {run}", core.run.run);
+    // Compared as bytes: a value that is not text is another run, not an absent header.
+    match request.headers().get("x-groundkit-run").map(|value| value.as_bytes()) {
+        Some(run) if run != core.run.run.to_string().as_bytes() => {
+            let run = String::from_utf8_lossy(run);
+            let message = format!("the live run is {}, not {}", core.run.run, groundkit_core::visible(&run));
             axum::response::IntoResponse::into_response(ApiError::new(StatusCode::CONFLICT, "run_changed", message))
         }
         _ => next.run(request).await,
