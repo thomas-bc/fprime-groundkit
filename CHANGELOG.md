@@ -47,6 +47,9 @@ First version.
 - Tabs: Commanding, Events, Channels, Uplink, Downlink, Sequences, Dictionaries, Logs, Charts, Dashboard,
   Advanced, Data Products.
 - One table on every tab: filter, sort, pages, follow latest, column choice, CSV export.
+- A sorted column has its numbers in the order of their values: negative numbers, decimals, exponents and
+  `0x` identifiers were ordered as text. A held table counts the rows that arrive when its tab is full, and
+  a table setting the browser holds in another type is no longer used.
 - Run selector: any stored run, read only; the tabs that work on the live GDS only say so.
 - Light and dark themes on every tab.
 - Channels marks a sample older than a minute as stale; its checkbox `Show the last sample received`

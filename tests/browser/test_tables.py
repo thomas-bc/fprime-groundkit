@@ -201,6 +201,108 @@ def test_the_other_tables_are_the_same_table(page, gds):
         assert [page.locator(f"gds-table#{table} #{name}-{part}").count() for part in ("filter", "columns", "position", "export")] == [1] * 4
 
 
+def test_a_table_setting_the_browser_holds_in_another_type_is_not_used(page):
+    """The browser keeps the columns hidden and the rows of a page; what it holds is not always what the table wrote."""
+    show(page, "dictionary")
+    expect(page.locator("#dictionary-table tbody tr").first).to_be_visible()
+    position, titles = page.locator("#dictionary-position").text_content(), page.locator("#dictionary-table th").count()
+    for hidden, size in (("5", '"abc"'), ('{"name": true}', "0"), ('"name"', "-5"), ("null", "7"), ("[]", "[50]")):
+        page.evaluate("([hidden, size]) => { localStorage.setItem('gds.dictionary.hidden', hidden); localStorage.setItem('gds.dictionary.rows', size); }",
+                      [hidden, size])
+        page.reload()
+        page.wait_for_selector("body[data-ready=true]")
+        show(page, "dictionary")
+        expect(page.locator("#dictionary-position")).to_have_text(position)
+        expect(page.locator("#dictionary-table th")).to_have_count(titles)
+        expect(page.locator("#dictionary-rows")).to_have_value("200")
+    assert page.locator("#dictionary-table tbody tr").count() > 0
+
+
+def test_a_sort_by_channel_id_puts_the_identifiers_in_the_order_of_their_numbers(page):
+    """An identifier is written `0x` and hexadecimal digits: it is ordered by its value, not as text with numbers in it."""
+    show(page, "channels")
+    page.check("#channels-all")
+    page.select_option("#channels-rows", "1000")
+    page.click("#channels-table th[data-col=id]")
+    expect(page.locator("#channels-table th[data-col=id]")).to_have_attribute("aria-sort", "ascending")
+    shown = [int(r["id"], 16) for r in rows(page, "#channels-table")]
+    # The dictionary has identifiers that differ where one has a letter and the other a digit.
+    assert len(shown) > 10 and shown == sorted(shown), [(hex(a), hex(b)) for a, b in zip(shown, shown[1:]) if a > b][:3]
+    page.click("#channels-table th[data-col=id]")
+    expect(page.locator("#channels-table th[data-col=id]")).to_have_attribute("aria-sort", "descending")
+    assert [int(r["id"], 16) for r in rows(page, "#channels-table")] == shown[::-1]
+
+
+def channel(identifier, value):
+    """The packet of a sample of a channel, `value` being its bytes."""
+    return frame(struct.pack(">HIHBII", 1, identifier, 0, 0, 100, 0) + value)
+
+
+def test_a_sort_by_channel_value_puts_the_numbers_in_the_order_of_their_values(page, gds, dictionary_kept):
+    """Negative numbers, decimals, an exponent, and 64-bit integers that differ beyond what a number of the page holds."""
+    with open(dictionary_kept) as file:
+        ids = {c["name"]: c["id"] for c in json.load(file)["telemetryChannels"]}
+    samples = {"ScalarI8Ch": (">b", -5), "ScalarI16Ch": (">h", -10), "ScalarI32Ch": (">i", 7), "ScalarF32Ch": (">f", 1.5),
+               "ScalarF64Ch": (">d", 1.25), "Float1Ch": (">f", -0.5), "ScalarI64Ch": (">q", 2**53 + 1), "ScalarU64Ch": (">Q", 2**53)}
+    gds.link.sendall(b"".join(channel(ids[f"Ref.typeDemo.{name}"], struct.pack(*sample)) for name, sample in samples.items()))
+    show(page, "channels")
+    expect(page.locator("#channels-table tbody tr")).to_have_count(len(samples))
+    page.click("#channels-table th[data-col=value]")
+    expect(page.locator("#channels-table th[data-col=value]")).to_have_attribute("aria-sort", "ascending")
+    ordered = ["-10", "-5", "-0.5", "1.25", "1.5", "7", str(2**53), str(2**53 + 1)]
+    assert [r["value"] for r in rows(page, "#channels-table")] == ordered
+    page.click("#channels-table th[data-col=value]")
+    expect(page.locator("#channels-table th[data-col=value]")).to_have_attribute("aria-sort", "descending")
+    assert [r["value"] for r in rows(page, "#channels-table")] == ordered[::-1]
+
+
+def test_a_sorted_column_has_its_empty_texts_then_its_numbers_by_value_then_its_other_texts(page):
+    ordered = page.evaluate("""async () => {
+        const table = document.createElement("gds-table");
+        const texts = ["b", "2", "1e-7", "-10", "0x100302b", "", "1.5", "a10", "-5", "0x1000000", "1.25", "a9", "1e3", "12 V", "999"];
+        Object.assign(table, { name: "mixed", plain: true, columns: [{ key: "a", title: "A", text: (row) => row.text }], rows: texts.map((text) => ({ text })) });
+        document.body.append(table);
+        await table.updateComplete;
+        table.querySelector("th").click();
+        await table.updateComplete;
+        const ordered = [...table.querySelectorAll("td")].map((cell) => cell.textContent);
+        table.remove();
+        return ordered; }""")
+    assert ordered == ["", "-10", "-5", "1e-7", "1.25", "1.5", "2", "999", "1e3", "0x1000000", "0x100302b", "12 V", "a9", "a10", "b"], ordered
+
+
+def test_a_held_table_whose_owner_removes_as_many_rows_as_it_adds_counts_the_rows_that_arrive(page):
+    """A tab keeps so many rows: once it has them, it removes an old row for each new one. Newest rows last, then first."""
+    counts = page.evaluate("""async () => {
+        const counts = [];
+        for (const latest of ["last", "first"]) {
+            const table = document.createElement("gds-table");
+            const rows = [1, 2, 3, 4, 5].map((n) => ({ n }));
+            const add = (from, to) => {
+                for (let n = from; n <= to; n += 1) {
+                    if (latest === "last") { rows.push({ n }); rows.shift(); } else { rows.unshift({ n }); rows.pop(); }
+                }
+                table.version = to;
+                return table.updateComplete;
+            };
+            Object.assign(table, { name: "full", latest, columns: [{ key: "n", title: "N", text: (row) => row.n }], rows, version: 0 });
+            document.body.append(table);
+            await table.updateComplete;
+            const follow = () => table.querySelector("#full-follow");
+            follow().click();
+            await table.updateComplete;
+            counts.push(follow().textContent);
+            await add(6, 8);
+            counts.push(follow().textContent);
+            // None of the rows held is left: every row of the table is new.
+            await add(9, 12);
+            counts.push(follow().textContent);
+            table.remove();
+        }
+        return counts; }""")
+    assert counts == ["Follow latest (0 new)", "Follow latest (3 new)", "Follow latest (5 new)"] * 2, counts
+
+
 def test_advanced_lists_what_was_received_and_the_problems_which_clear_hides_for_good(page, gds):
     show(page, "advanced")
     total = event_count(gds)
