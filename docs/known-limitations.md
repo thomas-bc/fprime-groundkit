@@ -35,6 +35,11 @@ What `fprime-gk` 0.1.0 does not do. Differences from the Python GDS that are del
 - A GDS that is killed (`kill -9`, the out-of-memory killer) cannot stop the application it started: the
   application keeps running, and the next `run --deployment` starts a second one. Stop it by hand
   (`pkill -f bin/<name>`) before starting again.
+- The flight application is started before storage is opened, so that one that cannot start leaves no run
+  in the database. When storage then refuses the database, the application has run for a moment and is
+  stopped: the run directory is removed, and what the application wrote in the directory it runs in (`DpCat/`
+  for `Ref`) stays. While a large database is opened ([Storage](#storage), 21 s for 8.1 GB) the application
+  runs and nothing reads the link: what it sends waits in the connection and is read once storage is open.
 - The plugin `files` cannot be left out alone: `sequences` uses its routes, so `disabled_plugins = ["files"]`
   is refused, for every subcommand, until `sequences` is in the list too.
 - Plugin code that blocks is not detected while the GDS runs: a decoder or a framing layer that does not return
