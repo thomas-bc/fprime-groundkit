@@ -156,3 +156,19 @@ def test_dp_validate_reads_the_dictionary_of_the_configuration_file(groundkit_bi
     assert validate("-d", dictionary).stdout == calculated
     missing = validate()
     assert missing.returncode == 1 and "none.json" in missing.stderr, missing
+
+
+def test_framing_of_the_command_line_wins_over_the_layers_of_the_file(groundkit_bin, dictionary_kept, out):
+    def framing(file, *options):
+        with open(f"{out}/fprime-gk.toml", "w") as config:
+            config.write(f'dictionary = "{dictionary_kept}"\n{file}')
+        done = subprocess.run([groundkit_bin, "check", *options], capture_output=True, text=True, cwd=out, timeout=20)
+        assert done.returncode == 0, done
+        return re.search(r"^framing: (.*)$", done.stdout, re.M).group(1)
+    layers = 'framing_layers = ["ccsds-space-packet-stream"]\n'
+    # In the file, the layers are used instead of a profile, the one of the file included.
+    assert framing(layers) == "ccsds-space-packet-stream"
+    assert framing('framing = "fprime"\n' + layers) == "ccsds-space-packet-stream"
+    # The command line wins over the file, as for every other option.
+    assert framing(layers, "--framing", "fprime") == "fprime"
+    assert framing(layers, "--framing", "ccsds") == "ccsds-tm-tc > ccsds-space-packet"
