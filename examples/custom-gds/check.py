@@ -168,6 +168,13 @@ check = run("secret", "check", *login)
 assert check.returncode == 0, check.stderr
 assert "--station-login-password = <set>" in check.stdout, check.stdout
 assert SECRET not in check.stdout + check.stderr, check.stdout + check.stderr
+# A configuration file that does not parse: the error gives the place of the secret, not its line.
+pathlib.Path(f"{OUT}/refused").mkdir(parents=True, exist_ok=True)
+for name, line in (("quote", f'password = "{SECRET}'), ("bare", f"password = {SECRET}")):
+    pathlib.Path(f"{OUT}/refused/{name}.toml").write_text(f"[plugins.station-login]\n{line}\n")
+    refused = run("secret", "check", "--dictionary", DICTIONARY, "--config", f"{OUT}/refused/{name}.toml")
+    assert refused.returncode != 0 and "error at line 2, column " in refused.stderr, refused.stderr
+    assert SECRET not in refused.stdout + refused.stderr, refused.stderr
 http = free_port()
 api = f"http://127.0.0.1:{http}"
 with open(f"{OUT}/secret.log", "w") as log:
@@ -189,5 +196,6 @@ written = [path for path in pathlib.Path(OUT).rglob("*") if path.is_file() and "
 assert any(path.suffix == ".db" for path in written) and any("logs" in path.parts for path in written), written
 leaks = [str(path) for path in written if SECRET.encode() in path.read_bytes()]
 assert not leaks, f"the secret is in {leaks}"
-step(f"an option declared secret: shown as <set> by `check`, absent from the API and from {len(written)} files written")
+step(f"an option declared secret: shown as <set> by `check`, absent from the error of a configuration file that\n"
+     f"      does not parse, from the API and from {len(written)} files written")
 print("example: all shown")

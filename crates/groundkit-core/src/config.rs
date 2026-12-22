@@ -6,16 +6,34 @@ use std::path::{Path, PathBuf};
 use std::str::FromStr;
 
 /// Options of one plugin: its `[plugins.<name>]` table, then command-line values.
-#[derive(Debug, Clone, Default, Deserialize)]
+#[derive(Clone, Default, Deserialize)]
 #[serde(transparent)]
 pub struct PluginConfig(
     pub Map<String, Value>,
-    /// The options the manifest declares secret: their values are kept out of messages (SEC-6).
+    /// The options the manifest declares secret, once known: their values are kept out of messages (SEC-6).
     #[serde(skip)]
-    Vec<String>,
+    Option<Vec<String>>,
 );
 
+/// A value is shown only when the manifest is known and does not declare the option secret.
+impl std::fmt::Debug for PluginConfig {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let mut map = f.debug_map();
+        for (name, value) in &self.0 {
+            match &self.1 {
+                Some(_) if !self.is_secret(name) => map.entry(name, value),
+                _ => map.entry(name, &format_args!("<set>")),
+            };
+        }
+        map.finish()
+    }
+}
+
 impl PluginConfig {
+    fn is_secret(&self, name: &str) -> bool {
+        self.1.iter().flatten().any(|secret| secret == name)
+    }
+
     /// The option as text, whatever its type in the configuration file.
     pub fn get(&self, key: &str) -> Option<String> {
         self.0.get(key).map(|v| match v {
@@ -40,7 +58,7 @@ impl PluginConfig {
         let Some(text) = self.get(name) else { return Ok(None) };
         text.parse().map(Some).map_err(|e| {
             // The error of the type may quote the value as well, so a secret gets neither.
-            if self.1.iter().any(|secret| secret == name) {
+            if self.is_secret(name) {
                 Error::Config(format!("{name}: the value is not accepted (not shown: the option is secret)"))
             } else {
                 Error::Config(format!("{name}: \"{text}\" is not accepted: {e}"))
@@ -116,10 +134,11 @@ impl Default for Config {
 }
 
 impl Config {
-    pub fn load(path: &Path) -> Result<Config> {
+    /// Read the file. An error of syntax shows its line unless the line may hold a secret option of `registry` (SEC-6).
+    pub fn load(path: &Path, registry: &Registry) -> Result<Config> {
         let at = |e: &dyn std::fmt::Display| Error::Config(format!("{}: {e}", path.display()));
         let text = std::fs::read_to_string(path).map_err(|e| at(&e))?;
-        toml::from_str(&text).map_err(|e| at(&e))
+        toml::from_str(&text).map_err(|e| at(&syntax_error(&text, &e, registry)))
     }
 
     /// The options given for `plugin`, as given; empty when there are none.
@@ -145,7 +164,7 @@ impl Config {
                 options.set(spec.name, default);
             }
         }
-        options.1 = specs.iter().filter(|s| s.secret).map(|s| s.name.to_string()).collect();
+        options.1 = Some(specs.iter().filter(|s| s.secret).map(|s| s.name.to_string()).collect());
         Ok(options)
     }
 
@@ -159,6 +178,45 @@ impl Config {
         }
         Ok(())
     }
+}
+
+/// The message of the TOML parser, which quotes the line of the error; without the line when it may hold a secret.
+fn syntax_error(text: &str, error: &toml::de::Error, registry: &Registry) -> String {
+    let Some(span) = error.span() else { return error.message().to_string() };
+    let shown = error.to_string();
+    let line = text[..span.start.min(text.len())].matches('\n').count() + 1;
+    if !may_hold_secret(text, line, registry) {
+        return shown;
+    }
+    // "TOML parse error at line 2, column 7", as the parser counts them.
+    let place = shown.lines().next().unwrap_or_default();
+    // An error of type quotes the value ("invalid type: string \"..\", expected a map"); one of syntax does not.
+    let message = match (error.message().split_once(": "), error.message().rsplit_once(", expected")) {
+        (Some((problem @ ("invalid type" | "invalid value" | "invalid length"), _)), Some((_, expected))) => {
+            format!("{problem}, expected{expected}")
+        }
+        (Some(("invalid type" | "invalid value" | "invalid length", _)), None) => "the value is not accepted".into(),
+        _ => error.message().to_string(),
+    };
+    format!("{place}: {message} (the line is not shown: it may hold a secret option)")
+}
+
+/// Whether line `line` (from 1) of a file that does not parse may hold the value of a secret option.
+/// It may when it or a line above assigns a key named as a secret option, or names `plugins`
+/// other than as the header `[plugins.<name>]` of a plugin that has no secret option.
+fn may_hold_secret(text: &str, line: usize, registry: &Registry) -> bool {
+    let secrets: Vec<&str> =
+        registry.manifests.iter().flat_map(|m| &m.options).filter(|o| o.secret).map(|o| o.name).collect();
+    let without_secret =
+        |plugin: &str| registry.manifests.iter().any(|m| m.name == plugin && !m.options.iter().any(|o| o.secret));
+    let bare = |key: &str| key.trim().trim_matches(['"', '\'']).trim().to_string();
+    !secrets.is_empty()
+        && text.lines().take(line).any(|l| {
+            let key = l.split_once('=').map(|(key, _)| bare(key.rsplit('.').next().unwrap_or(key)));
+            let header = l.trim().strip_prefix("[plugins.").and_then(|rest| rest.strip_suffix(']'));
+            key.is_some_and(|key| secrets.contains(&key.as_str()))
+                || (l.contains("plugins") && !header.is_some_and(without_secret))
+        })
 }
 
 /// What the storage plugin is opened with.
@@ -185,6 +243,88 @@ pub struct StorageConfig {
 mod tests {
     use super::*;
 
+    /// A plugin with a secret option, `key`, and one that is not, `level`.
+    struct Keyed;
+    impl crate::Plugin for Keyed {
+        fn manifest(&self) -> crate::Manifest {
+            let option = |name, secret| crate::OptionSpec { name, help: "", default: None, secret };
+            crate::Manifest {
+                name: "keyed",
+                version: "0",
+                options: vec![option("key", true), option("level", false)],
+                ..Default::default()
+            }
+        }
+        fn register(&self, _: &mut Registry) -> Result<()> {
+            Ok(())
+        }
+    }
+
+    /// A plugin without a secret option.
+    struct Plain;
+    impl crate::Plugin for Plain {
+        fn manifest(&self) -> crate::Manifest {
+            let level = crate::OptionSpec { name: "level", help: "", default: None, secret: false };
+            crate::Manifest { name: "plain", version: "0", options: vec![level], ..Default::default() }
+        }
+        fn register(&self, _: &mut Registry) -> Result<()> {
+            Ok(())
+        }
+    }
+
+    fn registry() -> Registry {
+        let mut registry = Registry::default();
+        registry.register(&Keyed).unwrap();
+        registry.register(&Plain).unwrap();
+        registry
+    }
+
+    /// What `Config::load` says of a file with this text.
+    fn refused(text: &str) -> String {
+        let error = toml::from_str::<Config>(text).expect_err(text);
+        syntax_error(text, &error, &registry())
+    }
+
+    #[test]
+    fn a_syntax_error_shows_its_line_unless_the_line_may_hold_a_secret() {
+        // Every way found to make the parser quote a value: none is shown, the place is.
+        for (text, place) in [
+            ("[plugins.keyed]\nkey = \"4711-SECRET\n", "line 2, column 19: invalid basic string"),
+            ("[plugins.keyed]\nkey = 4711-SECRET\n", "line 2, column 7: "),
+            ("[plugins.keyed]\nkey = \"4711-SECRET\" x\n", "line 2, column 21: "),
+            ("[plugins.keyed]\nkey = \"\"\"\n4711-SECRET\nmore\n", "line 4, column 6: "),
+            ("[plugins.keyed]\nlevel = 1\n\n[tab_order]\n4711-SECRET\n", "line 5, column 12: "),
+            ("[ plugins.keyed ]\nkey = '4711-SECRET\n", "line 2, column 19: "),
+            ("plugins.keyed.key = \"4711-SECRET\n", "line 1, column 33: "),
+            ("[plugins]\nkeyed = \"4711-SECRET\"\n", "line 2, column 9: invalid type, expected a map"),
+            ("[plugins.keyd]\nkey = \"4711-SECRET\n", "line 2, column 19: "),
+            ("[plugin.keyed]\nkey = \"4711-SECRET\n", "line 2, column 19: "),
+            ("[plugin.keyed]\n\"key\" = \"\"\"\n4711-SECRET\"\"\" x\n", "line 3, column 16: "),
+        ] {
+            let message = refused(text);
+            assert!(!message.contains("4711") && !message.contains("SECRET"), "{text}: {message}");
+            assert!(message.contains(place), "{text}: {message}");
+            assert!(message.contains("the line is not shown"), "{text}: {message}");
+        }
+        // Elsewhere the message of the parser is kept, with the line.
+        for text in [
+            "comm = \"tcp\nframing = \"fprime\"\n",
+            "comm = \"tcp\"\n\n[plugins.plain]\nlevel = \"high\n\n[plugins.keyed]\nkey = \"4711-SECRET\"\n",
+            "[tab_order]\nevents = 1 x\n\n[plugins.keyed]\nkey = \"4711-SECRET\"\n",
+        ] {
+            let error = toml::from_str::<Config>(text).expect_err(text);
+            let message = refused(text);
+            assert_eq!(message, error.to_string(), "{text}");
+            assert!(message.contains(" | ") && !message.contains("4711-SECRET"), "{text}: {message}");
+        }
+        // Without a secret option in the binary every line is shown.
+        let mut plain = Registry::default();
+        plain.register(&Plain).unwrap();
+        let text = "[plugins.keyed]\nkey = \"4711\n";
+        let error = toml::from_str::<Config>(text).expect_err(text);
+        assert_eq!(syntax_error(text, &error, &plain), error.to_string());
+    }
+
     #[test]
     fn an_option_is_parsed_once_and_its_error_names_it() {
         let mut options = PluginConfig::default();
@@ -200,23 +340,7 @@ mod tests {
 
     #[test]
     fn a_refused_secret_option_is_named_and_its_value_is_not_shown() {
-        struct Keyed;
-        impl crate::Plugin for Keyed {
-            fn manifest(&self) -> crate::Manifest {
-                let option = |name, secret| crate::OptionSpec { name, help: "", default: None, secret };
-                crate::Manifest {
-                    name: "keyed",
-                    version: "0",
-                    options: vec![option("key", true), option("level", false)],
-                    ..Default::default()
-                }
-            }
-            fn register(&self, _: &mut Registry) -> Result<()> {
-                Ok(())
-            }
-        }
-        let mut registry = Registry::default();
-        registry.register(&Keyed).unwrap();
+        let registry = registry();
         let mut config = Config::default();
         let given = config.plugins.entry("keyed".into()).or_default();
         given.set("key", "4711-SECRET");
@@ -227,6 +351,10 @@ mod tests {
         assert!(refused.contains("key: "), "{refused}");
         assert!(!refused.contains("4711-SECRET"), "{refused}");
         assert_eq!(options.get("key").as_deref(), Some("4711-SECRET"));
+        // Debug shows a value only once the manifest says the option is not secret.
+        assert_eq!(format!("{options:?}"), r#"{"key": <set>, "level": String("high")}"#);
+        assert_eq!(format!("{:?}", config.plugins["keyed"]), r#"{"key": <set>, "level": <set>}"#);
+        assert!(!format!("{config:?}").contains("4711-SECRET"));
         let refused = options.parse::<u64>("level").unwrap_err().to_string();
         assert!(refused.contains("level: \"high\" is not accepted"), "{refused}");
     }
