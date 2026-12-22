@@ -147,7 +147,7 @@ def test_export_csv_gives_the_rows_the_filter_keeps_in_the_columns_shown(page, g
 def test_an_exported_field_that_a_spreadsheet_would_run_as_a_formula_is_made_text(page):
     exported = page.evaluate("""async () => {
         const table = document.createElement("gds-table");
-        const texts = ["=1+1", "+1+1", "-1+1", "@SUM(1)", "\\tx", "\\rx", '=HYPERLINK("a","b")', "a=b", "-1.5", "+3", "-2e-3"];
+        const texts = ["=1+1", "+1+1", "-1+1", "@SUM(1)", "\\tx", "\\rx", '=HYPERLINK("a","b")', "a=b", "-1.5", "+3", "-2e-3", "-Infinity", "+Infinity", "-Infinity+1"];
         Object.assign(table, { name: "formulas", columns: [{ key: "a", title: "=A", text: (row) => row.text }], rows: texts.map((text) => ({ text })) });
         document.body.append(table);
         await table.updateComplete;
@@ -155,7 +155,7 @@ def test_an_exported_field_that_a_spreadsheet_would_run_as_a_formula_is_made_tex
         table.remove();
         return text; }""")
     assert exported.split("\r\n") == ["'=A", "'=1+1", "'+1+1", "'-1+1", "'@SUM(1)", "'\tx", "\"'\rx\"", "\"'=HYPERLINK(\"\"a\"\",\"\"b\"\")\"",
-                                      "a=b", "-1.5", "+3", "-2e-3", ""], exported
+                                      "a=b", "-1.5", "+3", "-2e-3", "-Infinity", "+Infinity", "'-Infinity+1", ""], exported
 
 
 def test_the_other_tables_are_the_same_table(page, gds):
