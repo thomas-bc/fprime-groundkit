@@ -587,6 +587,10 @@ fn serve(registry: Registry, config: Config, app: Option<PathBuf>, open: bool) -
             app.stop().await;
         }
         stopped?;
+        if served.is_ok() {
+            let kept = core.run_dir.as_ref().map(|dir| format!(": the run is in {}", dir.display())).unwrap_or_default();
+            groundkit_core::err!("stopped{kept}");
+        }
         served.map(|()| ExitCode::SUCCESS)
     });
     // Not `drop`, which waits without limit for a thread that is inside plugin code that blocks.

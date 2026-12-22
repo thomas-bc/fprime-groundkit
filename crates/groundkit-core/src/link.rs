@@ -471,6 +471,7 @@ impl Downlink {
                     *shared.writer.lock().await = Some(writer);
                     last_error = None;
                     self.link.set_state(LinkState::Connected, Some(peer.address.clone()), None);
+                    tracing::info!("link connected: {}", peer.address);
                     let mut chain = Chain::new(&shared.layers, &peer);
                     let mut buf = BytesMut::new();
                     // Bytes discarded and received since the connection while no packet was decoded.
@@ -530,6 +531,7 @@ impl Downlink {
                     *shared.writer.lock().await = None;
                     if shared.status.link() == LinkState::Connected {
                         self.link.set_state(LinkState::Disconnected, None, None);
+                        tracing::info!("link disconnected");
                     }
                 }
                 Err(e) => {

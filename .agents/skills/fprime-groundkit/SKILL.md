@@ -33,7 +33,8 @@ kill <pid>                 # SIGTERM to the GDS: it stops, and the flight softwa
 - `fprime-gk check --deployment <directory>` starts nothing and prints what `run` would start: the dictionary,
   the application, the directory it would run in, the adapter and the framing. `-d` is `--dictionary` wherever
   one is taken. A file `fprime-gk.toml` in the current directory sets options too: `check` shows the result.
-- `--no-page` serves the API without the web page. The GDS writes its own messages to stderr, not to a file.
+- `--no-page` serves the API without the web page. The GDS writes its own messages to stderr, not to a file:
+  `link connected: <peer>`, `link disconnected`, and `stopped: the run is in <directory>` as its last line.
 - Stop with SIGTERM. A process a script started with `&` ignores SIGINT.
 - One GDS per address. Check that nothing holds ports 5000 and 50000 before starting: a GDS left running is
   the usual holder. A port in use fails with a message that names the option that moves it (`--bind`,

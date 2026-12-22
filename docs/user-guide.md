@@ -224,7 +224,9 @@ not read. Flight software before v4.0 takes `--framing fprime`, and its packet t
 uses that size when the `frameworkVersion` of the dictionary is a version 3 and the dictionary does not define
 `FwPacketDescriptorType`.
 
-A link that drops is tried again every second. The header of the page and
+A link that drops is tried again every second. The GDS prints `link connected: <peer>` when the flight
+software connects and `link disconnected` when that connection ends, and `stopped: the run is in <directory>`
+as its last line after an ordinary stop. The header of the page and
 `GET /api/v1/status` show its state and last error. The status also has the time data was last received
 (`link.last_received`), and `fprime-gk files queue` prints it beside the link state; the page does not show it.
 
