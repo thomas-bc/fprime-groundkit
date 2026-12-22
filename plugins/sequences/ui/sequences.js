@@ -216,9 +216,12 @@ class SequencesTab extends LitElement {
       // The messages name the sequence by the path of its staged copy, as the Python GDS does.
       const queue = await this.gds.api.get("/files/uplink").catch(() => ({}));
       const path = queue.directory ? `${queue.directory}/${name}` : name;
-      const built = await this.gds.api.post("/sequences/compile", { name: path, text: this.editor.getValue() });
+      const text = this.editor.getValue();
+      const built = await this.gds.api.post("/sequences/compile", { name: path, text });
       const bytes = Uint8Array.from(built.hex.match(/../g) || [], (pair) => parseInt(pair, 16));
-      this.built = made = { name: name.replace(/\.seq$/, ".bin"), bytes };
+      made = { name: name.replace(/\.seq$/, ".bin"), bytes };
+      // Kept for Save Binary only when it is the binary of the text shown: the text may change during the build.
+      if (this.editor.getValue() === text) this.built = made;
       this.output = built.output;
     } catch (e) {
       this.output = e.message;
