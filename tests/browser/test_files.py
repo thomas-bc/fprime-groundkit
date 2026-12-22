@@ -1,4 +1,5 @@
 """The Uplink and Downlink tabs, with Ref on the other side."""
+import csv
 import os
 import re
 import shutil
@@ -101,6 +102,21 @@ def test_a_chosen_file_waits_until_begin_uplink_and_its_packets_can_be_selected(
     assert not posts and gds.client.get("files/uplink")["files"] == [] and not os.path.exists(f"{gds.ref_dir}/up.bin")
     uplink.locator("tr.staged").get_by_role("button", name="Remove").click()
     expect(uplink.locator("tr.staged")).to_have_count(0)
+
+
+def test_a_chosen_file_is_exported_and_filtered_with_the_progress_its_row_shows(page, gds, uplink):
+    uplink.locator("#files").set_input_files([payload("waits.bin")])
+    row = uplink.locator("tr.staged")
+    expect(row.locator("td").last).to_have_text("0%")
+    with page.expect_download() as download:
+        page.click("#uplink-export")
+    with open(download.value.path(), newline="") as file:
+        exported = [line for line in csv.reader(file) if "waits.bin" in line]
+    assert [line[-2:] for line in exported] == [["NOT STARTED", "0%"]], exported
+    page.fill("#uplink-filter", "100%")
+    expect(row).to_have_count(0)
+    page.fill("#uplink-filter", "0%")
+    expect(row).to_have_count(1)
 
 
 def test_the_seconds_between_packets_are_those_of_the_gds_until_another_number_is_typed(page, gds, uplink):
