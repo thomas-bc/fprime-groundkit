@@ -194,3 +194,99 @@ fn line_format() {
         assert_eq!((error.line, error.column), (line, column), "{text}");
     }
 }
+
+/// A dictionary of one command for each of a double, a float and a string.
+fn scalars() -> groundkit_core::Dictionary {
+    use groundkit_core::serde_json::json;
+    let command = |name: &str, opcode: u32, ty: Value| json!({"name": name, "commandKind": "async", "opcode": opcode, "formalParams": [{"name": "v", "type": ty}]});
+    let file = json!({
+        "typeDefinitions": [],
+        "commands": [
+            command("c.F64", 1, json!({"name": "F64", "kind": "float", "size": 64})),
+            command("c.F32", 2, json!({"name": "F32", "kind": "float", "size": 32})),
+            command("c.S", 3, json!({"name": "string", "kind": "string", "size": 80})),
+        ],
+        "events": [], "telemetryChannels": [],
+    });
+    groundkit_core::Dictionary::parse("dictionary.json", &file.to_string()).unwrap()
+}
+
+/// The bytes of the argument of the one command of a sequence, or the refusal.
+fn argument(command: &str) -> Result<Vec<u8>, String> {
+    let binary = groundkit_sequences::check(&format!("R00:00:00 {command}\n"), &scalars(), 0xFFFF, false);
+    // Header 11, record header 13, packet descriptor 2, opcode 4; checksum 4.
+    binary.map(|b| b[30..b.len() - 4].to_vec()).map_err(|e| e[0].message.clone())
+}
+
+/// A whole number beyond 128 bits is the float written, as for `fprime-seqgen`: not the largest
+/// 128-bit integer.
+#[test]
+fn a_whole_number_beyond_128_bits_is_the_float_written() {
+    let (e42, e38) = (format!("1{}", "0".repeat(42)), format!("2{}", "0".repeat(38)));
+    assert_eq!(argument(&format!("c.F64 {e42}")), Ok(1e42f64.to_be_bytes().to_vec()));
+    assert_eq!(argument(&format!("c.F64 -{e42}")), Ok((-1e42f64).to_be_bytes().to_vec()));
+    assert_eq!(argument(&format!("c.F32 {e38}")), Ok(2e38f32.to_be_bytes().to_vec()));
+    // Beyond the type, it is refused.
+    let refused = argument(&format!("c.F32 {e42}")).unwrap_err();
+    assert!(refused.starts_with("c.F32 errored: v: "), "{refused}");
+    // A hexadecimal integer beyond 64 bits is still its value.
+    assert_eq!(argument("c.F64 0x10000000000000000"), Ok(18446744073709551616f64.to_be_bytes().to_vec()));
+}
+
+/// A number no double holds is no value of any type: a string argument does not take its text.
+#[test]
+fn a_number_beyond_a_double_is_refused_for_a_string() {
+    for number in ["1e999", "-1e999", "1.5e400", "[1, 1e999]"] {
+        let refused = argument(&format!("c.S {number}")).unwrap_err();
+        assert!(refused.starts_with("c.S errored: ") && refused.ends_with(" is beyond a double"), "{refused}");
+    }
+    // The same characters between quotes are a text.
+    assert_eq!(argument("c.S \"1e999\"").unwrap()[2..], *b"1e999");
+}
+
+/// The JSON text a string argument is given for an array or object holds the integers as written: one
+/// beyond 64 bits would be rounded to a double, and is refused.
+#[test]
+fn an_integer_beyond_64_bits_in_the_text_of_a_string_argument_is_refused() {
+    for (written, integer) in [
+        ("[18446744073709551616]", "18446744073709551616"),
+        ("{id: 123456789012345678901}", "123456789012345678901"),
+        ("[1, [-9223372036854775809]]", "-9223372036854775809"),
+    ] {
+        let refused = argument(&format!("c.S {written}")).unwrap_err();
+        assert_eq!(refused, format!("c.S errored: v: {integer} is beyond 64 bits and cannot be kept in the text"));
+    }
+    let largest = "[18446744073709551615, -9223372036854775808]";
+    assert_eq!(argument(&format!("c.S {largest}")).unwrap()[2..], *largest.as_bytes());
+}
+
+/// The time of a number is that of its length: 200 000 digits took close to a minute when each digit
+/// was read from the start of the number.
+#[test]
+fn a_long_number_takes_the_time_of_its_length() {
+    let start = std::time::Instant::now();
+    let read = argument(&format!("c.F64 {}", "1".repeat(200_000)));
+    assert!(read.unwrap_err().ends_with(" is not a number (F64)"));
+    assert!(start.elapsed() < std::time::Duration::from_secs(5), "{:?} for one number", start.elapsed());
+}
+
+/// Arrays and objects nest to 128 levels; one more is a syntax error at its bracket, however many follow
+/// (each level is a call of the parser, and a stack that overflows ends the process).
+#[test]
+fn brackets_nested_beyond_the_limit_are_a_syntax_error() {
+    let parse = |text: &str| groundkit_sequences::parser::parse(text);
+    let nested = |depth: usize| format!("R00:00:00 a.B {}1{}", "[".repeat(depth), "]".repeat(depth));
+    assert_eq!(parse(&nested(128)).unwrap()[0].args.len(), 1);
+    for text in [
+        nested(129),
+        format!("R00:00:00 a.B {}", "[".repeat(50_000)),
+        format!("R00:00:00 a.B {}", "{a:".repeat(50_000)),
+    ] {
+        let error = parse(&text).unwrap_err();
+        // 14 characters, 128 brackets, then the one refused.
+        let column = if text.contains('{') { 15 + 128 * 3 } else { 15 + 128 };
+        assert_eq!((error.line, error.column), (1, column));
+    }
+    let errors = groundkit_sequences::check(&nested(129), &scalars(), 0xFFFF, true).unwrap_err();
+    assert_eq!(errors[0].message, "syntax error: unexpected '['");
+}

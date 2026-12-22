@@ -88,6 +88,11 @@ First version.
   string a sequence cannot hold.
 - `prm-write --defaults` writes the default of an enum parameter (it stopped at `M.Mode.ON`).
 - `prm-decode` warns on the error output when a value has no exact JSON, as a string that is not UTF-8.
+- `seqgen`, `POST /sequences/check` and `/sequences/compile`: arrays and objects nested more than 128 deep are
+  a syntax error (they ended the process); a whole number beyond 128 bits is the float written (was
+  1.7014118e38); a number beyond a double is refused for a string argument too; an integer beyond 64 bits in
+  an array or object given to a string argument is refused (it was rounded). The routes compile off the
+  threads of the runtime. `parser::Statement` has the fields `wide` and `beyond_double`, one entry for each argument.
 - `fprime-gk command-send`, `commands`, `events`, `channels`, `send-raw`, `file-uplink`, `files`.
 - `fprime-gk commands`, `events --list`, `channels --list` and a `command-send` of an unknown name read each
   definition of the dictionary once: with 30,000 commands they took 24 s.
