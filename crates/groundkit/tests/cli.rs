@@ -79,6 +79,33 @@ fn check_prints_the_size_of_the_packet_type_field_and_where_it_comes_from() {
     }
 }
 
+/// `check` does not listen and its help says so: an address another process holds passes.
+#[test]
+fn check_says_in_its_help_that_it_does_not_listen() {
+    let dir = scratch("check-listen");
+    let (_, help, _) = fprime_gk(&["check", "--help"], &dir);
+    assert!(help.contains("check does not listen"), "{help}");
+    let held = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let bind = held.local_addr().unwrap().to_string();
+    let (output, stdout, stderr) = fprime_gk(&["check", "--dictionary", DICTIONARY, "--bind", &bind], &dir);
+    assert!(output.status.success() && stdout.contains(&format!("server: http://{bind}")), "{stderr}");
+}
+
+/// A refusal of `seqgen` is on the standard output, where `fprime-seqgen` prints it, and its help says so.
+#[test]
+fn seqgen_says_a_refusal_on_the_standard_output_and_its_help_says_so() {
+    let dir = scratch("seqgen-refusals");
+    let (_, help, _) = fprime_gk(&["seqgen", "--help"], &dir);
+    assert!(help.contains("on the standard output, as by fprime-seqgen"), "{help}");
+    std::fs::write(dir.join("bad.seq"), "R00:00:00 T.c.NOPE\n").unwrap();
+    std::fs::write(dir.join("same.bin"), "R00:00:00 T.c.NO_OP\n").unwrap();
+    for refused in [&["bad.seq"][..], &["absent.seq"], &["same.bin"], &["bad.seq", "-t", "zz"]] {
+        let (output, stdout, stderr) = fprime_gk(&[&["seqgen", "-d", DICTIONARY], refused].concat(), &dir);
+        assert_eq!(output.status.code(), Some(1), "{refused:?}");
+        assert!(!stdout.is_empty() && stderr.is_empty(), "{refused:?}: {stdout} {stderr}");
+    }
+}
+
 #[test]
 fn check_prints_what_would_start_and_command_line_wins_over_the_file() {
     let dir = scratch("check");

@@ -319,6 +319,7 @@ fn command(registry: &Registry) -> Command {
         .subcommand(
             Command::new("check")
                 .about("Load configuration, dictionary and plugins; print what would start")
+                .after_help("check does not listen: an address of --bind that is in use passes, and run refuses it.")
                 .args(deployment_args()),
         );
     for manifest in &registry.manifests {
