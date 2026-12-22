@@ -59,12 +59,12 @@ fn error(e: TypeError) -> DecodeError {
 }
 
 /// Read an unsigned integer of the width the dictionary gives `type_name`.
-fn uint(r: &mut Reader, dict: &Dictionary, type_name: &str, default_bits: u8) -> Result<u64, DecodeError> {
+fn uint(r: &mut Reader, dict: &Dictionary, type_name: &str, default_bits: u8) -> Result<u32, DecodeError> {
     let bits = match dict.types.get(type_name) {
         Some(Type::Int { bits, .. }) => *bits,
         _ => default_bits,
     };
-    r.uint(bits).map_err(error)
+    Ok(r.uint(bits).map_err(error)? as u32)
 }
 
 fn time(r: &mut Reader, dict: &Dictionary) -> Result<FlightTime, DecodeError> {
@@ -107,9 +107,8 @@ impl Decoder for ChannelDecoder {
             let item = (|| {
                 let id = uint(&mut r, dict, "FwChanIdType", 32)?;
                 let time = time(&mut r, dict)?;
-                // The identifiers of a dictionary are at most 32 bits.
-                let channel = u32::try_from(id).ok().and_then(|id| dict.channel(id));
-                let channel = channel.ok_or_else(|| DecodeError(format!("channel {id} is not in the dictionary")))?;
+                let channel =
+                    dict.channel(id).ok_or_else(|| DecodeError(format!("channel {id} is not in the dictionary")))?;
                 sample(channel, time, &mut r, dict)
             })();
             let mut record = match item {
@@ -145,10 +144,8 @@ impl Decoder for PacketDecoder {
         let before = r.remaining();
         let time = time(&mut r, dict)?;
         let time_bytes = &packet[packet.len() - before..packet.len() - r.remaining()];
-        // The identifiers of a dictionary are at most 32 bits.
-        let channels = u32::try_from(id).ok().and_then(|id| dict.packet(id));
         let channels =
-            channels.ok_or_else(|| DecodeError(format!("telemetry packet {id} is not in the dictionary")))?;
+            dict.packet(id).ok_or_else(|| DecodeError(format!("telemetry packet {id} is not in the dictionary")))?;
         // Another size is another layout (a packet set the dictionary was not loaded with): no slot is read.
         let size = channels.iter().fold(0usize, |sum, c| sum.saturating_add(dict.max_size(&c.ty)));
         if r.remaining() != size {

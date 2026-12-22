@@ -47,19 +47,9 @@ fn put_uint(out: &mut Vec<u8>, bits: u8, value: u64) {
     out.extend_from_slice(&bytes[8 - bits as usize / 8..]);
 }
 
-/// A JSON number beyond 64 bits: the JSON reader holds it as a double, and no integer type takes it.
-/// The double nearest to an integer just below the least `I64` is that least value, so it counts.
-fn beyond_64_bits(n: &serde_json::Number) -> bool {
-    n.is_f64() && n.as_f64().is_some_and(|v| v <= -TWO_POW_63 || v >= TWO_POW_63 * 2.0)
-}
-
-const TWO_POW_63: f64 = 9_223_372_036_854_775_808.0;
-
 /// An integer given as a JSON number, or as text read as the Python GDS reads it. A Boolean is not one.
 fn int_from_json(value: &Value) -> Option<i128> {
     match value {
-        // Beyond 64 bits the value is out of range for every type: an `i128` no type holds says so.
-        Value::Number(n) if beyond_64_bits(n) => Some(if n.as_f64() < Some(0.0) { i128::MIN } else { i128::MAX }),
         Value::Number(n) => n.as_i64().map(i128::from).or_else(|| n.as_u64().map(i128::from)),
         Value::String(s) => crate::input::integer(s),
         _ => None,
@@ -90,9 +80,8 @@ fn typed_json(ty: &Type, value: &Value) -> Result<Value, TypeError> {
     };
     match (ty, value) {
         (Type::Int { .. } | Type::Float { .. } | Type::Bool, Value::Bool(_) | Value::String(_)) => Ok(value.clone()),
-        // `-0` is read as a number with a fraction, and refused here; a literal beyond 64 bits is
-        // refused by `encode`, as out of range.
-        (Type::Int { .. }, Value::Number(n)) if !n.is_f64() || beyond_64_bits(n) => Ok(value.clone()),
+        // A literal beyond 64 bits and `-0` are read as numbers with a fraction, and refused here.
+        (Type::Int { .. }, Value::Number(n)) if !n.is_f64() => Ok(value.clone()),
         (Type::Int { .. }, _) => mismatch("an integer"),
         (Type::Float { .. }, Value::Number(n)) => Ok(json!(n.as_f64().unwrap_or(f64::NAN))),
         (Type::Float { .. }, _) => mismatch("a number"),
@@ -249,7 +238,7 @@ impl Dictionary {
                 };
                 if v < min || v > max {
                     // The number as it was given, whatever its size.
-                    let given = value.as_str().map_or_else(|| value.to_string(), |text| text.trim().to_string());
+                    let given = value.as_str().map_or_else(|| v.to_string(), |text| text.trim().to_string());
                     return fail(format!("{given} is out of range for {name}"));
                 }
                 put_uint(out, *bits, v as u64);

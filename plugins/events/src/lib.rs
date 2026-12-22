@@ -80,11 +80,10 @@ impl Decoder for EventDecoder {
         while records.is_empty() || r.remaining() > 0 {
             let start = packet.len() - r.remaining();
             let header = (|| {
-                let id = r.uint(bits("FwEventIdType", 32)).map_err(error)?;
+                let id = r.uint(bits("FwEventIdType", 32)).map_err(error)? as u32;
                 let time = dict.decode_time(&mut r).map_err(error)?;
-                // The identifiers of a dictionary are at most 32 bits.
-                let event = u32::try_from(id).ok().and_then(|id| dict.event(id));
-                let event = event.ok_or_else(|| DecodeError(format!("event {id} is not in the dictionary")))?;
+                let event =
+                    dict.event(id).ok_or_else(|| DecodeError(format!("event {id} is not in the dictionary")))?;
                 let mut args = Map::new();
                 for param in &event.params {
                     let value = dict
@@ -92,7 +91,7 @@ impl Decoder for EventDecoder {
                         .map_err(|e| DecodeError(format!("event {} argument {}: {}", event.name, param.name, e.0)))?;
                     args.insert(param.name.clone(), value);
                 }
-                Ok((event.id, time, event, args))
+                Ok((id, time, event, args))
             })();
             let (id, time, event, args) = match header {
                 Ok(item) => item,

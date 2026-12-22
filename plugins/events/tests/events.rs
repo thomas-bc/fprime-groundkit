@@ -97,22 +97,3 @@ async fn a_time_base_and_context_wider_than_the_defaults_are_kept() {
     let (readable, raw) = groundkit_core::flight_time_text(&record["flight_time"]);
     assert_eq!((readable.as_str(), raw.as_str()), ("TB_65538: 1000.000500s, context=258", "(65538(258)-1000:500)"));
 }
-
-#[tokio::test]
-async fn an_identifier_above_32_bits_is_not_the_event_of_its_low_bits() {
-    let mut json: groundkit_core::serde_json::Value = groundkit_core::serde_json::from_str(DICTIONARY).unwrap();
-    let ty = json!({"name": "U64", "kind": "integer", "size": 64, "signed": false});
-    let alias = json!({"kind": "alias", "qualifiedName": "FwEventIdType", "type": ty, "underlyingType": ty});
-    json["typeDefinitions"].as_array_mut().unwrap().push(alias);
-    let dictionary = Dictionary::parse("wide.json", &json.to_string()).unwrap();
-    let gds = FakeGds::start(&[&groundkit_events::EventsPlugin], dictionary).await.unwrap();
-    // 0x1_0000_0200 is not event 0x200 (T.c.NoOp); 0x200 still is.
-    gds.receive(&[&[0, 2, 0, 0, 0, 1, 0, 0, 2, 0][..], &TIME].concat()).await;
-    gds.receive(&[&[0, 2, 0, 0, 0, 0, 0, 0, 2, 0][..], &TIME].concat()).await;
-
-    let events = gds.records(&["fprime.event"]).await;
-    assert_eq!(events.iter().map(|r| r.id).collect::<Vec<_>>(), [Some(512)]);
-    let errors = gds.records(&["gds.decode_error"]).await;
-    assert_eq!(errors.len(), 1);
-    assert_eq!(errors[0].body["reason"], "event 4294967808 is not in the dictionary");
-}

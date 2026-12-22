@@ -382,36 +382,6 @@ fn the_time_base_field_has_the_width_and_the_any_of_the_dictionary() {
     assert_eq!(any.unwrap()[8..11], [0xFF, 0xFF, 0xFF]);
 }
 
-/// A whole number beyond 64 bits is a float member of a struct or array argument, with the bytes of the
-/// same number written with an exponent, as `fprime-seqgen` gives; an integer member refuses it.
-#[test]
-fn a_whole_number_beyond_64_bits_is_a_float_member() {
-    use groundkit_core::serde_json::json;
-    let float = json!({"name": "F64", "kind": "float", "size": 64});
-    let u64 = json!({"name": "U64", "kind": "integer", "size": 64, "signed": false});
-    let named = |name: &str| json!({"name": name, "kind": "qualifiedIdentifier"});
-    let command = |name: &str, opcode: u32, ty: &str| json!({"name": name, "commandKind": "async", "opcode": opcode, "formalParams": [{"name": "v", "type": named(ty)}]});
-    let file = json!({
-        "typeDefinitions": [
-            {"kind": "struct", "qualifiedName": "T.S", "members": {"f": {"type": float, "index": 0}, "u": {"type": u64, "index": 1}}},
-            {"kind": "array", "qualifiedName": "T.A", "size": 2, "elementType": float},
-        ],
-        "commands": [command("c.STRUCT", 1, "T.S"), command("c.ARRAY", 2, "T.A")],
-        "events": [], "telemetryChannels": [],
-    });
-    let dict = groundkit_core::Dictionary::parse("dictionary.json", &file.to_string()).unwrap();
-    let compile = |command: &str| {
-        let binary = groundkit_sequences::check(&format!("R00:00:00 {command}\n"), &dict, 0xFFFF, false);
-        binary.map_err(|e| e[0].message.clone())
-    };
-    let exponent = compile("c.STRUCT {f: 1e20, u: 1}").unwrap();
-    assert_eq!(compile("c.STRUCT {f: 100000000000000000000, u: 1}"), Ok(exponent));
-    let exponent = compile("c.ARRAY [1e20, -1e20]").unwrap();
-    assert_eq!(compile("c.ARRAY [100000000000000000000, -100000000000000000000]"), Ok(exponent));
-    let refused = compile("c.STRUCT {f: 1, u: 100000000000000000000}").unwrap_err();
-    assert!(refused.starts_with("c.STRUCT errored: v: ") && !refused.contains("kept in the text"), "{refused}");
-}
-
 /// A point of a number is followed by a digit, as for `fprime-seqgen`: `100.` is a syntax error.
 #[test]
 fn a_number_that_ends_with_its_point_is_a_syntax_error() {

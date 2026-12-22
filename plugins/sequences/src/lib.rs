@@ -74,16 +74,14 @@ fn record(
     for ((param, value), (wide, beyond_double)) in command.params.iter().zip(&statement.args).zip(written) {
         // An array or object goes on as JSON text: read against the type of an array or struct
         // argument, the text itself for any other.
-        // What a type of text takes and is not what was written: the text of a number no double holds,
-        // or a JSON text that holds an integer beyond 64 bits rounded to a double. The members of an
-        // array or struct argument are numbers, which their types take or refuse.
-        let (value, text) = match (value, &param.ty) {
-            (Value::Array(_) | Value::Object(_), Type::Array { .. } | Type::Struct { .. }) => {
-                (json!(value.to_string()), None)
-            }
-            (Value::Array(_) | Value::Object(_), _) => (json!(json_line(value)), wide.as_ref()),
-            _ => (value.clone(), None),
+        let value = match (value, &param.ty) {
+            (Value::Array(_) | Value::Object(_), Type::Array { .. } | Type::Struct { .. }) => json!(value.to_string()),
+            (Value::Array(_) | Value::Object(_), _) => json!(json_line(value)),
+            _ => value.clone(),
         };
+        // What a type of text takes and is not what was written: the text of a number no double holds,
+        // or a JSON text that holds an integer beyond 64 bits rounded to a double.
+        let text = matches!(value, Value::String(_)).then_some(()).and(wide.as_ref());
         errors.push(match (dict.encode(&param.ty, &value, &mut packet), beyond_double) {
             (Ok(()), Some(number)) => format!("{}: {} is beyond a double", param.name, short(number)),
             (Ok(()), None) => match text {
