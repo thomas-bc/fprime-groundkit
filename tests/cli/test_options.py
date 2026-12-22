@@ -21,6 +21,7 @@ INVALID = {
     "framing-ccsds-vcid": ["x", "64", "99", "-1", ""],
     "framing-ccsds-frame-size": ["x", "0", "8", "-1", "1.5", ""],
     "framing-fprime-flight-frame-size": ["x", "0", "12", "4108", "-1", "1.5", ""],
+    "framing-fprime-start-word": ["x", "DECAFBAD", "0x", "0x1DECAFBAD", "4294967296", "-1", "1.5", ""],
     "files-directory": ["", "/etc/passwd", "/etc/passwd/under"],
     # 998: one more than the CCSDS framing carries (tests/files/test_chunk.py has both framings against Ref).
     "files-chunk-size": ["x", "0", "70000", "-1", "1.5", "998", ""],
@@ -40,7 +41,8 @@ VALID = {
     "storage-sqlite-min-free-mb": "0", "comm-udp-recv-address": "0.0.0.0",
     "comm-uart-device": "/dev/ttyUSB7", "comm-uart-baud": "9600", "comm-udp-address": "localhost:50000",
     "comm-udp-recv-port": "50001", "framing-ccsds-scid": "0x44", "framing-ccsds-vcid": "0",
-    "framing-ccsds-frame-size": "1024", "framing-fprime-flight-frame-size": "2048", "files-directory": "/tmp/groundkit-not-made/files", "files-chunk-size": "997",
+    "framing-ccsds-frame-size": "1024", "framing-fprime-flight-frame-size": "2048",
+    "framing-fprime-start-word": "0xDECAFBAD", "files-directory": "/tmp/groundkit-not-made/files", "files-chunk-size": "997",
     "files-cooldown": "0", "files-timeout": "0.5", "files-max-upload-bytes": "0",
     "files-protocol": "cfdp", "files-cfdp-ground-entity": "0", "files-cfdp-flight-entity": "4294967295",
     "data-products-dir": "/tmp/groundkit-not-made/dp", "data-products-settle-ms": "0", "data-products-max-bytes": "0",
