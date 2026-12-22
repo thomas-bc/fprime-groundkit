@@ -149,3 +149,32 @@ def test_command_names_and_enumeration_constants_complete_while_writing(page, gd
     page.keyboard.press("Enter")
     assert written() == f'R00:00:00 {NO_OP_STRING} "x"\nR00:00:01 Ref.typeDemo.CHOICE RED'
     expect(tab.locator("#sequence-problems")).to_have_text("No problems found in the sequence.")
+
+
+def test_esc_then_tab_leaves_the_editor_which_tab_alone_never_does(page, gds):
+    """Tab indents in the editor: with the keyboard alone there was no way out of it (WCAG 2.1.2)."""
+    tab, written, write = editor(page)
+    write("")
+    inside = "() => !!document.activeElement.closest('#sequence-editor')"
+    tab.locator("#sequence-editor .CodeMirror").click()
+    page.keyboard.press("Tab")
+    assert page.evaluate(inside) and written().strip(" \t") == "" and written() != ""
+    expect(tab.locator("#sequence-keys")).to_have_text("Tab indents; Esc then Tab leaves the editor")
+    # Esc, then something written: Tab indents again.
+    page.keyboard.press("Escape")
+    page.keyboard.type("x")
+    page.keyboard.press("Tab")
+    assert page.evaluate(inside)
+    page.keyboard.press("Escape")
+    page.keyboard.press("Tab")
+    assert not page.evaluate(inside) and page.evaluate("() => document.activeElement !== document.body")
+    after = page.evaluate("() => document.activeElement.id || document.activeElement.textContent.trim()")
+    text = written()
+    # Back in it with Shift+Tab, and out the other way: to the control before it.
+    page.keyboard.press("Shift+Tab")
+    assert page.evaluate(inside)
+    page.keyboard.press("Escape")
+    page.keyboard.press("Shift+Tab")
+    assert not page.evaluate(inside) and page.evaluate("() => document.activeElement !== document.body")
+    assert page.evaluate("() => document.activeElement.id || document.activeElement.textContent.trim()") != after
+    assert written() == text
