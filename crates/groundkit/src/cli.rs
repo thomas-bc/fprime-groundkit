@@ -448,7 +448,7 @@ fn serve(registry: Registry, config: Config, app: Option<PathBuf>, open: bool) -
                 groundkit_core::err!("application: {} runs in {}", path.display(), app_directory());
                 match App::start(&path, &arguments, core.run_dir.as_deref()) {
                     Ok(app) => {
-                        running.set(&running.app, app.pid);
+                        running.set(&running.app, app.alive());
                         Some(app)
                     }
                     Err(e) => {
@@ -468,8 +468,6 @@ fn serve(registry: Registry, config: Config, app: Option<PathBuf>, open: bool) -
         let stopped = core.stop().await;
         if let Some(app) = app {
             app.stop().await;
-            // It has ended: its number may be given to another process.
-            running.set(&running.app, None);
         }
         stopped?;
         served.map(|()| ExitCode::SUCCESS)
@@ -479,14 +477,17 @@ fn serve(registry: Registry, config: Config, app: Option<PathBuf>, open: bool) -
     served
 }
 
-/// How long after the signal the process ends, whatever still runs (LNK-14).
+/// How long after the signal the process ends, whatever still runs (LNK-14). The steps of an ordinary stop
+/// have their own bounds (connections 2 s, plugin tasks 2 s, storage 3 s, application 2 s), 9 s if each took
+/// all of its time: this limit is over them all, so a stop that slow is cut as well, with or without a plugin
+/// at fault.
 const EXIT_AFTER: Duration = Duration::from_secs(5);
 
 /// What `exit_after_signal` needs of a GDS that does not stop.
 #[derive(Default)]
 struct Running {
     core: Mutex<Option<Arc<Core>>>,
-    app: Mutex<Option<u32>>,
+    app: Mutex<Option<crate::launch::Alive>>,
 }
 
 impl Running {
@@ -504,13 +505,13 @@ fn exit_after_signal(running: Arc<Running>) {
         runtime.block_on(interrupted());
         std::thread::sleep(EXIT_AFTER);
         let take = |slot: &Mutex<Option<_>>| slot.lock().unwrap_or_else(|e| e.into_inner()).take();
-        if let Some(pid) = take(&running.app) {
-            crate::launch::kill(pid);
-        }
+        // Only while it has not been waited for: an application that ended is not this process any more.
+        let killed = take(&running.app).is_some_and(|app| app.kill());
         let unwritten =
             running.core.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map_or(0, |c| c.records.unwritten());
+        let application = if killed { "; the flight application was killed" } else { "" };
         tracing::error!(
-            "not stopped {} s after the signal (plugin code that blocks?): exiting; {unwritten} records accepted were not written",
+            "the stop is not finished {} s after the signal: exiting; {unwritten} records accepted were not written{application}",
             EXIT_AFTER.as_secs()
         );
         std::process::exit(1);

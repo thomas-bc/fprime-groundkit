@@ -184,7 +184,7 @@ it, is not stopped by `shutdown`, and cannot be aborted. Use the asynchronous ca
 completes. A decoder and a framing layer are called on the task of the link, between two reads: while one is
 inside a call nothing is received, and the API may stop answering as well, so they compute and return. The GDS
 does not detect a call that blocks; it only bounds the stop: 5 s after the signal the process ends whatever
-still runs, kills the flight application and says how many records were not written.
+still runs, kills the flight application when it still runs and says how many records were not written.
 
 A handler that reads slower than records arrive is given the stored records it missed again. Records of a
 transient kind are not stored: those it missed are lost to it, which the status says (a warning and the

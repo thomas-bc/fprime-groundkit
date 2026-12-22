@@ -9,6 +9,8 @@ First version.
 ### GDS
 
 - `fprime-gk run`: one process holding the flight link, the storage, the HTTP API and the page.
+- A stop that is not finished 5 s after the signal ends the process all the same (plugin code that blocks,
+  a storage that is slow): the flight application is killed and the records not written are counted in the log.
 - `--deployment` finds the dictionary and starts the flight application; `--app`, `--no-app`, `--open`.
 - Adapters `tcp-server`, `tcp-client`, `udp`, `uart`; framing profiles `ccsds`, `ccsds-space-packet`, `fprime`.
 - The link and the page listen on this machine only by default.
@@ -75,6 +77,7 @@ First version.
 
 ### Interfaces
 
+- `Records::unwritten()`: how many records are accepted and not yet written by the storage.
 - HTTP and WebSocket API version 1 under `/api/v1`.
 - `limit=0` of `GET /records` and `/records/latest` answers 400; it gave the default page of 1,000 records.
 - `groundkit_params::Param::id` is a `u64` (it was a `u32`): a parameter identifier has the size of
