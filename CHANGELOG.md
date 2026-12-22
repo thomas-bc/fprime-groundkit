@@ -61,6 +61,8 @@ First version.
   does not grow with it. The order is that of the flight times within 1000 items: an item that arrived after
   more than 1000 printable items of later flight times is printed after them (it was printed in its place).
 - `-d` is the short form of `--dictionary` on every subcommand that takes a dictionary.
+- `fprime-gk check` refuses an address of `--bind` that `run` refuses; a name of `[tab_order]` that is no tab
+  is refused; `dp decode` without `--dictionary` reads the dictionary of the configuration file.
 - `file-uplink` names the receipt event of the protocol in use when an uplink is not confirmed:
   `no 'FileReceived' event received`, or `no 'RxFileTransferCompleted' event received` over CFDP, where it
   follows the state of its own transfer.

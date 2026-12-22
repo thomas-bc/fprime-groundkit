@@ -27,7 +27,11 @@ impl Subcommand for DpCommand {
                 "Directory of data product binary files; every *.fdp file in it is decoded to <binFilename>.json",
             ))
             .group(groundkit_core::clap::ArgGroup::new("input").args(["bin-file", "bin-dir"]).required(true))
-            .arg(value("dictionary", 'd', "Path to F Prime JSON Dictionary").required(true))
+            .arg(value(
+                "dictionary",
+                'd',
+                "Path to F Prime JSON Dictionary [default: the one of the configuration file]",
+            ))
             .arg(
                 value(
                     "output",
@@ -69,7 +73,14 @@ impl Subcommand for DpCommand {
     fn run(&self, args: &ArgMatches, env: &CliEnv) -> Result<ExitCode> {
         let max_bytes = env.config.plugin(PLUGIN).parse_optional(OPTION_MAX_BYTES)?;
         let outcome = match args.subcommand() {
-            Some(("decode", args)) => run_decode(args, max_bytes.unwrap_or(DEFAULT_MAX_BYTES)),
+            Some(("decode", args)) => {
+                let configured = env.config.dictionary.to_str().filter(|path| !path.is_empty());
+                let Some(dictionary) = text(args, "dictionary").or(configured) else {
+                    groundkit_core::err!("fprime-gk: error: `fprime-gk dp decode` needs a dictionary: give --dictionary, or set `dictionary` in fprime-gk.toml");
+                    return Ok(ExitCode::from(2));
+                };
+                run_decode(args, dictionary, max_bytes.unwrap_or(DEFAULT_MAX_BYTES))
+            }
             Some(("validate", args)) => {
                 let given = args.value_source("data-products-max-bytes");
                 if given == Some(groundkit_core::clap::parser::ValueSource::CommandLine) {
@@ -179,9 +190,8 @@ fn decode_file(
     }
 }
 
-fn run_decode(args: &ArgMatches, max_bytes: u64) -> std::result::Result<ExitCode, Stop> {
+fn run_decode(args: &ArgMatches, dictionary: &str, max_bytes: u64) -> std::result::Result<ExitCode, Stop> {
     let (bin_file, bin_dir) = (text(args, "bin-file"), text(args, "bin-dir"));
-    let dictionary = text(args, "dictionary").expect("required");
     let dict = DpDictionary::load(dictionary).map_err(|e| Stop::Failure(format!("error: {e}")))?;
     let output = text(args, "output");
     let bin_files = match (bin_file, bin_dir) {

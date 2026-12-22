@@ -41,7 +41,7 @@ command packets, file packets, sequence binaries and parameter files of the two 
 | `fprime-gds` | `fprime-gk` | Note |
 |---|---|---|
 | `fprime-gds` | `fprime-gk run` | |
-| `fprime-cli command-send` | `fprime-gk command-send` | Refusals are one line and a non-zero exit code; `--dry-run` prints the packet; `--wait` waits for the completion or error event |
+| `fprime-cli command-send` | `fprime-gk command-send` | A refusal prints the reason and exits 1; `--dry-run` prints the packet; `--wait` waits for the completion or error event |
 | `fprime-cli events`, `channels` | `fprime-gk events`, `fprime-gk channels` | `fprime-gk` adds `--history`, `--no-follow`, `--list` |
 | `fprime-cli file-uplink` | `fprime-gk file-uplink` | Waits until the flight software confirms the file |
 | `fprime-cli send-raw` | `fprime-gk send-raw` | |

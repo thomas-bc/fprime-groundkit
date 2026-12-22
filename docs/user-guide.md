@@ -132,7 +132,8 @@ events = 5
 ```
 
 `disabled_plugins`, `framing_layers` (an explicit list of framing layers, outermost first, instead of a
-profile) and `[tab_order]` exist in the file only.
+profile) and `[tab_order]` exist in the file only. A name of `[tab_order]` that is the tab of no plugin is
+refused, with the names of the tabs.
 
 ## The page
 
@@ -196,7 +197,7 @@ These reach the GDS at `--url` (default: the address of `--bind`).
 |---|---|
 | `fprime-gk events`, `fprime-gk channels` | Print events or channel samples as they arrive. `--history` starts with what is stored, `--timeout` waits for one item and exits 1 when none came (`--timeout 0` does not wait: it takes the item from what the GDS already holds, which `--history` includes; a negative value is refused), `--ids`, `--components` and `--search` filter, `--json` prints records, `--list` prints the definitions. |
 | `fprime-gk commands` | List the commands of the dictionary. |
-| `fprime-gk command-send <name> --arguments ...` | Send a command. Refusals (unknown name, wrong argument, link down) are one line and a non-zero exit code. `--dry-run` prints the packet and sends nothing. `--wait [seconds]` waits for the outcome, see below. |
+| `fprime-gk command-send <name> --arguments ...` | Send a command. A refusal (unknown name, wrong argument, link down) prints the reason on the error output, followed for a known command by its arguments and description, and exits 1. `--dry-run` prints the packet and sends nothing. `--wait [seconds]` waits for the outcome, see below. |
 | `fprime-gk send-raw` | Send the bytes of `--hex-string` or `--bin-path` as one packet. |
 | `fprime-gk file-uplink <file> [destination]` | Uplink a file and wait until the flight software confirms it. `--file-uplink-cooldown <seconds>` is the pause between two packets of this file; `--files-cooldown` of the GDS (0.05) otherwise. |
 | `fprime-gk files` | `upload`, `queue`, `pause`, `resume`, `cancel`, `list`, `download`: the uplink queue and the downlinked files. |
@@ -271,6 +272,8 @@ fprime-gk dp validate -b product.fdp -d RefTopologyDictionary.json
 fprime-gk dp decode -b product.fdp -d RefTopologyDictionary.json -o product.json
 fprime-gk dp decode -B files/downlink -d RefTopologyDictionary.json      # every *.fdp of a directory
 ```
+
+Without `-d`, `dp decode` reads the dictionary of the configuration file.
 
 Two dictionaries into one (`--name`, `--prefix`, `--prefer-primary`, `--no-namespace` and `--namespace-all`
 decide the names; `--help` lists them):

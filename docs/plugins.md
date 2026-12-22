@@ -261,7 +261,9 @@ and ends with its default export, which names that element: the last line of
 - Call the API with `gds.api.get(path)` and `gds.api.post(path, body, query)`, not `fetch`: they name the
   live run to the server, so that a page left open across a restart does not act on the new run. `body` is
   sent as JSON, or as it is when it is a `Blob`, a `File`, an `ArrayBuffer` or a typed array.
-- `order` places the tab; `[tab_order]` in the configuration file overrides it. A `UiBundle` with
+- `order` places the tab; `[tab_order]` in the configuration file overrides it. A name
+  of `[tab_order]` must be a tab of the binary that reads the file: a file that orders the tab of a project is
+  refused by the stock `fprime-gk`. A `UiBundle` with
   `title: None` has no tab: its module is loaded for what it defines.
 - A module that fails to load, or an element that throws, is replaced by an error panel naming the plugin.
 
