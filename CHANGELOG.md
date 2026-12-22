@@ -34,6 +34,8 @@ First version.
   the duplicate: two events, channels or parameters of one name, two parameters of one identifier, two
   arguments of one name, an enumeration constant or its value twice, two structure members of one index. It
   was loaded: a command with two arguments of one name was recorded with one, and sent one value twice.
+- `fprime-gk check` prints the size of the packet type field and where it comes from (the dictionary, its
+  F Prime version, or neither).
 - Records stored in SQLite, one database per run or one across runs (`--database`), with migration, retention
   by run and a free-space warning; `--storage memory`.
 - A history request still running when the GDS stops is ended with an error: the stop waited for it, ended

@@ -94,10 +94,11 @@ the option to give.
 | `--replay <database>` | Serve the runs of a database, without a link |
 | `--config <file>` | Configuration file (default `fprime-gk.toml` when present); given twice, the last one is read |
 
-`fprime-gk check` takes the same options, except `--open` and `--replay`. It prints what would start (dictionary,
-application and the directory it runs in, adapter, framing, storage, server address, plugins and their
-options, record kinds, plugin routes, tabs, subcommands) and starts nothing. It refuses an address of `--bind`
-that `run` cannot read, in the words of `run`; it does not listen, so a port that is held passes.
+`fprime-gk check` takes the same options, except `--open` and `--replay`. It prints what would start (dictionary
+and the size of the packet type field it gives, application and the directory it runs in, adapter, framing,
+storage, server address, plugins and their options, record kinds, plugin routes, tabs, subcommands) and starts
+nothing. It refuses an address of `--bind` that `run` cannot read, in the words of `run`; it does not listen,
+so a port that is held passes.
 
 The `fprime-gds.yml` of a project is not read. When `run` or `check` finds one (in the directory it is started
 from, in the source directory of the deployment given, or in the project directory) that sets the link
@@ -223,6 +224,18 @@ The dictionary is the JSON dictionary F Prime builds from v3.5 on; the XML dicti
 not read. Flight software before v4.0 takes `--framing fprime`, and its packet type field is 4 bytes: the GDS
 uses that size when the `frameworkVersion` of the dictionary is a version 3 and the dictionary does not define
 `FwPacketDescriptorType`.
+A dictionary of F Prime v3 holds none of the types of the project configuration, so a v3 project that changed
+`FwPacketDescriptorType` in its `FpConfig.h` says so by adding the definition to `typeDefinitions` of the
+dictionary file it gives the GDS (here 2 bytes); a definition in the dictionary is always the one used:
+
+```json
+{"kind": "alias", "qualifiedName": "FwPacketDescriptorType",
+ "type": {"name": "U16", "kind": "integer", "size": 16, "signed": false},
+ "underlyingType": {"name": "U16", "kind": "integer", "size": 16, "signed": false}}
+```
+
+`fprime-gk check` prints the size of the field and where it comes from. With the wrong size the link connects
+and every packet is stored as `gds.unknown_packet`.
 
 A link that drops is tried again every second. The header of the page and
 `GET /api/v1/status` show its state and last error. The status also has the time data was last received
