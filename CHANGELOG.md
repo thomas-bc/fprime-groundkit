@@ -348,7 +348,7 @@ First version.
 
 ### Interfaces
 
-- A send asked while the GDS stops (a request still open after the signal) is refused with 503 `stopping`
+- A send asked while the GDS stops, once its tasks have ended (a request still open then), is refused with 503 `stopping`
   before a byte is written: the command was written to the link and executed, answered 502 `send_failed`
   and had no record. `SendError::Stopping` and `LinkError::Stopping` are new.
 - `groundkit_core::RESERVE_BLOCK`: how many sequence numbers a storage that keeps its records reserves when a

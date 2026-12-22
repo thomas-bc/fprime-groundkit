@@ -323,7 +323,7 @@ impl Link {
         self.0.enabled.send_if_modified(|current| std::mem::replace(current, enabled) != enabled);
     }
 
-    /// The GDS stops: from now on a write is refused with `LinkError::Stopping` before a byte is written,
+    /// The GDS stops and takes no more records: from now on a write is refused with `LinkError::Stopping` before a byte is written,
     /// since the record of what is sent would no longer be kept.
     pub fn stop(&self) {
         self.0.stopping.store(true, Ordering::SeqCst);
