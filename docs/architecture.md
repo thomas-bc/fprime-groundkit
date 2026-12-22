@@ -157,6 +157,7 @@ and returns the packet and the body of the record published for the send.
 |---|---|---|
 | The encoder refuses the request | `outcome: rejected`, with the reason | 422 `invalid` |
 | The link is down or disabled | `outcome: rejected` | 503 `link_down` |
+| The write could not start within the deadline of the request (10 s, or less when the client says so) | `outcome: rejected`, with the reason; the request is dropped | 504 `not_sent_in_time` |
 | The write fails or does not finish | `outcome: failed` | 502 `send_failed` |
 | Sent | `outcome: sent` | 200 with the `seq` of the record |
 | Dry run | none | 200 with the packet (base64) |
@@ -211,7 +212,7 @@ The shell (`crates/groundkit-shell/ui/shell.js`) sets the property `gds` of ever
 
 | Member | Purpose |
 |---|---|
-| `gds.api.get(path)`, `gds.api.post(path, body, query)` | Calls of `/api/v1`, each naming the live run the page knows; a refusal is thrown with the message of the API (`code` and `status` on the error). `body` is sent as JSON, or as it is when it is bytes (`Blob`, `File`, `ArrayBuffer`, typed array); `query` is an optional object of address parameters |
+| `gds.api.get(path)`, `gds.api.post(path, body, query)` | Calls of `/api/v1`, each naming the live run the page knows; a refusal is thrown with the message of the API (`code` and `status` on the error). `body` is sent as JSON, or as it is when it is bytes (`Blob`, `File`, `ArrayBuffer`, typed array); `query` is an optional object of address parameters. A post to `/commands` is given `deadline=5`, the wait of the page, unless `query` names one |
 | `gds.records.follow(query, callback)` | The records of the run shown, in arrays: with `afterSeq` the stored ones after it, then (when that run is the live one) those that arrive, over a WebSocket opened again after a cut; without it only those that arrive. A kind this GDS does not have is not asked for. Returns the function that ends it |
 | `gds.records.query(query)`, `gds.records.latest(kind)` | One page of history; the current state per identifier or entity |
 | `gds.dictionary`, `gds.types` | The dictionary of the run shown and its type lookup |

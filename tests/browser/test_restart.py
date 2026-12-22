@@ -101,7 +101,7 @@ def test_a_page_that_shows_a_run_that_is_over_as_live_sends_no_command(page, gds
     live = gds.client.status()["run"]
     sent = len(flown(gds))
     # What the page would do in the instant between a restart and its next request: name the run before.
-    page.route("**/api/v1/commands", lambda route: route.continue_(headers={**route.request.headers, "x-groundkit-run": str(live - 1)}))
+    page.route(re.compile(r"/api/v1/commands(\?|$)"), lambda route: route.continue_(headers={**route.request.headers, "x-groundkit-run": str(live - 1)}))
     choose(page, NO_OP)
     page.click("#command-send")
     expect(page.locator("#notice")).to_contain_text("The GDS was restarted", timeout=30000)

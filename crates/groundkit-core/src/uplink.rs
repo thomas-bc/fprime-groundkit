@@ -5,6 +5,10 @@ use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+/// The longest a request of `Uplink::send` waits for the link before it is dropped (LNK-25).
+pub const SEND_WITHIN: Duration = Duration::from_secs(10);
 
 /// Why a send did not happen. The HTTP status of each case is in docs/api.md, "Errors".
 #[derive(Debug, PartialEq, thiserror::Error)]
@@ -21,6 +25,9 @@ pub enum SendError {
     /// The write failed or timed out (502).
     #[error("{0}")]
     Failed(String),
+    /// The write could not start within the deadline of the send: nothing was written (504).
+    #[error("not written to the link within {} s of the request", .0.as_secs_f64())]
+    NotInTime(Duration),
 }
 
 impl SendError {
@@ -28,7 +35,9 @@ impl SendError {
     fn outcome(&self) -> &'static str {
         match self {
             SendError::Failed(_) => "failed",
-            SendError::UnknownKind(_) | SendError::Invalid(_) | SendError::LinkDown => "rejected",
+            SendError::UnknownKind(_) | SendError::Invalid(_) | SendError::LinkDown | SendError::NotInTime(_) => {
+                "rejected"
+            }
         }
     }
 }
@@ -39,6 +48,7 @@ impl From<LinkError> for SendError {
             LinkError::Down => SendError::LinkDown,
             LinkError::Invalid(reason) => SendError::Invalid(reason),
             LinkError::Failed(reason) => SendError::Failed(reason),
+            LinkError::Late(within) => SendError::NotInTime(within),
         }
     }
 }
@@ -95,13 +105,32 @@ impl Uplink {
 
     /// Validate, send and record one request. Every outcome but an unknown request
     /// kind is recorded, with `outcome` `sent`, `rejected` or `failed`.
+    /// The deadline is `SEND_WITHIN`.
     pub async fn send(&self, request_kind: &str, request: &Value, client: &str) -> Result<Sent, SendError> {
+        self.send_within(request_kind, request, client, SEND_WITHIN).await
+    }
+
+    /// As `send`, with the deadline of the caller, counted from this call: a request that could not be
+    /// written to the link within it is dropped and recorded as `rejected` (LNK-25).
+    pub async fn send_within(
+        &self,
+        request_kind: &str,
+        request: &Value,
+        client: &str,
+        within: Duration,
+    ) -> Result<Sent, SendError> {
+        let asked = Instant::now();
         let kind = self.encoder(request_kind)?.record_kind();
         let entity = format!("{}-{}", self.0.run, self.0.sends.fetch_add(1, Ordering::SeqCst) + 1);
         let (encoded, result) = match self.dry_run(request_kind, request) {
             Err(e) => (None, Err(e)),
             Ok(encoded) => {
-                let result = self.0.link.write_packet(&encoded.packet, &encoded.meta).await.map_err(SendError::from);
+                let result = self
+                    .0
+                    .link
+                    .write_packet_within(&encoded.packet, &encoded.meta, asked, within)
+                    .await
+                    .map_err(SendError::from);
                 (Some(encoded), result)
             }
         };

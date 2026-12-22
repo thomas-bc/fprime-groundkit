@@ -29,6 +29,9 @@ What `fprime-gk` 0.1.0 does not do. Differences from the Python GDS that are del
   warning in the status, and what was not decoded when the GDS stops is not stored: with 1 s a packet
   against `Ref`, 35 events were stored in 20 s of about 540, and about 140 records were lost at the stop.
 - A second Ctrl-C does not shorten the stop.
+- The deadline of a command (`?deadline=`, 10 s) counts from when the GDS reads the request: a GDS process
+  that is stopped (`SIGSTOP`, a suspended machine) before it reads a command sends it when it goes on.
+  `send-raw` (`POST /raw`) and the packets of a file uplink have no deadline.
 - A GDS that is killed (`kill -9`, the out-of-memory killer) cannot stop the application it started: the
   application keeps running, and the next `run --deployment` starts a second one. Stop it by hand
   (`pkill -f bin/<name>`) before starting again.

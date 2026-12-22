@@ -1,8 +1,8 @@
 //! The routes of the commands plugin over a core on the test doubles.
 
 use groundkit_core::serde_json::{json, Value};
-use groundkit_core::testing::{FakeGds, LengthFraming};
-use groundkit_core::Dictionary;
+use groundkit_core::testing::{FakeGds, LengthFraming, Writes};
+use groundkit_core::{Dictionary, PacketMeta};
 
 const DICTIONARY: &str = include_str!("../../../tests/data/dictionary.json");
 
@@ -99,4 +99,47 @@ async fn the_definitions_are_the_commands_of_the_dictionary() {
     let listed: Value = reqwest::get(format!("{api}/definitions")).await.unwrap().json().await.unwrap();
     let set = listed.as_array().unwrap().iter().find(|c| c["name"] == "T.c.SET").expect("T.c.SET is listed");
     assert_eq!((&set["opcode"], &set["args"]), (&json!(257), &json!(["mode", "level", "label"])));
+}
+
+/// A command asked now must not go out later: one that waits behind another write on the link is dropped.
+#[tokio::test]
+async fn a_command_not_written_within_its_deadline_is_refused_recorded_and_never_sent() {
+    let (gds, api) = serve().await;
+    gds.link.set_writes(Writes::Stall);
+    let stalled = tokio::spawn({
+        let uplink = gds.core.uplink.clone();
+        async move { uplink.send_packet(&[9], &PacketMeta::default(), "test", false).await }
+    });
+    // The stalled write holds the link from its first poll, on the one thread of this test.
+    tokio::task::yield_now().await;
+    let (status, answer) = post(&format!("{api}?deadline=0.05"), None, json!({"name": "T.c.NO_OP"})).await;
+    assert_eq!((status, &answer["error"]["code"]), (504, &json!("not_sent_in_time")), "{answer}");
+    assert_eq!(answer["error"]["message"], "not written to the link within 0.05 s of the request");
+    // The link writes again: what was refused does not follow.
+    gds.link.set_writes(Writes::Accept);
+    stalled.abort();
+    let _ = stalled.await;
+    let (status, answer) = post(&api, None, json!({"name": "T.c.SET", "args": ["ON", 16, "hi"]})).await;
+    assert_eq!(status, 200, "{answer}");
+    assert_eq!(gds.link.sent().len(), 1, "the command refused was sent later");
+    let records = gds.records(&["fprime.command"]).await;
+    assert_eq!(
+        (&records[0].body["outcome"], &records[0].body["reason"]),
+        (&json!("rejected"), &json!("not written to the link within 0.05 s of the request"))
+    );
+    assert_eq!(records[1].body["outcome"], "sent");
+}
+
+#[tokio::test]
+async fn a_deadline_is_at_most_the_default_and_more_than_nothing() {
+    let (gds, api) = serve().await;
+    for deadline in ["10.5", "0", "-1", "soon", "NaN", "inf"] {
+        let (status, answer) = post(&format!("{api}?deadline={deadline}"), None, json!({"name": "T.c.NO_OP"})).await;
+        assert_eq!((status, &answer["error"]["code"]), (400, &json!("bad_request")), "{deadline}: {answer}");
+    }
+    let (status, _) = post(&format!("{api}?deadline=99&dry_run=true"), None, json!({"name": "T.c.NO_OP"})).await;
+    assert_eq!(status, 400);
+    assert!(gds.link.sent().is_empty() && gds.records(&["fprime.command"]).await.is_empty());
+    let (status, answer) = post(&format!("{api}?deadline=10"), None, json!({"name": "T.c.NO_OP"})).await;
+    assert_eq!(status, 200, "{answer}");
 }

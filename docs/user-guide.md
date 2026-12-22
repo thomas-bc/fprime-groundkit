@@ -243,7 +243,9 @@ one filled with orange.
   `disconnected`, `disabled`) with its last error as a tooltip. The round light is green while records arrive.
   A GDS that runs but gives no answer within 3 s (frozen, or its machine overloaded) is shown `not answering`
   and the link `unknown`. A command pressed meanwhile says after 5 s that the GDS did not answer: whether it
-  was sent is not known until the GDS answers again and the history lists it or not.
+  was sent is not known until the GDS answers again and the history lists it or not. The page gives each
+  command of any tab 5 s: a GDS that had the request and could not write it to the link within that refuses it and
+  does not send it later.
 - **Counters** of the warning and fatal events received.
 - **Status bar**, at the foot: the peer of the link, the storage state, the run, the number of records, the bytes
   and packets received, the decode problems, and the versions of the dictionary.
@@ -296,7 +298,7 @@ redirects to, and nothing is sent again. Give `--url` the address of the GDS its
 |---|---|
 | `fprime-gk events`, `fprime-gk channels` | Print events or channel samples as they arrive. `--history` starts with what is stored, `--timeout` waits for one item and exits 1 when none came (`--timeout 0` does not wait: it takes the item from what the GDS already holds, which `--history` includes; a negative value is refused), with `--history --no-follow` it waits for nothing and exits 1 when no stored item matched; `--ids`, `--components` and `--search` filter (`--search` reads the text line, with `--json` too), `--json` prints records, `--list` prints the definitions. |
 | `fprime-gk commands` | List the commands of the dictionary. |
-| `fprime-gk command-send <name> --arguments ...` | Send a command. A refusal (unknown name, wrong argument, link down) prints the reason on the error output, followed for a known command by its arguments and description, and exits 1. `--dry-run` prints the packet and sends nothing. `--wait [seconds]` waits for the outcome, see below. |
+| `fprime-gk command-send <name> --arguments ...` | Send a command. A refusal (unknown name, wrong argument, link down) prints the reason on the error output, followed for a known command by its arguments and description, and exits 1. `--dry-run` prints the packet and sends nothing. `--deadline <seconds>` (10 at most, the default) is how long the GDS may take to write the command to the link: past it the command is refused and not sent later. `--wait [seconds]` waits for the outcome, see below. |
 | `fprime-gk send-raw` | Send the bytes of `--hex-string` or `--bin-path` as one packet. Each group of `--hex-string` between spaces is a whole number of bytes (`"0x1 0x2"` is refused). `--bin-path` names a regular file of at most 256 MiB: a pipe or a device is refused, so is `/dev/stdin` unless it is redirected from a file. |
 | `fprime-gk file-uplink <file> <destination>` | Uplink a file and wait until the flight software confirms it. A file that is not there, a value the GDS refuses and an uplink that failed, was not confirmed or did not end in `--timeout` print the reason on the error output and exit 1; without a destination it is a wrong usage, exit 2. `--file-uplink-cooldown <seconds>` is the pause between two packets of this file; `--files-cooldown` of the GDS (0.05) otherwise. |
 | `fprime-gk files` | `upload`, `queue`, `pause`, `resume`, `cancel`, `list`, `download`: the uplink queue and the downlinked files. |

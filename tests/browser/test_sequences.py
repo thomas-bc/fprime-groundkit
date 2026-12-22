@@ -122,7 +122,10 @@ def test_a_sequence_is_opened_saved_built_uplinked_and_run(page, gds, groundkit_
     assert said == (f"Sequence is {len(built) - 15} bytes with timebase ANY\nCRC: {crc} (0x{crc:04X})\n"
                     "Uplinking to ./page.bin. Please confirm uplink EVRs before running.\n"), said
     before = gds.client.cursor()
-    tab.locator("#sequence-run").click()
+    # As every command of the page, with the deadline of the wait of the page.
+    with page.expect_request(lambda request: request.method == "POST" and "/api/v1/commands" in request.url) as sent:
+        tab.locator("#sequence-run").click()
+    assert sent.value.url.endswith("/api/v1/commands?deadline=5")
     expect(tab.locator("#sequence-result")).to_have_value("Sent CS_RUN for ./page.bin")
     wait_for("the sequence ran", lambda: [e for e in gds.records(EVENT, after_seq=before)
                                                    if e["body"]["name"] == "Ref.cmdSeq.CS_SequenceComplete"])

@@ -12,9 +12,10 @@ use groundkit_core::serde_json::{json, Value};
 use groundkit_core::UiBundle;
 use groundkit_core::{
     ApiError, Context, Dictionary, Encoded, Encoder, FieldSpec, FieldType, KindSpec, Manifest, PacketType, Plugin,
-    Registry, Result, Routes, ValidationError,
+    Registry, Result, Routes, ValidationError, SEND_WITHIN,
 };
 use std::sync::Arc;
+use std::time::Duration;
 
 pub const KIND: &str = kinds::COMMAND;
 /// The request kind of the uplink service (docs/architecture.md, "Sending").
@@ -61,6 +62,8 @@ struct SendOptions {
     /// Validate and encode only (LNK-21).
     #[serde(default)]
     dry_run: bool,
+    /// Seconds from the request within which the command is written to the link or dropped (LNK-25).
+    deadline: Option<f64>,
 }
 
 /// `POST /api/v1/commands`: body `{"name": ..., "args": [...]}`; `args` may also be an
@@ -78,13 +81,21 @@ async fn send(
             "\"{member}\" is not a member of the body, which has \"name\" and \"args\"{hint}; nothing was sent"
         )));
     }
+    let within = match options.deadline {
+        None => SEND_WITHIN,
+        Some(seconds) if seconds > 0.0 && seconds <= SEND_WITHIN.as_secs_f64() => Duration::from_secs_f64(seconds),
+        Some(_) => {
+            let most = SEND_WITHIN.as_secs();
+            return Err(ApiError::bad_request(format!("deadline is a number of seconds above 0 and at most {most}")));
+        }
+    };
     if options.dry_run {
         let encoded = ctx.uplink.dry_run(REQUEST, &request)?;
         let packet = base64::engine::general_purpose::STANDARD.encode(&encoded.packet);
         return Ok(Json(json!({"dry_run": true, "packet": packet, "command": encoded.body})));
     }
     let client = headers.get("x-groundkit-client").and_then(|v| v.to_str().ok()).unwrap_or("api");
-    let sent = ctx.uplink.send(REQUEST, &request, client).await?;
+    let sent = ctx.uplink.send_within(REQUEST, &request, client, within).await?;
     Ok(Json(json!({"seq": sent.seq.to_string(), "entity": sent.entity})))
 }
 

@@ -387,3 +387,14 @@ def test_show_parameter_commands_lists_or_hides_them(page, gds):
     assert parameter(listed()) == [] and len(listed()) == len(everything) - len(parameter(everything))
     page.check("#show-parameter-commands")
     assert listed() == everything
+
+
+def test_the_page_gives_a_command_the_deadline_of_its_own_wait(page, gds):
+    """The page waits 5 s for the answer of a send: the GDS drops within the same time a command it could not
+    write to the link, so that it does not go out after the page said it did not know."""
+    show(page, "commands")
+    choose(page, NO_OP)
+    with page.expect_request(lambda request: request.method == "POST" and "/api/v1/commands" in request.url) as sent:
+        page.click("#command-send")
+    assert sent.value.url.endswith("/api/v1/commands?deadline=5")
+    expect(page.locator("#command-message")).to_contain_text("sent (record")

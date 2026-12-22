@@ -136,7 +136,7 @@ takes nothing of its answer for 30 s is closed too.
 
 | Route | Does |
 |---|---|
-| `POST /commands` | Body `{"name": "<component>.<command>", "args": [...]}`; `args` may be an object by argument name. Any other member of the body is refused with 400 and nothing is sent. Answers `{"seq", "entity"}` of the `fprime.command` record. With `?dry_run=true` nothing is sent and the answer is `{"dry_run": true, "packet": "<base64>", "command": {...}}` |
+| `POST /commands` | Body `{"name": "<component>.<command>", "args": [...]}`; `args` may be an object by argument name. Any other member of the body is refused with 400 and nothing is sent. Answers `{"seq", "entity"}` of the `fprime.command` record. With `?dry_run=true` nothing is sent and the answer is `{"dry_run": true, "packet": "<base64>", "command": {...}}`. With `?deadline=<seconds>` (above 0, at most 10, the default) a command the GDS could not write to the link within that long of receiving the request is dropped: 504 `not_sent_in_time`, the record has `outcome: "rejected"` with the reason, and nothing is sent later |
 | `GET /commands/definitions`, `/events/definitions`, `/channels/definitions` | Name, identifier and argument names of each definition. The types are in `GET /dictionary` |
 | `GET /files/uplink` | The uplink queue: `paused`, `link`, `last_received` (as `link.last_received` of `GET /status`), `directory`, `cooldown` (the seconds between two packets of an upload that names none), `max_cooldown` (the most an upload may name: 60), `files` |
 | `POST /files/uplink?name=&destination=` | Queue a file; the body is its content. Also `directory`, `packets`, `chunk`, and `cooldown`: the seconds between two packets of this file, from 0 to 60, `--files-cooldown` of the GDS when absent. The answer is the transfer, with the `protocol` (`fprime` or `cfdp`) that carries it. 429 `queue_full` when 100 files or 1 GiB wait to be sent or are arriving, checked before the body is read (against its `Content-Length`) and while it arrives; the body is written to disk as it arrives |
@@ -177,6 +177,7 @@ A request that fails answers with its HTTP status and
 | 422 | `invalid`, `decode_failed` | A request the dictionary refuses (unknown command, wrong argument); a data product that cannot be decoded |
 | 502 | `send_failed` | The link refused the bytes |
 | 503 | `link_down` | Nothing is connected |
+| 504 | `not_sent_in_time` | The command could not be written to the link within its deadline: it is dropped, not sent later |
 | 503 | `too_many_streams` | `GET /stream` while 128 streams are open |
 | 500 | `internal` | A fault of the GDS; the handler that failed is reported as a problem |
 

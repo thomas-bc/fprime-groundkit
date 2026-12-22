@@ -46,6 +46,7 @@ impl From<SendError> for ApiError {
             SendError::Invalid(_) => (StatusCode::UNPROCESSABLE_ENTITY, "invalid"),
             SendError::LinkDown => (StatusCode::SERVICE_UNAVAILABLE, "link_down"),
             SendError::Failed(_) => (StatusCode::BAD_GATEWAY, "send_failed"),
+            SendError::NotInTime(_) => (StatusCode::GATEWAY_TIMEOUT, "not_sent_in_time"),
         };
         ApiError::new(status, code, e.to_string())
     }
