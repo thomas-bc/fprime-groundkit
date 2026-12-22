@@ -80,6 +80,9 @@ Stricter than the Python tools:
 - An array or a structure given to `command-send` is strict JSON: a bare `NaN` or `Infinity` in it, which `fprime-cli`
   sends, is refused.
 - A sequence with a day the year does not have, a float beyond a double, or two values run together is refused.
+- A sequence with arrays or objects nested more than 128 deep is a syntax error.
+- An array or object given to a string argument of a sequence is refused when it holds an integer beyond
+  64 bits: its JSON text would hold the integer rounded (`fprime-seqgen` keeps the digits).
 - `dp decode` checks the data checksum before it reads the records, and refuses an output that is the
   product it reads, which `fprime-dp` replaces by its JSON.
 
@@ -112,6 +115,9 @@ Output that differs:
   of the enum (`M.Mode.ON`); the Python tool stops on it.
 - `prm-decode` warns when a string of the file is not UTF-8: its JSON is not written back unchanged.
 - `seqgen` errors are `<file>:<line>:<column>: syntax error: unexpected ...`.
+- The JSON text `seqgen` gives a string argument for an array or object writes a small float in the shortest
+  form (`[0.00001]`, `[1e-7]`), where `fprime-seqgen` writes `[1e-05]`, `[1e-07]`: the same number in other
+  characters.
 
 ## The page
 

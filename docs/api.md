@@ -143,7 +143,7 @@ takes nothing of its answer for 30 s is closed too.
 | `POST /files/uplink/pause`, `/resume`, `/cancel-packet`, `/<id>/cancel` | Act on the queue. `pause` also cancels the file being sent (`canceled`; `resume` does not send it again). A link that is not connected pauses the queue and fails the file being sent; the queue stays paused after the link is back, until `resume` |
 | `GET /files/downlink` | The downlinks of the run and the files received whole, whatever their name, with those that lost packets, as `<name>.incomplete`: their transfer is `failed` and its `reason` names the file. A file that is being received is not among them, and any other that failed or was canceled is removed ([user-guide.md](user-guide.md#logs-and-files-of-a-run)) |
 | `GET /files/downlink/<name>` | A downlinked file |
-| `POST /sequences/check`, `/sequences/compile` | The errors of a sequence text; its binary |
+| `POST /sequences/check`, `/sequences/compile` | The errors of a sequence text; its binary. Arrays and objects nest to 128 levels; deeper is a syntax error |
 | `GET /logs` | The text logs there are |
 | `GET /logs/<name>?after_seq=&limit=&format=` | Lines of one log: `{"lines": [{"seq", "text"}], "next"}`. `limit` is 1,000 by default, from 1 to 10,000; `0` gives 1 line |
 | `GET /data-products` | The data products indexed in this run |

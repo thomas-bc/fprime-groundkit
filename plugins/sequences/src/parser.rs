@@ -22,9 +22,14 @@ pub struct Statement {
     /// The time as written, without the leading `R` or `A`.
     pub time: String,
     pub mnemonic: String,
-    /// A number is a JSON number, a name or a quoted text a JSON string (a number literal no double
-    /// holds stays text, and is refused as a value).
+    /// A number is a JSON number, a name or a quoted text a JSON string.
     pub args: Vec<Value>,
+    /// For each argument, the first integer beyond 64 bits written inside its array or object: the
+    /// value holds it as a double, which has not all its digits.
+    pub wide: Vec<Option<String>>,
+    /// For each argument, the first number literal no double holds written in it: no type takes it.
+    /// Its place in the value holds its text.
+    pub beyond_double: Vec<Option<String>>,
     /// Set when a quoted text inside an array or object starts like JSON and is not JSON.
     pub arg_error: Option<String>,
 }
@@ -43,6 +48,41 @@ struct Parser {
     line: usize,
     column: usize,
     arg_error: Option<String>,
+    /// Arrays and objects open at `at`.
+    depth: usize,
+    wide: Option<String>,
+    beyond_double: Option<String>,
+}
+
+/// Arrays and objects inside one another, at most: the parser calls itself once for each, and a text
+/// is not to decide how deep that goes. `serde_json` has the same limit.
+const MAX_DEPTH: usize = 128;
+
+/// The first integer beyond 64 bits of a JSON text, which its value holds as a double.
+fn wide_integer(json: &str) -> Option<String> {
+    let mut rest = json.chars().peekable();
+    while let Some(c) = rest.next() {
+        if c == '"' {
+            // A text: to its closing quote, an escaped character passed over.
+            while let Some(c) = rest.next() {
+                match c {
+                    '"' => break,
+                    '\\' => drop(rest.next()),
+                    _ => {}
+                }
+            }
+        } else if c == '-' || c.is_ascii_digit() {
+            let mut number = String::from(c);
+            while let Some(c) = rest.next_if(|c| c.is_ascii_digit() || matches!(c, '.' | 'e' | 'E' | '+' | '-')) {
+                number.push(c);
+            }
+            let integer = number.trim_start_matches('-').chars().all(|c| c.is_ascii_digit());
+            if integer && number.parse::<i64>().is_err() && number.parse::<u64>().is_err() {
+                return Some(number);
+            }
+        }
+    }
+    None
 }
 
 fn word(c: char) -> bool {
@@ -186,13 +226,13 @@ impl Parser {
         if matches!(self.peek(), Some('+' | '-')) {
             self.bump();
         }
-        let mut last = ' ';
+        let (mut last, mut hex) = (' ', false);
         while let Some(c) = self.peek() {
-            let hex = self.text[start..self.at].iter().any(|c| matches!(c, 'x' | 'X'));
             let exponent_sign = matches!(c, '+' | '-') && matches!(last, 'e' | 'E') && !hex;
             if !(word(c) || c == '.' || exponent_sign) {
                 break;
             }
+            hex |= matches!(c, 'x' | 'X');
             last = c;
             self.bump();
         }
@@ -208,14 +248,24 @@ impl Parser {
                 (Ok(i), _) => json!(i),
                 (_, Ok(u)) => json!(u),
                 // Beyond every integer type: a float may still take it.
-                _ => json!(i as f64),
+                _ => {
+                    if self.depth > 0 {
+                        self.wide.get_or_insert_with(|| text.clone());
+                    }
+                    // The integer read is the number only when hexadecimal: beyond 128 bits a decimal one
+                    // is read as out of range, so the float is read from the text.
+                    match (hex, input::float(&text)) {
+                        (true, _) => json!(i as f64),
+                        (false, Some(f)) => json!(f),
+                        (false, None) => self.no_double(text),
+                    }
+                }
             },
             (None, Some(f)) if f.is_finite() => json!(f),
-            // A decimal number no double holds: refused where it is used, with the command named.
             (None, _) if decimal => {
                 let shape = body.chars().all(|c| c.is_ascii_digit() || matches!(c, '.' | 'e' | '+' | '-' | '_'));
                 match shape && text.replace('_', "").parse::<f64>().is_ok() {
-                    true => json!(text),
+                    true => self.no_double(text),
                     false => return Err(SyntaxError { line, column, found: text.chars().next() }),
                 }
             }
@@ -224,12 +274,23 @@ impl Parser {
         Ok(value)
     }
 
+    /// A number no double holds: refused where it is used, with the command named.
+    fn no_double(&mut self, text: String) -> Value {
+        self.beyond_double.get_or_insert_with(|| text.clone());
+        json!(text)
+    }
+
     /// A value inside an array or object; a quoted text that starts like a JSON array or object is one.
     fn member(&mut self) -> Result<Value, SyntaxError> {
         let value = self.value()?;
         Ok(match value {
             Value::String(s) if s.starts_with(['[', '{']) => match groundkit_core::serde_json::from_str(&s) {
-                Ok(parsed) => parsed,
+                Ok(parsed) => {
+                    if let Some(integer) = wide_integer(&s) {
+                        self.wide.get_or_insert(integer);
+                    }
+                    parsed
+                }
                 Err(e) => {
                     self.arg_error.get_or_insert(format!("{s:?} is not JSON: {e}"));
                     Value::String(s)
@@ -245,20 +306,27 @@ impl Parser {
         close: char,
         mut member: impl FnMut(&mut Self) -> Result<T, SyntaxError>,
     ) -> Result<Vec<T>, SyntaxError> {
+        if self.depth == MAX_DEPTH {
+            return self.error();
+        }
         self.bump();
+        self.depth += 1;
         let mut out = Vec::new();
         loop {
             self.blanks();
             if self.eat(close) {
-                return Ok(out);
+                break;
             }
             out.push(member(self)?);
             self.blanks();
             if !self.eat(',') {
                 self.blanks();
-                return self.expect(close).map(|()| out);
+                self.expect(close)?;
+                break;
             }
         }
+        self.depth -= 1;
+        Ok(out)
     }
 
     fn value(&mut self) -> Result<Value, SyntaxError> {
@@ -297,7 +365,7 @@ impl Parser {
         let time = self.time(relative)?;
         self.blanks();
         let mnemonic = self.name()?;
-        let mut args = Vec::new();
+        let (mut args, mut wide, mut beyond_double) = (Vec::new(), Vec::new(), Vec::new());
         loop {
             self.blanks();
             let comma = self.eat(',');
@@ -309,15 +377,27 @@ impl Parser {
                 break;
             }
             args.push(self.value()?);
+            wide.push(self.wide.take());
+            beyond_double.push(self.beyond_double.take());
         }
-        Ok(Statement { line, column, relative, time, mnemonic, args, arg_error: self.arg_error.take() })
+        let arg_error = self.arg_error.take();
+        Ok(Statement { line, column, relative, time, mnemonic, args, wide, arg_error, beyond_double })
     }
 }
 
 /// Parse the text of a sequence file. Line ends are `\n`, `\r\n` or `\r`.
 pub fn parse(text: &str) -> Result<Vec<Statement>, SyntaxError> {
     let text = text.replace("\r\n", "\n").replace('\r', "\n");
-    let mut parser = Parser { text: text.chars().collect(), at: 0, line: 1, column: 1, arg_error: None };
+    let mut parser = Parser {
+        text: text.chars().collect(),
+        at: 0,
+        line: 1,
+        column: 1,
+        arg_error: None,
+        depth: 0,
+        wide: None,
+        beyond_double: None,
+    };
     let mut statements = Vec::new();
     loop {
         parser.blanks();

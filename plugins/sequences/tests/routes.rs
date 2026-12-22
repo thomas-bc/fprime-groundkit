@@ -85,6 +85,25 @@ async fn check_gives_every_error_with_its_line_and_column() {
     assert_eq!(answer["diagnostics"], json!([{"line": 2, "column": 11, "message": "syntax error: unexpected '?'"}]));
 }
 
+/// A text made to take the stack or the time of the compiler is answered as any other.
+#[tokio::test]
+async fn deep_nesting_and_long_numbers_are_answered() {
+    let (_gds, api) = serve().await;
+    let deep = format!("R00:00:00 T.c.SET {}\n", "[".repeat(20_000));
+    let (status, answer) = post(format!("{api}/check"), json!({"text": deep})).await;
+    let expected = json!([{"line": 1, "column": 147, "message": "syntax error: unexpected '['"}]);
+    assert_eq!((status, &answer["diagnostics"]), (200, &expected));
+    let (status, answer) = post(format!("{api}/compile"), json!({"name": "page.seq", "text": deep})).await;
+    assert_eq!((status, &answer["error"]["message"]), (422, &json!("page.seq:1:147: syntax error: unexpected '['")));
+
+    let long = format!("R00:00:00 T.c.SET ON, {}, \"hi\"\n", "1".repeat(200_000));
+    let start = std::time::Instant::now();
+    let (status, answer) = post(format!("{api}/check"), json!({"text": long})).await;
+    let message = answer["diagnostics"][0]["message"].as_str().unwrap();
+    assert!(status == 200 && message.starts_with("T.c.SET errored: "), "{message:.80}");
+    assert!(start.elapsed() < std::time::Duration::from_secs(5), "{:?} for one number", start.elapsed());
+}
+
 #[test]
 fn the_header_has_the_time_base_and_context_of_the_width_of_the_dictionary() {
     let mut json: Value = groundkit_core::serde_json::from_str(DICTIONARY).unwrap();

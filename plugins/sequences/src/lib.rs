@@ -58,7 +58,8 @@ fn record(
         return Err(format!("{} takes {takes} arguments, {given} given", statement.mnemonic));
     }
     let mut errors = Vec::new();
-    for (param, value) in command.params.iter().zip(&statement.args) {
+    let written = statement.wide.iter().zip(&statement.beyond_double);
+    for ((param, value), (wide, beyond_double)) in command.params.iter().zip(&statement.args).zip(written) {
         // An array or object goes on as JSON text: read against the type of an array or struct
         // argument, the text itself for any other.
         let value = match (value, &param.ty) {
@@ -66,9 +67,18 @@ fn record(
             (Value::Array(_) | Value::Object(_), _) => json!(json_line(value)),
             _ => value.clone(),
         };
-        errors.push(match dict.encode(&param.ty, &value, &mut packet) {
-            Ok(()) => String::new(),
-            Err(e) => format!("{}: {}", param.name, e.0),
+        // What a type of text takes and is not what was written: the text of a number no double holds,
+        // or a JSON text that holds an integer beyond 64 bits rounded to a double.
+        let text = matches!(value, Value::String(_)).then_some(()).and(wide.as_ref());
+        errors.push(match (dict.encode(&param.ty, &value, &mut packet), beyond_double) {
+            (Ok(()), Some(number)) => format!("{}: {} is beyond a double", param.name, short(number)),
+            (Ok(()), None) => match text {
+                Some(integer) => {
+                    format!("{}: {} is beyond 64 bits and cannot be kept in the text", param.name, short(integer))
+                }
+                None => String::new(),
+            },
+            (Err(e), _) => format!("{}: {}", param.name, e.0),
         });
     }
     if errors.iter().any(|e| !e.is_empty()) {
@@ -252,13 +262,29 @@ const UI_FILES: &[(&str, &[u8])] = &[
     ("codemirror/lint.js", include_bytes!("../ui/codemirror/lint.js")),
 ];
 
+/// A number as a message names it: its first characters when it is long.
+fn short(number: &str) -> String {
+    match number.char_indices().nth(40) {
+        Some((cut, _)) => format!("{}... ({} characters)", &number[..cut], number.chars().count()),
+        None => number.to_string(),
+    }
+}
+
+/// A compile takes the time of its text (up to the largest body the API takes), so it runs on a thread
+/// that may block: the threads of the runtime stay with the link, the storage and the other requests.
+async fn off_runtime<T: Send + 'static>(compile: impl FnOnce() -> T + Send + 'static) -> Result<T, ApiError> {
+    let failed = |e| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "internal", format!("the compiler failed: {e}"));
+    tokio::task::spawn_blocking(compile).await.map_err(failed)
+}
+
 /// `{"name", "text"}` gives the binary of `fprime-gk seqgen` for that text, as hexadecimal, with what the
 /// tool prints (`output`); a sequence with an error is answered 422 with the message of the tool.
 /// `name` is the path the messages name.
 async fn compile_route(State(ctx): State<Context>, Json(request): Json<Value>) -> Result<Json<Value>, ApiError> {
-    let text = request["text"].as_str().ok_or_else(|| ApiError::bad_request("text: a string is required"))?;
-    let name = request["name"].as_str().unwrap_or("sequence.seq");
-    let binary = compile(text, name, &ctx.dictionary, TIMEBASE_ANY, true)
+    let text = request["text"].as_str().ok_or_else(|| ApiError::bad_request("text: a string is required"))?.to_string();
+    let name = request["name"].as_str().unwrap_or("sequence.seq").to_string();
+    let binary = off_runtime(move || compile(&text, &name, &ctx.dictionary, TIMEBASE_ANY, true))
+        .await?
         .map_err(|e| ApiError::new(StatusCode::UNPROCESSABLE_ENTITY, "invalid", e))?;
     let hex: String = binary.iter().map(|b| format!("{b:02x}")).collect();
     Ok(Json(json!({"hex": hex, "size": binary.len(), "output": summary(&binary, TIMEBASE_ANY)})))
@@ -267,8 +293,9 @@ async fn compile_route(State(ctx): State<Context>, Json(request): Json<Value>) -
 /// `{"text"}` gives every error of that sequence text, for an editor: `{"diagnostics": [{"line", "column",
 /// "message"}]}`, lines and columns from 1; empty for a sequence that builds.
 async fn check_route(State(ctx): State<Context>, Json(request): Json<Value>) -> Result<Json<Value>, ApiError> {
-    let text = request["text"].as_str().ok_or_else(|| ApiError::bad_request("text: a string is required"))?;
-    let errors = check(text, &ctx.dictionary, TIMEBASE_ANY, true).err().unwrap_or_default();
+    let text = request["text"].as_str().ok_or_else(|| ApiError::bad_request("text: a string is required"))?.to_string();
+    let errors =
+        off_runtime(move || check(&text, &ctx.dictionary, TIMEBASE_ANY, true)).await?.err().unwrap_or_default();
     let diagnostics: Vec<Value> =
         errors.iter().map(|e| json!({"line": e.line, "column": e.column, "message": e.message})).collect();
     Ok(Json(json!({"diagnostics": diagnostics})))
