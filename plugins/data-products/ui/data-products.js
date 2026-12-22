@@ -4,7 +4,9 @@ import { LitElement, html, nothing } from "/ui/lit.js";
 
 const KIND = "fprime.data_product";
 const SHOWN = 500; // records drawn at once; the others are reached with the filter or `Show all`
-const time = (p) => (p.time ? `${p.time.seconds}.${String(p.time.microseconds).padStart(6, "0")}` : "");
+// The time of the header as the other tables write a flight time; `format` is the one of the page.
+let format = null;
+const time = (p) => (format ? format.flightTime(p.time) : "");
 const flagged = (text, bad) => (bad ? html`<span class="bad error-text">${text}</span>` : text);
 const COLUMNS = [
   // A button, so that a product is also chosen from the keyboard; a click anywhere in its row does the same.
@@ -55,6 +57,7 @@ class DataProductsTab extends LitElement {
 
   connectedCallback() {
     super.connectedCallback();
+    format = this.gds.format;
     // Replay the index of this run, then follow it: each record replaces its entity.
     this.stop = this.gds.records.follow({ kinds: [KIND], afterSeq: 0 }, (records) => {
       this.products = new Map([...this.products, ...records.map((record) => [record.entity, record.body])]);

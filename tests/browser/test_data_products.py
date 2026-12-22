@@ -1,5 +1,6 @@
 """The Data Products tab: a product Ref writes and sends down is listed, decoded and downloaded."""
 import json
+import re
 
 from playwright.sync_api import expect
 
@@ -16,6 +17,8 @@ def test_a_product_ref_downlinks_is_listed_decoded_filtered_and_downloaded(page,
     products = page.locator("data-products-tab")
     row = products.locator("#products-table tbody tr")
     expect(row).to_have_count(1, timeout=30000)
+    # The time of its header, as the other tables write a flight time: it was `1797934094.289628`.
+    expect(row.locator("td[data-col=time]")).to_have_text(re.compile(r"^20\d\d-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{6}Z$"))
     # The table of every tab: its filter, its columns, its export.
     assert [products.locator(f"#products-{part}").count() for part in ("filter", "columns", "position", "export")] == [1] * 4
     row.click()

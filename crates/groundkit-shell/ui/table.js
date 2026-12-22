@@ -237,7 +237,7 @@ class GdsTable extends LitElement {
           : html`<th class="sortable" data-col=${c.key} tabindex="0" title="Sort by this column"
             aria-sort=${order && order.key === c.key ? (order.ascending ? "ascending" : "descending") : "none"}
             @click=${() => this.sort(c.key)} @keydown=${(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); this.sort(c.key); } }}>${c.title}${
-            order && order.key === c.key ? html` <span class="sort">${order.ascending ? "\u25BE" : "\u25B4"}</span>` : nothing}</th>`))}</tr></thead>
+            order && order.key === c.key ? html` <span class="sort">${order.ascending ? "\u25B4" : "\u25BE"}</span>` : nothing}</th>`))}</tr></thead>
         <tbody>${page.map((row) => {
           const texts = this.texts(row).cells;
           return html`<tr class=${this.rowClass ? this.rowClass(row) : ""} data-row=${this.rowId ? this.rowId(row) : nothing}>${columns.map((c) => html`<td

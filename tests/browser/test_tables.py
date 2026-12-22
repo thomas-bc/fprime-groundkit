@@ -231,6 +231,22 @@ def test_a_table_setting_the_browser_holds_in_another_type_is_not_used(page):
     assert page.locator("#dictionary-table tbody tr").count() > 0
 
 
+def test_the_arrow_of_a_sorted_column_points_up_when_its_values_go_up(page):
+    """It pointed down for an ascending order and up for a descending one."""
+    show(page, "channels")
+    page.check("#channels-all")
+    title = page.locator("#channels-table th[data-col=id]")
+    title.click()
+    expect(title).to_have_attribute("aria-sort", "ascending")
+    expect(title.locator(".sort")).to_have_text("\u25B4")
+    title.click()
+    expect(title).to_have_attribute("aria-sort", "descending")
+    expect(title.locator(".sort")).to_have_text("\u25BE")
+    title.click()
+    expect(title).to_have_attribute("aria-sort", "none")
+    expect(title.locator(".sort")).to_have_count(0)
+
+
 def test_a_sort_by_channel_id_puts_the_identifiers_in_the_order_of_their_numbers(page):
     """An identifier is written `0x` and hexadecimal digits: it is ordered by its value, not as text with numbers in it."""
     show(page, "channels")
