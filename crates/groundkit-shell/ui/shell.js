@@ -68,6 +68,8 @@ function restarted() {
     sessionStorage.setItem(NOTICE, `The GDS was restarted: a new live run is in the run selector. The page still shows stored run ${gds.run.number}.`);
   }
   history.replaceState(null, "", address);
+  // A tab keeps what was being written (in sessionStorage) for the page that comes next.
+  window.dispatchEvent(new Event("gds-reload"));
   location.reload();
 }
 

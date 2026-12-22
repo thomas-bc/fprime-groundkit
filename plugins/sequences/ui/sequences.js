@@ -20,6 +20,9 @@ for (const sheet of ["codemirror/codemirror.css", "codemirror/show-hint.css", "s
 const NAME = /^[^;\\/]+\.seq$/;
 const NO_NAME = "Supply filename with .seq suffix"; // the answer of the Python GDS to a build without such a name
 
+// Where the text and the name being written are kept while the page is loaded again.
+const DRAFT = "gds.sequences.draft";
+
 // Colours only: a comment, the time tag that starts a statement, quoted text, numbers.
 CodeMirror.defineMode("fprime-sequence", () => ({
   startState: () => ({ first: true }),
@@ -101,6 +104,23 @@ class SequencesTab extends LitElement {
       lint: { getAnnotations: (text, done) => this.check(text).then(done), async: true, delay: 300 },
     });
     this.editor.on("change", () => { this.built = null; });
+    // The page is loaded again when the GDS was restarted: the text and the name being written come back.
+    this.keep = () => {
+      const draft = { text: this.editor.getValue(), name: this.field("sequence-name").value };
+      try {
+        if (draft.text || draft.name) sessionStorage.setItem(DRAFT, JSON.stringify(draft));
+      } catch { /* no room for it: it is lost, as before */ }
+    };
+    window.addEventListener("gds-reload", this.keep);
+    try {
+      const draft = JSON.parse(sessionStorage.getItem(DRAFT));
+      sessionStorage.removeItem(DRAFT);
+      if (draft && typeof draft.text === "string" && typeof draft.name === "string") {
+        this.editor.setValue(draft.text);
+        this.field("sequence-name").value = draft.name;
+        this.named = NAME.test(draft.name);
+      }
+    } catch { /* nothing kept, or not what this tab wrote */ }
     // Tab indents, so it would never leave the editor (WCAG 2.1.2): after Esc, the next Tab or Shift-Tab
     // is left to the browser, which moves to the next or the previous control. Esc also closes the list of
     // completions when it is open.
@@ -121,6 +141,7 @@ class SequencesTab extends LitElement {
   disconnectedCallback() {
     super.disconnectedCallback();
     if (this.resized) this.resized.disconnect();
+    if (this.keep) window.removeEventListener("gds-reload", this.keep);
     if (this.stop) this.stop();
   }
 

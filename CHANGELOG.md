@@ -116,6 +116,8 @@ First version.
 - Sequences editor with completion and errors as the text is written.
 - Sequences: the message of a build without a file name (`Supply filename with .seq suffix`) goes once a name
   ending in `.seq` is written, instead of staying under the toolbar.
+- Sequences: the text and the name being written are still there after the page was loaded again because
+  the GDS was restarted (they were lost). The page sends the event `gds-reload` to `window` before it does so.
 - Dashboard from a JSON definition file; a project adds widget types.
 - Controls are labelled and reachable by keyboard; column titles sort with Enter.
 - Commanding: the error under the Command String goes when an argument is edited, the arguments are cleared
