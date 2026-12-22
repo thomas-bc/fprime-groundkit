@@ -23,6 +23,7 @@ First version.
 - `fprime-gk run` and `check` without a dictionary find the deployment of the F Prime project they are
   started in, under `build-artifacts`; when none or several fit, the error names what was found.
 - Adapters `tcp-server`, `tcp-client`, `udp`, `uart`; framing profiles `ccsds`, `ccsds-space-packet`, `fprime`.
+  The help of `--comm`, `--framing` and `--storage` lists the names each takes and the default.
 - The `udp` adapter reads its socket in a task of its own and holds up to 16 MiB for the link: a burst of
   datagrams (a 300 kB file downlink) is no longer dropped at the socket while the link decodes and stores.
 - The link and the page listen on this machine only by default.

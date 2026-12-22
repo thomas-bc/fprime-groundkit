@@ -364,6 +364,22 @@ fn an_offline_tool_does_not_write_over_the_file_it_reads() {
     }
 }
 
+/// `run --help` and `check --help` list the names `--comm`, `--framing` and `--storage` take, and the default.
+#[test]
+fn the_help_of_run_lists_the_values_of_comm_framing_and_storage() {
+    let dir = scratch("help-values");
+    for subcommand in ["run", "check"] {
+        let (_, help, _) = fprime_gk(&[subcommand, "--help"], &dir);
+        for values in [
+            "Communication adapter: tcp-client, tcp-server, uart, udp [default: tcp-server]",
+            "Framing profile: ccsds, ccsds-space-packet, fprime [default: ccsds]; used instead of",
+            "Storage: memory, sqlite [default: sqlite]",
+        ] {
+            assert!(help.contains(values), "{subcommand}: {values}\n{help}");
+        }
+    }
+}
+
 /// The help of `seqgen --timebase` names a default that the option takes: a number, and the file is the one
 /// written without the option.
 #[test]
