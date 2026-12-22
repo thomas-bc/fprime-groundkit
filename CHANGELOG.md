@@ -133,6 +133,8 @@ First version.
   database) starts at the last one given, which its `live` message carries; it sent nothing before.
 - `fprime-gk` and `fprime_groundkit` name the API versions (`GET /api`) of a GDS that does not serve theirs.
 - `fprime_groundkit`: an uplink without a destination raises `ValueError` before any request (the GDS answered 422).
+- `fprime_groundkit`: a float argument that is not finite (`math.nan`, `math.inf`) is sent as `"NaN"`, `"Infinity"` or
+  `"-Infinity"` (the request was not JSON and the GDS answered 400).
 - A timeout or cooldown above 1e9 s is refused. A link address that is not of this machine is a warning of
   the status, for TCP and UDP.
 - Page: `gds.api.post(path, body, query)` sends bytes as they are; `gds.records.follow` leaves out kinds

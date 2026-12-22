@@ -73,6 +73,14 @@ def test_the_arguments_of_a_sent_command_are_numbers(gds, api):
     assert history[0].get_args() == [{"name": "34", "sizes": [1, 2], "pair": [3, 2**64 - 1]}, -math.inf]
 
 
+def test_a_float_argument_that_is_not_finite_is_sent_as_the_text_of_the_api(gds, api):
+    received = []
+    gds.on_command = lambda name, args: received.append(args)
+    api.send_command("a.b.RUN", [math.nan, math.inf, [-math.inf, 1.5], {"ratio": math.nan}])
+    api.client.send_command("a.b.RUN", {"ratio": -math.inf})
+    assert received == [["NaN", "Infinity", ["-Infinity", 1.5], {"ratio": "NaN"}], {"ratio": "-Infinity"}]
+
+
 def test_send_and_assert_command_checks_dispatch_events_and_completion(gds, api):
     completes(gds, [("a.b.Done", {"code": 3})])
     results = api.send_and_assert_command("a.b.RUN", [1], max_delay=5, events=[api.get_event_pred("Done", [3])])
