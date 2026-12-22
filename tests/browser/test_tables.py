@@ -389,6 +389,18 @@ def test_advanced_lists_what_was_received_and_the_problems_which_clear_hides_for
     page.screenshot(path=f"{gds.out}/advanced-problems.png")
 
 
+def test_a_cleared_mark_the_browser_holds_that_is_not_a_number_is_not_used(page, gds):
+    """What is cleared is read from the storage of the browser, which anything of this address can write: a
+    text that is no sequence number ended the tab once the run had a problem."""
+    for mark in ('"abc"', "1.5", "-1", "[3]", '{"seq": 1}'):
+        page.evaluate("(mark) => localStorage.setItem(`gds.advanced.cleared.${gds.run.number}.${gds.run.started}`, mark)", mark)
+        gds.link.sendall(frame(struct.pack(">H", 97)))
+        page.reload()
+        page.wait_for_selector("body[data-ready=true]")
+        show(page, "advanced")
+        expect(page.locator("#advanced-problems tbody tr").first).to_be_visible()
+
+
 def test_a_stored_run_is_shown_read_only_with_its_records(page, gds):
     """Run 1: its three events and its three problems, and nothing of the live run."""
     show(page, "advanced")
@@ -590,8 +602,63 @@ def test_a_page_that_cannot_read_the_list_of_tabs_says_so(browser, gds):
         page.close()
 
 
+def test_the_problems_of_advanced_are_limited_as_the_events_are(page, gds):
+    """Events, the command history and a chart keep 200,000 rows in the page. The problems had no limit: a
+    page left open on a link that carries noise kept every one of them."""
+    keep = 200000
+    known = gds.client.status()["counters"].get("kind.gds.unknown_packet", 0)
+    gds.link.sendall(b"".join(frame(struct.pack(">HI", 99, n)) for n in range(keep + 500)))
+    wait_for("the problems", lambda: gds.client.status()["counters"].get("kind.gds.unknown_packet", 0) == known + keep + 500, 120)
+    newest = gds.client.status()["cursor"]
+    page.reload()
+    page.wait_for_selector("body[data-ready=true]")
+    show(page, "advanced")
+    page.wait_for_function(f"() => (document.querySelector('advanced-tab').problems.at(-1) || {{}}).seq === '{newest}'", timeout=120000)
+    assert page.evaluate("document.querySelector('advanced-tab').problems.length") == keep
+
+
 def test_the_header_says_so_when_the_link_goes_down(page, gds):
     """Last in this file: the flight side leaves."""
     gds.link.close()
     expect(page.locator("#link-state .badge")).to_have_text("disconnected", timeout=10000)
     expect(page.locator("#link-state .badge")).to_have_class("badge bad")
+
+
+def test_clear_all_hides_no_problem_of_the_next_gds_at_that_address(browser, groundkit_bin, dictionary_kept, tmp_path):
+    """Each run has its own database by default, so the run of the next GDS is run 1 again, numbered from 1:
+    what was cleared in the first hid the problems of the second."""
+    def unknown_packets(count):
+        with socket.create_connection(("127.0.0.1", gds.link_port)) as link:
+            link.sendall(b"".join(frame(struct.pack(">HI", 99, n)) for n in range(count)))
+            wait_for("the problems", lambda: len(gds.records("gds.unknown_packet")) == count)
+
+    def advanced():
+        page = context.new_page()
+        page.goto(gds.url)
+        page.wait_for_selector("body[data-ready=true]")
+        show(page, "advanced")
+        page.wait_for_selector("#advanced-kinds tbody tr")
+        return page
+
+    context = browser.new_context()  # one browser: the pages share what it keeps
+    gds = Gds(groundkit_bin, tmp_path, "--framing", "fprime", dictionary=dictionary_kept)
+    try:
+        unknown_packets(40)
+        page = advanced()
+        expect(page.locator("#advanced-problems tbody tr")).to_have_count(40)
+        page.click("#problems-clear")
+        expect(page.locator("#advanced-problems tbody tr")).to_have_count(0)
+        page.close()
+        gds.stop()
+        gds.start()
+        assert gds.client.status()["run"] == 1
+        unknown_packets(3)
+        page = advanced()
+        expect(page.locator("#advanced-problems tbody tr")).to_have_count(3)
+        page.click("#problems-clear")
+        page.close()
+        page = advanced()  # what is cleared in this run stays cleared
+        expect(page.locator("#advanced-problems tbody tr")).to_have_count(0)
+    finally:
+        gds.stop()
+        context.close()

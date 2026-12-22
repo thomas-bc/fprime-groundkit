@@ -151,7 +151,8 @@ as failed, and the flight software has to be started again. Measured on `Ref`, o
 ## The page
 
 - In a stored run, Uplink, Downlink, Charts, Logs and Sequences are not available: they work on the live GDS.
-- Events keeps the last 200,000 events in the browser; older ones are reached through the API.
+- Events keeps the last 200,000 events in the browser, and Advanced the last 200,000 problems; older ones
+  are reached through the API.
 - `Run` of Sequences is enabled as soon as the uplink is accepted, also while the file is still queued or in
   transfer: the tab does not follow the transfer. Confirm the events of the uplink, listed under the editor,
   before running.

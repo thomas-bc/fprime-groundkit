@@ -4,6 +4,7 @@ import { LitElement, html } from "/ui/lit.js";
 
 // The record kinds that tell of a problem: the error list.
 const PROBLEMS = ["gds.decode_error", "gds.unknown_packet", "raw.discarded", "gds.plugin_fault", "gds.storage_gap"];
+const KEEP = 200000; // problems kept in the page; older ones stay in the record API
 
 class AdvancedTab extends LitElement {
   static properties = { status: { state: true }, kinds: { state: true }, runs: { state: true }, message: { state: true }, version: { state: true } };
@@ -47,14 +48,21 @@ class AdvancedTab extends LitElement {
       { key: "plugins", title: "Plugins", text: (r) => (r.plugins || []).join(", ") },
     ];
     // "Clear" hides the problems up to the last one shown, in this browser; the GDS keeps its records.
-    const cleared = () => this.gds.settings.get(`advanced.cleared.${this.gds.run.number}`, 0);
+    // A run number is that of one database: with its start, the run is not that of another GDS at this address.
+    const key = `advanced.cleared.${this.gds.run.number}.${this.gds.run.started}`;
+    // The browser may hold anything under that name: only a sequence number is used.
+    const cleared = () => {
+      const seq = this.gds.settings.get(key, "0");
+      return typeof seq === "string" && /^\d+$/.test(seq) ? BigInt(seq) : 0n;
+    };
     this.clear = () => {
       const last = this.problems.at(-1);
-      if (last) this.gds.settings.set(`advanced.cleared.${this.gds.run.number}`, last.seq);
+      if (last) this.gds.settings.set(key, last.seq);
       this.problems = [];
     };
     this.stopProblems = this.gds.records.follow({ kinds: PROBLEMS, afterSeq: 0 }, (records) => {
-      this.problems.push(...records.filter((r) => BigInt(r.seq) > BigInt(cleared())));
+      this.problems.push(...records.filter((r) => BigInt(r.seq) > cleared()));
+      if (this.problems.length > KEEP) this.problems.splice(0, this.problems.length - KEEP);
       this.version += 1;
     });
     this.gds.api.get("/kinds").then((kinds) => { this.kinds = kinds; }).catch((e) => { this.message = e.message; });

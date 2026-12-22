@@ -139,6 +139,11 @@ First version.
   filled with orange (`--highlight` and `--on-highlight` for the tab of a plugin). Text of the page is 14 px.
 - Channels marks a sample older than a minute as stale; its checkbox `Show the last sample received`
   replaces the setting of Advanced.
+- `Clear All` of the problems of Advanced is kept for the run it was made in: it no longer hides the
+  problems of another GDS at the same address whose run has the same number. `gds.run` has `started`.
+- A value the browser holds for what `Clear All` cleared that is not a sequence number is not used: it
+  ended the Advanced tab.
+- Advanced keeps the last 200,000 problems in the page, as Events keeps its events; it kept every one.
 - Sequences editor with completion and errors as the text is written.
 - Sequences: the message of a build without a file name (`Supply filename with .seq suffix`) goes once a name
   ending in `.seq` is written, instead of staying under the toolbar.
