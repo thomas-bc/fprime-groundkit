@@ -189,6 +189,8 @@ First version.
 - `fprime-gk repl` and `fprime-gk tui`.
   `cmd` refuses a line that names a parameter twice (`arg1=a arg1=b`); the last value was sent.
 - `fprime-gk seqgen`, `prm-write`, `prm-decode`, `merge-dictionary`, `dp decode`, `dp validate`.
+- The help of `seqgen --timebase` says that the time base is a number and that its default is `0xFFFF`, any time
+  base: it named `any`, which the option refuses, as `fprime-seqgen` does.
 - `prm-write` and `prm-decode` take a time that grows with the number of parameters, not with its square:
   with 30,000 parameters `prm-write` took 3 s more and `prm-decode` 1 s more.
 - `prm-write` and `prm-decode` give the parameter identifier of a `.dat` file the size of `FwPrmIdType` in

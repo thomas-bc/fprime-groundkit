@@ -318,7 +318,12 @@ impl Subcommand for SeqgenCommand {
             .about("Build the binary file of a command sequence")
             .arg(Arg::new("sequence").required(true).help("Path of the sequence text file"))
             .arg(Arg::new("output").help("Path of the binary file [default: the sequence path with .bin]"))
-            .arg(Arg::new("timebase").short('t').long("timebase").help("Time base of the sequence [default: any]"))
+            .arg(
+                Arg::new("timebase")
+                    .short('t')
+                    .long("timebase")
+                    .help("Time base of the sequence, a number such as 2 or 0x2 [default: 0xFFFF, any time base]"),
+            )
             .arg(
                 Arg::new("all-errors")
                     .long("all-errors")
