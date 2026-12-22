@@ -335,7 +335,7 @@ The options of the `files` plugin, `--files-<name>` on the command line and `<na
 | `directory` | `files` in the directory of the run | Where uplinked and downlinked files are kept |
 | `protocol` | `fprime` | `fprime` (`Fw::FilePacket`) or `cfdp` (CFDP class 1) |
 | `chunk-size` | 256; 981 with `cfdp` | Bytes of file data per uplink packet. A size whose packet the framing does not carry is refused at start |
-| `cooldown` | 0.01 | Seconds between two uplink packets |
+| `cooldown` | 0.05 | Seconds between two uplink packets, at most 60 |
 | `timeout` | 20 | Seconds without progress after which a transfer fails, uplink or downlink |
 | `max-upload-bytes` | 67108864 | Largest file accepted for uplink |
 | `cfdp-ground-entity` | 100 | CFDP entity id of the ground: the source of an uplink, and the destination a downlink must name |
