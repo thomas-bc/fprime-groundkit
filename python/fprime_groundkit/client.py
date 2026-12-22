@@ -2,6 +2,7 @@
 
 import base64
 import json
+import math
 import os
 import socket
 import struct
@@ -16,6 +17,20 @@ Kinds = Union[str, Sequence[str], None]
 
 API_VERSION = 1
 DEFAULT_URL = "http://127.0.0.1:5000"
+
+
+def _wire(value: Any) -> Any:
+    """A request body as the API reads it: a float that is not finite is `"NaN"`, `"Infinity"` or `"-Infinity"`.
+
+    JSON has no such number, and the server refuses the `NaN` and `Infinity` that `json.dumps` writes for them.
+    """
+    if isinstance(value, float) and not math.isfinite(value):
+        return "NaN" if math.isnan(value) else "Infinity" if value > 0 else "-Infinity"
+    if isinstance(value, dict):
+        return {key: _wire(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_wire(item) for item in value]
+    return value
 
 
 class ApiError(Exception):
@@ -79,7 +94,7 @@ class Client:
                 pairs.append((key, "true" if one is True else "false" if one is False else str(one)))
         if pairs:
             url += "?" + urllib.parse.urlencode(pairs)
-        data = None if body is None else body if isinstance(body, bytes) else json.dumps(body).encode()
+        data = None if body is None else body if isinstance(body, bytes) else json.dumps(_wire(body), allow_nan=False).encode()
         headers = {"content-type": "application/octet-stream" if isinstance(body, bytes) else "application/json",
                    "x-groundkit-client": self.name}
         request = urllib.request.Request(url, data=data, method=method, headers=headers)

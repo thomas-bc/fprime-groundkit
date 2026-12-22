@@ -133,7 +133,8 @@ Compared method by method with `fprime_gds.common.testing_fw.api.IntegrationTest
 An array or a struct is a `list` or a `dict`, not a wrapper object; the other differences in what an item holds are
 in [migrating-from-fprime-gds.md](migrating-from-fprime-gds.md#integration-tests). 64-bit integers and non-finite
 floats, which the API writes as text, are `int` and `float` in events, telemetry, sent commands and the products of
-`await_data_product`. `Client` gives records and products as the API writes them, with the text.
+`await_data_product`. `Client` gives records and products as the API writes them, with the text. Both take a float
+argument that is not finite (`math.nan`, `math.inf`) and send it as that text.
 
 ## With the Python GDS in the same environment
 

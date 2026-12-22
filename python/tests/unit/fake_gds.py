@@ -137,8 +137,13 @@ class FakeGds:
             kinds, after = query["kind"].split(","), int(query.get("after_seq", 0))
             answer = {"records": [r for r in self.records if r["kind"] in kinds and int(r["seq"]) > after], "next": None}
         elif path == "commands":
-            command = json.loads(body)
-            if command["name"] not in IDS:
+            try:
+                command = json.loads(body, parse_constant=refuse_constant)
+            except ValueError as error:
+                command = {"name": None, "error": str(error)}
+            if "error" in command:
+                status, answer = 400, {"error": {"code": "bad_request", "message": command["error"]}}
+            elif command["name"] not in IDS:
                 status, answer = 400, {"error": {"code": "unknown_command", "message": command["name"]}}
             else:
                 sent = self.publish("fprime.command", command["name"], {"args": named(command["args"]), "client": request.headers["x-groundkit-client"]})
@@ -181,6 +186,11 @@ class FakeGds:
             self.sockets.append((kinds, request.connection))
         while request.connection.recv(4096):  # until the client closes
             pass
+
+
+def refuse_constant(name):
+    """`NaN`, `Infinity` and `-Infinity` are not JSON: `fprime-gk` refuses a body that holds one."""
+    raise ValueError(f"Failed to parse the request body as JSON: {name} is not a JSON value")
 
 
 def named(args):
