@@ -131,6 +131,11 @@ or `tcp-client` (the application listens there), and with no argument otherwise.
 It runs in the directory `fprime-gk run` is started from, which `check` and the log at startup name: the files
 it writes are there, and a relative destination of a file uplink is relative to it. Start `fprime-gk run` from
 a directory kept for that.
+It runs in a process group of its own. What it started is ended with it, so `--app` may name a script that
+starts the flight software. Ctrl-C in the terminal reaches the GDS alone, not the application: the GDS stops
+it once the link is stopped, as for the other signals.
+A GDS that only reads a database (`--replay`, `--read-only`, `read_only` in the file) has no link: it refuses
+`--app`, and `--deployment` without `--no-app`.
 What it prints is in `app.log` of the run directory. If it ends, the GDS says so in its log and keeps running.
 Ctrl-C, SIGTERM, SIGHUP (the terminal is closed) or SIGQUIT stops the link, stores what was accepted, then asks the application to end and kills it after 2 s. The whole stop has 5 s: when it is not finished by then (a storage that is slow to write what is left, plugin code that blocks) the GDS exits all the same, kills the application and logs how many records were not written.
 A GDS that a script started in the background (`fprime-gk run ... &`) is started by the shell ignoring SIGINT,
@@ -250,7 +255,8 @@ events = 5
 `disabled_plugins`, `framing_layers` (an explicit list of framing layers, outermost first, instead of a
 profile) and `[tab_order]` exist in the file only. `framing_layers` is used instead of `framing` of the file;
 `--framing` on the command line wins over both. A name of `[tab_order]` that is the tab of no plugin is
-refused, with the names of the tabs.
+refused, with the names of the tabs. A subcommand of a plugin in `disabled_plugins` is refused, naming the
+plugin.
 
 ## The page
 

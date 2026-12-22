@@ -145,7 +145,14 @@ pub fn run(builder: &GdsBuilder, args: Vec<OsString>) -> Result<ExitCode> {
                 client: &client,
                 storage: &storage,
             };
-            subcommand.expect("clap accepted the subcommand").run(sub, &env)
+            // The command line is built before the file is read: it still has the subcommands of a disabled plugin.
+            let Some(subcommand) = subcommand else {
+                let plugin = builder.subcommand_owner(name).unwrap_or_default();
+                return Err(Error::Config(format!(
+                    "`fprime-gk {name}` is a subcommand of plugin \"{plugin}\", which is in disabled_plugins"
+                )));
+            };
+            subcommand.run(sub, &env)
         }
     }
 }
@@ -174,6 +181,16 @@ fn deployment(matches: &ArgMatches, sub: &ArgMatches, config: &mut Config) -> Re
         if app.is_none() && !sub.get_flag("no-app") {
             app = Some(deployment.app()?);
         }
+    }
+    // Also when the file sets `read_only`, which no conflict of the command line sees.
+    if config.read_only && app.is_some() {
+        let (option, instead) = match sub.get_one::<String>("app") {
+            Some(_) => ("--app", "leave it out"),
+            None => ("--deployment", "add --no-app to use its dictionary alone"),
+        };
+        return Err(Error::Config(format!(
+            "{option} starts a flight application, which a read-only GDS has no link for: {instead}"
+        )));
     }
     gds_yml_notice(matches, sub, config, found.as_deref());
     Ok(app)
@@ -320,8 +337,9 @@ fn deployment_args() -> [Arg; 3] {
              Without it and without a dictionary, the deployment found under build-artifacts from the current directory",
         ),
         Arg::new("app").long("app").value_name("PATH").help(
-            "Flight application to start once the link listens, and to stop with the GDS; it runs in the \
-             directory fprime-gk is started from and its output goes to app.log in the log directory of the run",
+            "Flight application to start once the link listens, and to stop with the GDS, with what it started; \
+             it runs in the directory fprime-gk is started from, in a process group of its own, and its output \
+             goes to app.log in the log directory of the run; not with --read-only",
         ),
         Arg::new("no-app")
             .long("no-app")
