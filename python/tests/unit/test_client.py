@@ -58,6 +58,11 @@ def test_a_server_without_this_version_is_refused_naming_those_it_serves(answers
         server.shutdown()
 
 
+@pytest.mark.parametrize("suffix", ["", "/", "/api", "/api/", "/api/v1", "/api/v1/"])
+def test_the_address_is_taken_with_or_without_the_path_of_the_api(suffix):
+    assert Client("http://host:5000" + suffix, check_version=False).api == "http://host:5000/api/v1"
+
+
 def test_generic_routes_and_error_answers():
     server, url = serve({"/api/v1/version": (200, {"api": 1}), "/api/v1/anything?x=1": (200, {"got": True})})
     try:

@@ -213,6 +213,8 @@ class TestApi:
 
     __test__ = False  # not a pytest test class
     NOW = "NOW"
+    #: Seconds the reader goes on trying to reach a GDS that does not answer, before the searches raise `ConnectionError`.
+    RECONNECT_SECONDS = 30.0
 
     # Set by `setup()`.
     _dictionaries: Dictionaries
@@ -247,6 +249,8 @@ class TestApi:
             self._log_file = open(os.path.join(self.logpath, name), "w", encoding="utf-8")
         self._dictionaries = Dictionaries(self.client, self._dictionary_path)
         self._last_seq = self._case_seq = self.client.cursor()
+        self._downlinks: Dict[str, int] = {}
+        self._stop, self._reader_error, self._stream = threading.Event(), None, None
         self.__log(f"Connected to {self.client.api}; reading records after {self._last_seq}")
         self._reader = threading.Thread(target=self._read, name="groundkit-records", daemon=True)
         self._reader.start()
@@ -263,6 +267,7 @@ class TestApi:
             self._stream.close()
         if self._reader is not None:
             self._reader.join()
+            self._reader = None
         if self._log_file is not None:
             self._log_file.close()
             self._log_file = None
@@ -275,7 +280,7 @@ class TestApi:
 
     def _read(self):
         """File every record after the starting cursor, resuming after the last one seen."""
-        failures, connected = 0, False
+        lost, connected = None, False
         while not self._stop.is_set():
             try:
                 newest = self.client.cursor() if connected else None
@@ -286,11 +291,12 @@ class TestApi:
                     return
                 connected = True
                 self._stream = self.client.stream(list(KINDS), after_seq=self._last_seq)
+                lost = None
                 if self._stop.is_set():  # `teardown` ran before this stream was there for it to close
                     self._stream.close()
                     return
                 for record in self._stream:
-                    failures = 0
+                    lost = None
                     seq = int(record["seq"])
                     if seq <= self._last_seq:
                         continue
@@ -303,12 +309,15 @@ class TestApi:
                     with self._changed:
                         histories = self._histories[type(item)]
                         for history in list(histories if seq > self._case_seq else histories[1:]):
-                            history.add(item)
+                            try:
+                                history.add(item)
+                            except Exception as error:  # noqa: BLE001 - of a filter of the test: the other histories still get the item
+                                self.__log(f"Error: the filter of a subhistory raised {error!r} for {item}; the item is not in that subhistory")
             except Lagged:
                 continue
             except Exception as error:  # noqa: BLE001 - reported to the test thread
-                failures += 1
-                if failures > 20:
+                lost = time.monotonic() if lost is None else lost
+                if time.monotonic() - lost > self.RECONNECT_SECONDS:
                     self.__reader_ended(error)
                     return
             self._stop.wait(0.1)
@@ -322,7 +331,7 @@ class TestApi:
         if self._reader_error is not None:
             raise ConnectionError(f"record stream of {self.client.api} lost: {self._reader_error}")
         if self._reader is None:
-            raise RuntimeError("TestApi.setup() was not called")
+            raise RuntimeError("TestApi.setup() was not called, or teardown() was")
 
     # Logging (SCR-5).
 
@@ -548,7 +557,8 @@ class TestApi:
         return self.find_history_count(count, self.telemetry_history if history is None else history, search, start, timeout)
 
     def wait_for_dataflow(self, count: Union[int, Predicate] = 1, channels: Any = None, start: Start = None, timeout: float = 120) -> None:
-        """Assert that telemetry flows: `count` updates arrive within `timeout`, not before the flight time `start` if given."""
+        """Assert that telemetry flows: at least one update arrives within `timeout`, not before the flight time `start`
+        if given. The wait ends early once `count` updates came; fewer than `count` is not a failure, as with the Python GDS."""
         history = self.get_telemetry_subhistory()
         try:
             found = self.await_telemetry_count(count, channels, history, start, timeout)
@@ -697,15 +707,27 @@ class TestApi:
         """Wait for the downlink of the file `name` (its name on the ground) to end.
 
         Returns the content of the file, or `None` when the downlink failed or did not
-        end in time. Downlinks that ended before this test case started do not count.
+        end in time. Downlinks that ended before this test case started do not count, nor does
+        one an earlier call of this test case returned for: a second downlink of the same name
+        is waited for, and its content returned (the GDS stores it as `<name>.1`).
         """
-        ended = self.__await_record(
-            "fprime.file.downlink", lambda body: body["name"] == name and body["state"] not in ("queued", "transferring"), timeout)
-        if ended is None or ended["state"] != "finished":
-            self.__log(f"Downlink of {name} " + ("did not end" if ended is None else f"{ended['state']}: {ended['reason']}"))
+        transfers = set()
+
+        def ended(record):
+            # A transfer starts under `name`; the GDS replaces no file, and ends a second one as `<name>.1`.
+            body, transfer = record["body"], record.get("entity")
+            if body["name"] == name and transfer is not None:
+                transfers.add(transfer)
+            return (body["name"] == name or transfer in transfers) and body["state"] not in ("queued", "transferring")
+
+        found = self.__await_record("fprime.file.downlink", ended, timeout, after=self._downlinks.get(name))
+        if found is not None:
+            self._downlinks[name] = int(found["seq"])
+        if found is None or found["body"]["state"] != "finished":
+            self.__log(f"Downlink of {name} " + ("did not end" if found is None else f"{found['body']['state']}: {found['body']['reason']}"))
             return None
-        self.__log(f"Downlink of {name} finished: {ended['size']} bytes")
-        return self.client.download(name)
+        self.__log(f"Downlink of {name} finished: {found['body']['size']} bytes")
+        return self.client.download(found["body"]["name"])
 
     def await_data_product(self, name: Optional[str] = None, timeout: float = 10) -> Optional[Dict[str, Any]]:
         """Wait for the GDS to index a data product file (any, or the one called `name`).
@@ -715,21 +737,22 @@ class TestApi:
         directory given by its data-products plugin option; products indexed before this test case
         started do not count.
         """
-        indexed = self.__await_record("fprime.data_product", lambda body: name is None or body["name"] == name, timeout)
+        indexed = self.__await_record("fprime.data_product", lambda record: name is None or record["body"]["name"] == name, timeout)
+        indexed = None if indexed is None else indexed["body"]
         if indexed is None:
             self.__log(f"No data product {name or ''} was indexed within {timeout} s.")
             return None
         self.__log(f"Data product indexed: {indexed['name']} ({indexed['hash']})")
         return self._dictionaries.exact_product(self.client.data_product(indexed["hash"]))
 
-    def __await_record(self, kind, matches, timeout):
-        """Body of the first record of `kind` stored since the test case started that `matches`, or `None`."""
-        after, deadline = self._case_seq, time.monotonic() + timeout
+    def __await_record(self, kind, matches, timeout, after=None):
+        """The first record of `kind` stored since the test case started, and after the record `after`, that `matches`, or `None`."""
+        after, deadline = max(self._case_seq, after or 0), time.monotonic() + timeout
         while True:
             for record in self.client.records(kind, after_seq=after):
                 after = int(record["seq"])
-                if matches(record["body"]):
-                    return record["body"]
+                if matches(record):
+                    return record
             if time.monotonic() >= deadline:
                 return None
             time.sleep(0.1)

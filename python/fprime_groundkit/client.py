@@ -6,11 +6,12 @@ import math
 import os
 import socket
 import struct
-import time
 import urllib.error
 import urllib.parse
 import urllib.request
 from typing import Any, Dict, Iterator, List, Optional, Sequence, Tuple, Union
+
+from .data import _Bool
 
 Json = Dict[str, Any]
 Kinds = Union[str, Sequence[str], None]
@@ -20,12 +21,15 @@ DEFAULT_URL = "http://127.0.0.1:5000"
 
 
 def _wire(value: Any) -> Any:
-    """A request body as the API reads it: a float that is not finite is `"NaN"`, `"Infinity"` or `"-Infinity"`.
+    """A request body as the API reads it: a float that is not finite is `"NaN"`, `"Infinity"` or `"-Infinity"`,
+    a boolean argument read from an event is the boolean.
 
     JSON has no such number, and the server refuses the `NaN` and `Infinity` that `json.dumps` writes for them.
     """
     if isinstance(value, float) and not math.isfinite(value):
         return "NaN" if math.isnan(value) else "Infinity" if value > 0 else "-Infinity"
+    if isinstance(value, _Bool):  # a boolean argument of an event, sent back
+        return value.val
     if isinstance(value, dict):
         return {key: _wire(item) for key, item in value.items()}
     if isinstance(value, (list, tuple)):
@@ -81,9 +85,7 @@ class Client:
     """One `fprime-gk` server. `url` is its address, with or without the `/api/v1` suffix."""
 
     def __init__(self, url: str = DEFAULT_URL, name: str = "python", timeout: float = 10.0, check_version: bool = True) -> None:
-        url = url.rstrip("/")
-        if not url.endswith(f"/api/v{API_VERSION}"):
-            url = url.split("/api/")[0] + f"/api/v{API_VERSION}"
+        url = (url.rstrip("/") + "/").split("/api/")[0].rstrip("/") + f"/api/v{API_VERSION}"
         self.api, self.name, self.timeout = url, name, timeout
         if check_version:
             self.check_version()
@@ -131,13 +133,13 @@ class Client:
             return text
         return json.loads(text) if text else None
 
-    def upload(self, path: Union[str, "os.PathLike[str]"], destination: Optional[str] = None, wait: float = 60,
+    def upload(self, path: Union[str, "os.PathLike[str]"], destination: Optional[str] = None, wait: Optional[float] = None,
                cooldown: Optional[float] = None) -> Json:
         """Queue a file for uplink (files plugin); the queue entry is returned.
 
         The start packet carries the name of the file in the uplink directory of the GDS as its source
         path, as with the Python GDS; the directory of `path` is not sent. A file of the same
-        name still in the queue is waited for (`wait` seconds): the Python GDS queues it behind.
+        name still in the queue is not waited for: the GDS queues this one behind it. `wait` is not read.
         Without a destination nothing is sent and `ValueError` is raised, as `fprime-gk file-uplink` refuses it.
         `cooldown` is the seconds between two packets of this file, at most 60; the one of the GDS when None.
         """
@@ -150,14 +152,7 @@ class Client:
             query["cooldown"] = repr(float(cooldown))
         with open(path, "rb") as file:
             content = file.read()
-        deadline = time.monotonic() + wait
-        while True:
-            try:
-                return self._call("POST", "files/uplink", query, content)
-            except ApiError as error:
-                if error.status != 409 or time.monotonic() > deadline:
-                    raise
-                time.sleep(0.05)
+        return self._call("POST", "files/uplink", query, content)
 
     def downlinks(self) -> List[Json]:
         """File downlinks of this run (files plugin), oldest first: `name`, `state`, `size`, `reason`, ..."""

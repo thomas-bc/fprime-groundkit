@@ -95,13 +95,13 @@ class FakeGds:
 
     # What the test publishes.
 
-    def publish(self, kind, name, body, seconds=None):
+    def publish(self, kind, name, body, seconds=None, entity=None):
         """Store a record and send it to every stream; flight time advances by one second each."""
         with self.lock:
             self.clock += 1
             time = {"base": 2, "context": 0, "seconds": self.clock if seconds is None else seconds, "microseconds": 0}
-            record = {"seq": str(len(self.records) + 1), "kind": kind, "id": IDS.get(name), "flight_time": time,
-                      "body": {"name": name, **body}}
+            record = {"seq": str(len(self.records) + 1), "kind": kind, "id": IDS.get(name), "entity": entity,
+                      "flight_time": time, "body": {"name": name, **body}}
             self.records.append(record)
             frame = json.dumps({"type": "record", "record": record}).encode()
             for kinds, connection in list(self.sockets):
