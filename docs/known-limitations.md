@@ -140,10 +140,6 @@ no overflow, and where it drops them was not found.
 - Retention is by run (`--storage-sqlite-keep-runs`), applied at start. There is no size limit: a disk that
   fills is a storage failure, with a warning before it.
 - Records received while storage has failed are shown live and are not stored afterwards.
-- A database or a raw log removed, renamed or replaced during a run is noticed when the next record or the
-  next bytes of the link are written, not before: an idle GDS goes on saying `ok`. Only the database file itself
-  is watched, not the `-wal` and `-shm` files beside it. On a system without device and file numbers (not
-  Unix), a file replaced by another under the same name is not noticed.
 - A database or a write-ahead log made shorter during a run is noticed at the next record, and damage that
   only SQLite sees (bytes written over in place) at the next read and then the next record: until then the
   status says `ok`. What the database held is not repaired, and a clean stop does not make it readable.
@@ -160,10 +156,6 @@ no overflow, and where it drops them was not found.
   says when the reservation is passed. After a GDS that was killed, or that stopped while storage had failed,
   the numbers of the next run start up to 1,000,000,000,000 higher.
 - The text logs are served for the live run only.
-- A database replaced during a run has the write-ahead log of the lost one beside it until the next record
-  arrives or the GDS stops, and the GDS puts that log aside: a program that opens the replacement in between
-  applies the log to it and loses its records, as does one that opens it after a GDS that was killed first. The log put aside is not applied to anything by the GDS: the records in it
-  that were not yet in the database file are read only by hand.
 - `raw.log` is written by a thread of its own, from a queue of at most 16 MiB of lines. While the file system
   of the log directory takes no write, the lines beyond that are not written: the log says `raw log not written`
   with their number, then `raw log written again` once no line waits any more. Until the queue is full

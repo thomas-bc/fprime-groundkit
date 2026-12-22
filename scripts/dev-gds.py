@@ -74,9 +74,6 @@ def main():
     if args.replay:
         # A copy: the database attached to an issue stays as it was received.
         database = str(shutil.copy(built(args.replay, "give the gds.db of a run"), out / "replayed.db"))
-        # After a GDS that was killed the records are in the log beside the database: it goes with it.
-        if os.path.exists(f"{args.replay}-wal"):
-            shutil.copy(f"{args.replay}-wal", f"{database}-wal")
         gds = Gds(binary, out, "--replay", database, *args.options)
         state["replay"] = database
     else:

@@ -75,7 +75,7 @@ workspace as well: minutes, within the limit.
   change here is most often a change there: read it before handing over the next issue.
 - Anything outside this repository: `nasa/fprime`, a release, a tag, a setting, a secret.
 - Hardware: a serial port, a radio, flight software other than `Ref` on this machine. Attach the run
-  directory to the issue instead; the agent replays `gds.db` (with `gds.db-wal` when the run left one) and reads `raw.log`.
+  directory to the issue instead; the agent replays `gds.db` and reads `raw.log`.
 - A judgement of design: a rule of [CONTRIBUTING.md](../CONTRIBUTING.md#what-must-stay-true) that a fix
   would relax, a change of the record JSON or of a trait, a new dependency. Decide first, then hand over.
 - A change of `scripts/fprime.rev`, of `fixtures/`, of the vendored JavaScript: these follow upstream and

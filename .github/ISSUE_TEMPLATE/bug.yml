@@ -49,8 +49,7 @@ body:
       label: Files of the run
       description: >-
         From the directory of the run (`logs/<start time>/`): attach `app.log` and `raw.log`, and `gds.db`
-        when the bug is in what was stored or shown, with `gds.db-wal` when that file exists (after a GDS that
-        was killed it holds the records, and `gds.db` alone is refused). Attach the dictionary when the deployment is not `Ref`.
+        when the bug is in what was stored or shown. Attach the dictionary when the deployment is not `Ref`.
         Add what the GDS printed on its terminal.
   - type: input
     id: system

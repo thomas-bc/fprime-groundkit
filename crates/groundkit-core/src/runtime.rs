@@ -121,9 +121,7 @@ impl Core {
         let raw_log = match &run_dir {
             Some(dir) => {
                 let path = dir.join("raw.log");
-                let file = std::fs::File::create(&path).map_err(|e| refused(at(&path, e)))?;
-                let opened = crate::OpenedFile::at(&path).map_err(|e| refused(at(&path, e)))?;
-                Some((file, opened))
+                Some(std::fs::File::create(&path).map_err(|e| refused(at(&path, e)))?)
             }
             None => None,
         };
@@ -532,7 +530,7 @@ mod tests {
         let core = Arc::into_inner(gds.core).expect("the core is held once");
         let (let_through, held) = mpsc::channel();
         let (written, lines) = mpsc::channel();
-        let log = RawLog::new(Held { let_through: held, written }, || Ok(())).unwrap();
+        let log = RawLog::new(Held { let_through: held, written }).unwrap();
         for chunk in [[1_u8], [2], [3]] {
             log.write("recv", &chunk);
         }
