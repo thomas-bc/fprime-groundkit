@@ -132,6 +132,8 @@ First version.
   definition of the dictionary once: with 30,000 commands they took 24 s.
 - `fprime-gk command-send --wait [seconds]` waits for the completion or error event of the command and exits
   0 or 1 by it. The event names the opcode only, so sends of one command are answered in order. A name that is not known lists first the one command it is the end of.
+- `command-send --wait` opens its streams before it sends: it reports the outcome while storage has failed
+  (it said that the flight software said nothing, and exited 1, although the command had completed).
 - `events --history` and `channels --history` print the stored history while they read it, in memory that
   does not grow with it. The order is that of the flight times within 1000 items: an item that arrived after
   more than 1000 printable items of later flight times is printed after them (it was printed in its place).

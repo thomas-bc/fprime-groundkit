@@ -2,7 +2,7 @@
 
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
-use groundkit_client::{seq, Client, StreamMessage};
+use groundkit_client::{seq, Client, Stream, StreamMessage};
 use groundkit_core::serde_json::Value;
 use groundkit_core::{Error, Result};
 
@@ -56,16 +56,22 @@ pub async fn history(
 /// given to `on_record` in the order of their flight times within a `Window`. Returns after the
 /// first record `on_record` takes when `first_only`; otherwise only on an error.
 /// Reconnects where it stopped when the GDS drops this client for being slow.
+/// `opened` is a stream of `kind` that was opened earlier, before the record that follows `*after` was
+/// made, to read first: it has the records that storage did not keep since, which no stream opened now gives.
 pub async fn follow(
     api: &Client,
     kind: &str,
+    mut opened: Option<Stream>,
     after: &mut u64,
     first_only: bool,
     accepts: &impl Fn(&Value) -> bool,
     on_record: &mut impl FnMut(&Value) -> bool,
 ) -> Result<()> {
     loop {
-        let mut stream = api.stream(kind, Some(*after)).await?;
+        let mut stream = match opened.take() {
+            Some(stream) => stream,
+            None => api.stream(kind, Some(*after)).await?,
+        };
         let mut window = Window::default();
         // Stored records are held until the stream says it is live; live ones for `HOLD`.
         let (mut live, mut due) = (false, None);
@@ -303,7 +309,7 @@ mod tests {
         let (given, mut seen) = tokio::sync::mpsc::unbounded_channel();
         let following = tokio::spawn(async move {
             let mut on_record = |record: &Value| given.send(seq(&record["seq"]).unwrap()).is_ok();
-            follow(&api, "fprime.event", &mut 0, false, &|_| true, &mut on_record).await
+            follow(&api, "fprime.event", None, &mut 0, false, &|_| true, &mut on_record).await
         });
         // All but the window is given while the stream is not live yet.
         let mut order = Vec::new();
@@ -348,7 +354,7 @@ mod tests {
             }
             true
         };
-        follow(&api, "fprime.event", &mut after, true, &even, &mut on_record).await.unwrap();
+        follow(&api, "fprime.event", None, &mut after, true, &even, &mut on_record).await.unwrap();
         assert_eq!((seen, after), (vec![6, 4], 6));
     }
 }

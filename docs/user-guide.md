@@ -343,6 +343,8 @@ The flight software does not say which send an outcome belongs to: the event nam
 those that no outcome answered yet take the next outcomes, in order, and this send takes the one after. It is
 wrong when something the GDS does not record sends the same command at the same time (a sequence on board,
 another ground system), or when an earlier send that is still counted was lost and is never answered.
+The outcome is read from a stream opened before the send, so it is found while storage has failed too
+(the record then says `"stored": false`); the earlier sends are counted from what is stored.
 
 ```
 fprime-gk command-send CdhCore.cmdDisp.CMD_NO_OP

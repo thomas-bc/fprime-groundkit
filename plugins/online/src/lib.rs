@@ -7,7 +7,7 @@ mod items;
 
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
-use groundkit_client::{block_on, url_arg, Client};
+use groundkit_client::{block_on, url_arg, Client, Stream};
 use groundkit_core::clap::{Arg, ArgAction, ArgMatches, Command};
 use groundkit_core::kinds;
 use groundkit_core::serde_json::{json, Value};
@@ -197,7 +197,7 @@ impl Subcommand for Records {
                 on_record(record);
                 true
             };
-            let follow = api::follow(&api, self.kind, &mut after, timeout.is_some(), &accepts, &mut taken);
+            let follow = api::follow(&api, self.kind, None, &mut after, timeout.is_some(), &accepts, &mut taken);
             let limit = async {
                 match timeout {
                     Some(limit) => tokio::time::sleep(limit).await,
@@ -346,14 +346,20 @@ impl Subcommand for CommandSend {
                 Some(seconds) => &[("deadline", seconds)],
                 None => &[],
             };
+            // Opened before the send, for what follows from now on: a record that storage does not keep is
+            // given to the streams that are open and can not be read afterwards.
+            let mut streams = match wait {
+                Some(_) => Some((api.stream(kinds::COMMAND, None).await?, api.stream(kinds::EVENT, None).await?)),
+                None => None,
+            };
             match api.post("/commands", query, &body).await {
                 Ok(answer) if json && dry_run => groundkit_core::print_line(&answer.to_string()),
                 Ok(answer) if dry_run => {
                     groundkit_core::out!("{}", api::hex(answer["packet"].as_str().unwrap_or_default())?)
                 }
                 Ok(sent) => {
-                    if let Some(limit) = wait {
-                        return match tokio::time::timeout(limit, outcome(&api, &sent, limit)).await {
+                    if let (Some(limit), Some(streams)) = (wait, streams.take()) {
+                        return match tokio::time::timeout(limit, outcome(&api, streams, &sent, limit)).await {
                             Ok(event) => {
                                 let event = event?;
                                 print(&Item::from_record(&event), json);
@@ -403,14 +409,20 @@ fn opcode_of(record: &Value) -> Option<u64> {
 /// ended. The event names the opcode and not the send, so the sends are counted: of the sends of this
 /// opcode in the `limit` before this one, those that no `OpCodeCompleted`, `OpCodeError` or `InvalidCommand` answered yet
 /// take the next ones, and this send takes the one after. Whoever else sends the opcode at the same time
-/// (a sequence on board, another ground system) makes it wrong.
-async fn outcome(api: &Client, sent: &Value, limit: std::time::Duration) -> Result<Value> {
+/// (a sequence on board, another ground system) makes it wrong, and so does an earlier send that storage
+/// did not keep. `streams` are those of the commands and of the events, opened before the send.
+async fn outcome(
+    api: &Client,
+    (commands, events): (Stream, Stream),
+    sent: &Value,
+    limit: std::time::Duration,
+) -> Result<Value> {
     let lost = || Error::Server("the GDS did not answer with the record of the command it sent".into());
     let mut at = groundkit_client::seq(&sent["seq"]).ok_or_else(lost)?;
     let before = at.to_string();
-    // The record of the send, once it is stored.
+    // The record of the send.
     let (mut this, mut record) = (at - 1, Value::Null);
-    api::follow(api, kinds::COMMAND, &mut this, true, &|_| true, &mut |stored: &Value| {
+    api::follow(api, kinds::COMMAND, Some(commands), &mut this, true, &|_| true, &mut |stored: &Value| {
         record = stored.clone();
         true
     })
@@ -440,7 +452,7 @@ async fn outcome(api: &Client, sent: &Value, limit: std::time::Duration) -> Resu
     let mut found = Value::Null;
     // Counted in the order given, of flight times: only the events of this opcode are held for it.
     let answers = |event: &Value| opcode_of(event) == Some(opcode);
-    api::follow(api, kinds::EVENT, &mut at, true, &answers, &mut |event: &Value| {
+    api::follow(api, kinds::EVENT, Some(events), &mut at, true, &answers, &mut |event: &Value| {
         if ahead > 0 {
             ahead -= 1;
             return false;
