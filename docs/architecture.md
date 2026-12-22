@@ -69,9 +69,10 @@ configured `--bind`, `block_on` runs the request, and `Client::dictionary` reads
 | `python/fprime_groundkit` | Python client and pytest fixture ([python-client.md](python-client.md)) |
 | `examples/custom-gds` | A project binary: the stock GDS plus project plugins, built and run by the checks |
 
-`scripts/check.sh` reads the crate graph and fails when a plugin depends on another plugin. That rule is what
+`scripts/check.sh` reads the manifests and fails when a plugin depends on another plugin. That rule is what
 lets a project leave any plugin out, and it is why a helper that two plugins need lives in `groundkit-core` and
-not in one of them.
+not in one of them. The tests of a plugin are the one exception: a `[dev-dependencies]` entry on another plugin
+is allowed, since it is not in what a project builds.
 
 ## What is a plugin
 

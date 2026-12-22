@@ -21,7 +21,7 @@ subcommand or an option the command line does not have.
 | `crates/groundkit-core` | Records, pipeline, link, uplink, the plugin traits; no feature |
 | `crates/groundkit-shell` | HTTP server, core routes, page shell |
 | `crates/groundkit` | The binary: builder, command line, launcher |
-| `plugins/*` | One crate per feature; depends on the crates, never on another plugin (a check enforces it) |
+| `plugins/*` | One crate per feature; depends on the crates, never on another plugin, except in its tests (a check enforces it) |
 | `python/` | `fprime_groundkit` |
 | `tests/*` | pytest checks against a running `fprime-gk` |
 | `examples/custom-gds` | A project binary with its own plugins |

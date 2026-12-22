@@ -44,9 +44,10 @@ for path in sorted(Path(".").glob("*/*/Cargo.toml")):
             # MNT-5: a dependency is a line of the workspace Cargo.toml; a crate chooses only its features.
             if not (isinstance(entry, dict) and entry.get("workspace") is True and name in shared):
                 broken.append(f"{path}: {name} is not taken from [workspace.dependencies] with workspace = true")
-            # MNT-1: plugins depend on the core crates only, never on another plugin.
-            if crate.parts[0] == "plugins" and section == "dependencies" and name in plugins:
-                broken.append(f"{path}: a plugin depends on the plugin {name}")
+            # MNT-1: what a plugin is built from is the core crates only, never another plugin. Its tests may
+            # use one (dev-dependencies): they are not in the binary, so any plugin can still be left out.
+            if crate.parts[0] == "plugins" and section != "dev-dependencies" and name in plugins:
+                broken.append(f"{path}: a plugin depends on the plugin {name} in [{section}] (only its tests may)")
             if not re.search(rf"\b{name.replace('-', '_')}\b", code):
                 broken.append(f"{path}: {name} is in [{section}] and the code never names it")
     if "target" in manifest:
