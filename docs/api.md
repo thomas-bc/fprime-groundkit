@@ -82,7 +82,7 @@ stored `fprime.file.uplink` and `fprime.file.downlink` records.
 | `GET /cursor` | The last sequence number given, and the run. Of a GDS that only serves a database (`--replay`, `--read-only`): the last one stored of that run |
 | `GET /stream` | WebSocket: stored records, then live ones |
 | `POST /raw` | Body `{"data": "<base64>"}`: send the bytes as one packet. Answers `{"sent": <bytes>, "seq": "<seq>"}`. The framing layers must accept the packet: with CCSDS framing it starts with a packet type of the dictionary, or the answer is 422 `invalid`, `Value <n> out of range!` |
-| `POST /link` | Body `{"enabled": false}` closes the link and keeps it closed; `true` opens it again. The state it already has changes nothing |
+| `POST /link` | Body `{"enabled": false}` closes the link and keeps it closed; `true` opens it again: the state is `disconnected` at once, `connected` when the flight software connects. The state it already has changes nothing |
 
 ### Query parameters of `/records` and `/records/latest`
 

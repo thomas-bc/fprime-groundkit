@@ -84,8 +84,19 @@ impl Plugin for TestPlugin {
                 _ => Err(Error::link("no such device")),
             }),
         )?;
+        reg.add_adapter("waits", Arc::new(|_| Ok(Box::new(WaitingAdapter))))?;
         reg.add_framing_profile("none", &[])?;
         reg.add_adapter("panics", Arc::new(|_| Ok(Box::new(PanickingAdapter))))
+    }
+}
+
+/// Listens and is never connected to.
+struct WaitingAdapter;
+
+#[async_trait]
+impl Adapter for WaitingAdapter {
+    async fn connect(&mut self) -> Result<(Box<dyn LinkReader>, Box<dyn LinkWriter>, PeerInfo)> {
+        std::future::pending().await
     }
 }
 
@@ -199,6 +210,20 @@ async fn the_status_has_the_time_of_the_last_received_data() {
     gds.link.close();
     gds.wait_for_link(LinkState::Disconnected).await;
     assert_eq!(last(), json!(second.to_iso()));
+}
+
+/// LNK-22: a link enabled again waits for a connection, and says so before anything connects.
+#[tokio::test]
+async fn a_link_enabled_again_is_disconnected_until_something_connects() {
+    let config = Config { comm: "waits".into(), framing: "length".into(), ..FakeGds::config() };
+    let gds = FakeGds::start_with(&[&TestPlugin::new(false)], empty_dictionary(), config).await.unwrap();
+    assert_eq!(gds.core.status.link(), LinkState::Disconnected);
+    gds.core.link.set_enabled(false);
+    gds.wait_for_link(LinkState::Disabled).await;
+    gds.core.link.set_enabled(true);
+    gds.wait_for_link(LinkState::Disconnected).await;
+    let states: Vec<_> = status_records(&gds).await.iter().map(|s| s["link"].clone()).collect();
+    assert_eq!(states, ["disabled", "disconnected"]);
 }
 
 #[tokio::test(start_paused = true)]
