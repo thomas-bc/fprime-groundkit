@@ -37,6 +37,9 @@ def test_a_sequence_needs_a_file_name_and_known_commands(page, gds):
     # As the Python page: the answer to the request takes the place of the message of the field.
     expect(tab.locator("#sequence-name-error")).to_have_text("Supply filename with .seq suffix")
     tab.locator("#sequence-name").fill("page.seq")
+    # The answer was about the name: it is not left under the toolbar once a name is written.
+    expect(tab.locator("#sequence-name-error")).to_have_count(0)
+    expect(tab.locator("#sequence-error")).to_have_text("")
     # A directory of the flight side; `Ref` runs in a directory of this check, and a command takes 40 characters.
     tab.locator("#sequence-directory").fill(".")
     write("R00:00:00 Not.a.COMMAND\n")
