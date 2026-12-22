@@ -174,6 +174,9 @@ One page, by default `http://127.0.0.1:5000`. Each tab is a plugin.
 
 ### Header
 
+Two rows: the name of the page, `F´ GK`, with the state of the GDS, then the tabs. The tab shown is the
+one filled with orange.
+
 - **Run selector.** `Run N (live)` is what the GDS receives now. An older run of the database can be chosen:
   the page then shows the records and the dictionary of that run, read only. Nothing new arrives and nothing
   can be sent. Uplink, Downlink, Charts, Logs and Sequences work on the live GDS only; in a stored run each says

@@ -83,7 +83,7 @@ body {
 #data-flow[data-flow="on"] { background: var(--good); }
 #stored-run, #notice, #streams-refused { flex: none; padding: 3px 16px; background: var(--warn-lo-bkg); color: var(--on-colour); font-weight: 600; }
 [hidden] { display: none !important; }
-#counters { display: flex; align-items: center; gap: 4px; padding: 0 12px 0 0; white-space: nowrap; font-variant-numeric: tabular-nums; }
+#counters { display: flex; align-items: center; gap: 4px; padding: 0 12px; white-space: nowrap; font-variant-numeric: tabular-nums; }
 #counters span { padding: 0 6px; border-radius: 3px; color: var(--navbar-muted); }
 #counters span.raised { color: var(--on-colour); background: var(--fatal-bkg); font-weight: 600; }
 #counters span.raised[data-counter="WARNING_HI"] { background: var(--warn-hi-bkg); }
