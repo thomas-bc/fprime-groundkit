@@ -23,6 +23,9 @@ pub struct Limits {
     /// How long a client may take to send the header of a request, also of the next request of a connection
     /// it keeps open, and each further part of a request body; then the request ends and the connection is closed.
     pub read: Duration,
+    /// Bytes a second a request body arrives at, at least, counted from its start with `read` to spare: a
+    /// body sent slower, however regularly, ends as an error of the request.
+    pub body_rate: u64,
     /// Connections served at once; one more waits to be accepted.
     pub connections: usize,
     /// Record streams open at once; one more is refused. Fewer than `connections`, so that streams,
@@ -34,7 +37,15 @@ pub struct Limits {
 
 impl Default for Limits {
     fn default() -> Limits {
-        Limits { read: Duration::from_secs(30), connections: 256, streams: 128, stream_send: Duration::from_secs(10) }
+        Limits {
+            read: Duration::from_secs(30),
+            // A 64 MiB upload has 2 h 17 min, a 1 MiB JSON body 2 min 38 s: slower than any link an operator
+            // works over, and one byte at a time no longer holds a connection.
+            body_rate: 8 * 1024,
+            connections: 256,
+            streams: 128,
+            stream_send: Duration::from_secs(10),
+        }
     }
 }
 
@@ -64,7 +75,7 @@ fn application(core: Arc<Core>, limits: Limits) -> Router {
     let served = if core.config.no_page { served } else { served.merge(ui::routes(core.clone())) };
     served
         .layer(DefaultBodyLimit::max(core.config.max_body_bytes))
-        .layer(middleware::from_fn_with_state(limits.read, body_in_time))
+        .layer(middleware::from_fn_with_state(limits, body_in_time))
         .layer(middleware::from_fn_with_state(core, this_server))
         .layer(middleware::from_fn(security_headers))
 }
@@ -214,16 +225,23 @@ fn refusal(request: &Request, config: &groundkit_core::Config) -> Option<String>
     (!same).then(|| format!("the page at {} is not this server", groundkit_core::visible(origin)))
 }
 
-/// A request body that stops arriving for `limit` ends as an error of the request, for every route.
-async fn body_in_time(State(limit): State<Duration>, request: Request, next: Next) -> Response {
-    next.run(request.map(|body| axum::body::Body::new(InTime { body, limit, late: None }))).await
+/// A request body that stops arriving for `Limits::read`, or arrives slower than `Limits::body_rate`,
+/// ends as an error of the request, for every route.
+async fn body_in_time(State(limits): State<Limits>, request: Request, next: Next) -> Response {
+    let in_time = |body| InTime { body, limits, began: None, received: 0, late: None };
+    next.run(request.map(|body| axum::body::Body::new(in_time(body)))).await
 }
 
-/// A body whose every part arrives within `limit`. It is the body it wraps in all else: a route still
-/// reads the size the request announces (`size_hint`) before it reads the content.
+/// A body whose every part arrives within `limits.read` and which, as a whole, arrives at
+/// `limits.body_rate`. It is the body it wraps in all else: a route still reads the size the request
+/// announces (`size_hint`) before it reads the content.
 struct InTime {
     body: axum::body::Body,
-    limit: Duration,
+    limits: Limits,
+    /// When the body was first asked for.
+    began: Option<tokio::time::Instant>,
+    /// Bytes of the body so far.
+    received: u64,
     /// Ends when the part being waited for is late; `None` while no part is waited for.
     late: Option<std::pin::Pin<Box<tokio::time::Sleep>>>,
 }
@@ -238,12 +256,32 @@ impl hyper::body::Body for InTime {
     ) -> std::task::Poll<Option<std::result::Result<hyper::body::Frame<Self::Data>, Self::Error>>> {
         use std::{future::Future, task::Poll};
         let this = &mut *self;
+        let now = tokio::time::Instant::now();
+        let began = *this.began.get_or_insert(now);
+        // When the bytes so far are due at the rate: parts that keep coming do not move it as they like.
+        let due = |received: u64| {
+            let rate = this.limits.body_rate.max(1);
+            began
+                + this.limits.read
+                + Duration::from_secs(received / rate)
+                + Duration::from_nanos(received % rate * 1_000_000_000 / rate)
+        };
+        let slow = || Some(Err(axum::Error::new("the body of the request arrives too slowly")));
         if let Poll::Ready(part) = std::pin::Pin::new(&mut this.body).poll_frame(cx) {
             this.late = None;
+            if let Some(Ok(frame)) = &part {
+                let before = this.received;
+                this.received += frame.data_ref().map_or(0, |data| data.len() as u64);
+                // The part is in time when what came before it was: its own bytes are not asked to be early.
+                if now > due(before) {
+                    return Poll::Ready(slow());
+                }
+            }
             return Poll::Ready(part);
         }
-        let limit = this.limit;
-        let late = this.late.get_or_insert_with(|| Box::pin(tokio::time::sleep(limit)));
+        // A body sent slower than the rate is found at its next part, which comes within `read` or never.
+        let stalled = now + this.limits.read;
+        let late = this.late.get_or_insert_with(|| Box::pin(tokio::time::sleep_until(stalled)));
         late.as_mut().poll(cx).map(|()| Some(Err(axum::Error::new("the body of the request stopped arriving"))))
     }
 

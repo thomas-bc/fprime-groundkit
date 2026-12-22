@@ -17,6 +17,8 @@ First version.
 - `--replay` serves the runs of a database without a link.
   The cursor of a GDS that only serves a database (`--replay`, `--read-only`) is the last record stored of
   its run, so `fprime-gk events --history --no-follow` prints the run.
+- A request body sent slower than 8 KiB a second, however regularly, is refused: slow senders no longer
+  hold the connections of the API.
 - Configuration file `fprime-gk.toml`; `fprime-gk check` prints what would start, and takes `--deployment`,
   `--app` and `--no-app` as `run` does.
 - `run` logs and `check` prints the directory the flight application runs in: the one `fprime-gk` is started from.

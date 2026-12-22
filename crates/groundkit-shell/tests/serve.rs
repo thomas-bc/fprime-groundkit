@@ -42,6 +42,38 @@ async fn a_connection_that_sends_no_whole_request_is_closed() {
     assert!(answer.starts_with("HTTP/1.1 400") && answer.contains("stopped arriving"), "{answer}");
 }
 
+/// Sends `body` as the body of a request, `part` bytes every `every`, until it is sent or refused; the answer.
+async fn drip(address: &str, path: &str, body: &[u8], part: usize, every: Duration) -> String {
+    let mut connection = TcpStream::connect(address).await.unwrap();
+    let header = format!("POST {path} HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\n");
+    connection.write_all(format!("{header}Content-Length: {}\r\n\r\n", body.len()).as_bytes()).await.unwrap();
+    let mut ticks = tokio::time::interval(every);
+    for bytes in body.chunks(part) {
+        ticks.tick().await;
+        // Refused meanwhile: the server has closed its side.
+        if connection.write_all(bytes).await.is_err() {
+            break;
+        }
+    }
+    until_closed(connection).await
+}
+
+#[tokio::test]
+async fn a_body_that_keeps_arriving_too_slowly_is_refused_and_a_long_one_at_the_rate_is_not() {
+    let limits = Limits { read: Duration::from_millis(300), body_rate: 1000, ..Limits::default() };
+    let (_gds, address) = start(limits).await;
+    // A byte every 50 ms never stalls for 300 ms, and is 20 bytes a second.
+    let began = std::time::Instant::now();
+    let answer = drip(&address, "/api/v1/link", &[b' '; 2000], 1, Duration::from_millis(50)).await;
+    assert!(answer.starts_with("HTTP/1.1 400") && answer.contains("arrives too slowly"), "{answer}");
+    assert!(began.elapsed() < Duration::from_secs(5), "refused after {:?}", began.elapsed());
+    // 4,000 bytes a second for a second and a half: longer than `read`, and read to its end.
+    let mut body = vec![b' '; 6000];
+    body.extend_from_slice(b"{\"enabled\": true}");
+    let answer = drip(&address, "/api/v1/link", &body, 200, Duration::from_millis(50)).await;
+    assert!(answer.starts_with("HTTP/1.1 200"), "{answer}");
+}
+
 #[tokio::test]
 async fn a_connection_kept_open_without_a_request_is_closed_when_the_server_stops() {
     let gds = FakeGds::start(&[], empty_dictionary()).await.unwrap();
