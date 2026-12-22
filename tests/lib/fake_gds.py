@@ -31,6 +31,20 @@ def channel(name, text):
             "body": {"name": name, "display_text": text}}
 
 
+def completed(opcode):
+    """The event by which flight software says that the command of `opcode` completed."""
+    answer = event("A.b.OpCodeCompleted", f"Opcode {opcode:#x} completed", "COMMAND")
+    answer["body"]["args"] = {"opcode": opcode}
+    return answer
+
+
+def text_frame(message):
+    """`message` as one WebSocket text frame of a server."""
+    data = json.dumps(message).encode()
+    size = bytes([len(data)]) if len(data) < 126 else b"\x7e" + struct.pack(">H", len(data))
+    return b"\x81" + size + data
+
+
 def named(args):
     """The arguments of a command as its record holds them: by name."""
     return args if isinstance(args, dict) else {f"arg{at}": value for at, value in enumerate(args, 1)}
@@ -39,7 +53,9 @@ def named(args):
 class Fake:
     """`posts` holds (path, body) of every POST, as it arrives. `delay` is how long `/commands` waits
     before it answers. `refuse`, when set, is the message of a 400 answer to `/commands`. With `late`,
-    `/commands` answers with the number of a record that is not stored."""
+    `/commands` answers with the number of a record that is not stored. `answer_first`, when set, is a
+    record `/commands` makes before the one of the send, as when flight software answers before the GDS
+    has numbered what it sent."""
 
     def __init__(self, port, dictionary, version="one", kinds=KINDS, first_seq=1):
         self.port, self.dictionary, self.version, self.kinds = port, dictionary, version, list(kinds)
@@ -48,6 +64,7 @@ class Fake:
         # `stream_refusals`: how many times `/stream` answered so.
         self.fail, self.no_stream, self.stream_refusals = {}, False, 0
         self.late, self.refuse_status = False, 400  # of the answer `refuse` asks for
+        self.answer_first, self.asked = None, {}  # `asked`: the kinds of each open stream
         self.records, self.seq, self.lock = [], first_seq - 1, threading.Lock()
         fake = self
 
@@ -89,10 +106,12 @@ class Fake:
                     self.answer({"seq": str(fake.seq)})
                 elif path == "/records":
                     after, kinds = int(query.get("after_seq", ["-1"])[0]), query.get("kind", [",".join(KINDS)])[0].split(",")
-                    found = [r for r in fake.records if int(r["seq"]) > after and r["kind"] in kinds]
+                    before = int(query.get("before_seq", [str(fake.seq + 1)])[0])
+                    found = [r for r in fake.records if after < int(r["seq"]) < before and r["kind"] in kinds]
                     self.answer({"records": found[:1], "next": None})
                 elif path == "/stream":
-                    if not set(query.get("kind", [""])[0].split(",")) <= set(fake.kinds):
+                    asked = set(query["kind"][0].split(",")) if "kind" in query else set(fake.kinds)
+                    if not asked <= set(fake.kinds):
                         return self.answer({"error": {"message": "unknown kind"}}, 400)
                     accept = base64.b64encode(hashlib.sha1(
                         (self.headers["Sec-WebSocket-Key"] + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").encode()).digest()).decode()
@@ -102,7 +121,9 @@ class Fake:
                     self.send_header("Sec-WebSocket-Accept", accept)
                     with fake.lock:  # listed before `emit` can run: a client that saw the answer misses no record
                         self.end_headers()
+                        self.connection.sendall(text_frame({"type": "live", "seq": query.get("after_seq", ["0"])[0]}))
                         fake.streams.append(self.connection)
+                        fake.asked[self.connection] = asked
                         fake.opened += 1
                     try:  # until the client or `stop` closes it
                         while self.connection.recv(4096):
@@ -126,7 +147,9 @@ class Fake:
                         return self.answer({"error": {"message": fake.refuse}}, fake.refuse_status)
                     if fake.late:
                         return self.answer({"seq": str(fake.seq + 1)})
-                    record = fake.emit({"kind": "fprime.command", "raw": "",
+                    if fake.answer_first:
+                        fake.emit(fake.answer_first)
+                    record = fake.emit({"kind": "fprime.command", "raw": "", "id": 16,
                                         "body": {"name": body["name"], "args": named(body["args"]), "opcode": 16, "outcome": "sent",
                                                  "client": self.headers.get("x-groundkit-client", "?")}})
                     return self.answer({"seq": record["seq"]})
@@ -147,11 +170,12 @@ class Fake:
             self.seq += 1
             record = {"seq": str(self.seq), "ground_time": "2026-01-01T00:00:00.000000Z", **record}
             self.records.append(record)
-            data = json.dumps({"type": "record", "record": record}).encode()
-            size = bytes([len(data)]) if len(data) < 126 else b"\x7e" + struct.pack(">H", len(data))
+            data = text_frame({"type": "record", "record": record})
             for stream in list(self.streams):
+                if record["kind"] not in self.asked.get(stream, ()):
+                    continue
                 try:
-                    stream.sendall(b"\x81" + size + data)
+                    stream.sendall(data)
                 except OSError:
                     self.streams.remove(stream)
         return record

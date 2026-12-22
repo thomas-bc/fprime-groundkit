@@ -417,6 +417,8 @@ wrong when something the GDS does not record sends the same command at the same 
 another ground system), or when an earlier send that is still counted was lost and is never answered.
 The outcome is read from a stream opened before the send, so it is found while storage has failed too
 (the record then says `"stored": false`); the earlier sends are counted from what is stored.
+The GDS numbers a send once it is written to the link, so an outcome can have a number before the one of
+its send: the outcomes are read from the last record made before the send, not from the record of the send.
 
 ```
 fprime-gk command-send CdhCore.cmdDisp.CMD_NO_OP
