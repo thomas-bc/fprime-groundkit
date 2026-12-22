@@ -122,7 +122,7 @@ It runs in the directory `fprime-gk run` is started from, which `check` and the 
 it writes are there, and a relative destination of a file uplink is relative to it. Start `fprime-gk run` from
 a directory kept for that.
 What it prints is in `app.log` of the run directory. If it ends, the GDS says so in its log and keeps running.
-Ctrl-C, SIGTERM, SIGHUP (the terminal is closed) or SIGQUIT stops the link, stores what was accepted, then asks the application to end and kills it after 2 s. The whole stop has 5 s: when it is not finished by then (a storage that is slow to write what is left, plugin code that blocks) the GDS exits all the same, kills the application and logs how many records were not written.
+Ctrl-C, SIGTERM, SIGHUP (the terminal is closed) or SIGQUIT stops the link, stores what was accepted, then asks the application to end and kills it after 2 s. The whole stop has 5 s: when it is not finished by then (a storage that is slow to write what is left, plugin code that blocks) the GDS exits all the same, kills the application and logs how many records were not written; it waits half a second more for that line when its log is not read.
 A GDS that a script started in the background (`fprime-gk run ... &`) is started by the shell ignoring SIGINT,
 as any such process is: `kill -INT <pid>` does not stop it. Stop it with SIGTERM (`kill <pid>`), which does
 all of the above.
@@ -313,7 +313,7 @@ redirects to, and nothing is sent again. Give `--url` the address of the GDS its
 
 | Subcommand | Does |
 |---|---|
-| `fprime-gk events`, `fprime-gk channels` | Print events or channel samples as they arrive. `--history` starts with what is stored, `--timeout` waits for one item and exits 1 when none came (`--timeout 0` does not wait: it takes the item from what the GDS already holds, which `--history` includes; a negative value is refused), with `--history --no-follow` it waits for nothing and exits 1 when no stored item matched; `--ids`, `--components` and `--search` filter (`--search` reads the text line, with `--json` too), `--json` prints records, `--list` prints the definitions. |
+| `fprime-gk events`, `fprime-gk channels` | Print events or channel samples as they arrive. They wait for a slow reader (`\| less`) and Ctrl-C ends the command at once. `--history` starts with what is stored, `--timeout` waits for one item and exits 1 when none came (`--timeout 0` does not wait: it takes the item from what the GDS already holds, which `--history` includes; a negative value is refused), with `--history --no-follow` it waits for nothing and exits 1 when no stored item matched; `--ids`, `--components` and `--search` filter (`--search` reads the text line, with `--json` too), `--json` prints records, `--list` prints the definitions. |
 | `fprime-gk commands` | List the commands of the dictionary. |
 | `fprime-gk command-send <name> --arguments ...` | Send a command. A refusal (unknown name, wrong argument, link down) prints the reason on the error output, followed for a known command by its arguments and description, and exits 1. `--dry-run` prints the packet and sends nothing. `--deadline <seconds>` (10 at most, the default) is how long the GDS may take to write the command to the link: past it the command is refused and not sent later. `--wait [seconds]` waits for the outcome, see below. |
 | `fprime-gk send-raw` | Send the bytes of `--hex-string` or `--bin-path` as one packet. Each group of `--hex-string` between spaces is a whole number of bytes (`"0x1 0x2"` is refused). `--bin-path` names a regular file of at most 256 MiB: a pipe or a device is refused, so is `/dev/stdin` unless it is redirected from a file. |
@@ -678,7 +678,12 @@ only when it is finished: no packet is missing and the checksum agrees. What is 
 
 A GDS that is killed removes nothing: the file stays under `.partial/`, where nothing lists it.
 
-The GDS writes its own log to the terminal. The text logs of events, channels and commands are not files: they
+The GDS writes its own log to the terminal (standard error). When nobody reads it (a pipe that is full, a terminal
+stopped with Ctrl-S) the GDS goes on: 10,000 lines wait, the next ones are dropped. The status then has a warning
+and the counter `log_lines_dropped`, and the log says how many lines are missing where they are missing once it is
+read again. A stop gives the reader 1 s to take the last lines.
+
+The text logs of events, channels and commands are not files: they
 are made from the stored records of the live run by the Logs tab and `GET /api/v1/logs/<name>`.
 
 ## Scripting and integration tests

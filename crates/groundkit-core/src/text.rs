@@ -93,13 +93,11 @@ macro_rules! out {
 }
 
 /// `eprintln!` with the control characters of the whole line shown: one call, one line. A standard
-/// error that cannot be written is not a panic: the line is dropped.
+/// error that cannot be written is not a panic: the line is dropped. In `fprime-gk run` it is a line of
+/// the log, which holds nobody up.
 #[macro_export]
 macro_rules! err {
-    ($($arg:tt)*) => {{
-        use ::std::io::Write as _;
-        let _ = writeln!(::std::io::stderr(), "{}", $crate::visible(&format!($($arg)*)));
-    }};
+    ($($arg:tt)*) => { $crate::log_line(format!("{}\n", $crate::visible(&format!($($arg)*)))) };
 }
 
 #[cfg(test)]

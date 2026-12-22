@@ -55,24 +55,21 @@ fn shown_arguments(registry: &Registry, given: &[OsString], error: clap::Error) 
     }
 }
 
-/// The standard error for the log lines: one line per write, its control characters written out.
+/// The log for `tracing`: one line per write, its control characters written out.
 #[derive(Clone, Copy)]
-struct VisibleStderr;
+struct VisibleLog;
 
-impl std::io::Write for VisibleStderr {
+impl std::io::Write for VisibleLog {
     fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
         let text = String::from_utf8_lossy(buf);
         let (line, end) = match text.strip_suffix('\n') {
             Some(line) => (line, "\n"),
             None => (&*text, ""),
         };
-        // A log line that cannot be written (the terminal is gone, the disk of the log file is full) is
-        // dropped: the task that logs keeps running.
-        let _ = std::io::stderr().write_all(format!("{}{end}", groundkit_core::visible(line)).as_bytes());
+        groundkit_core::log_line(format!("{}{end}", groundkit_core::visible(line)));
         Ok(buf.len())
     }
     fn flush(&mut self) -> std::io::Result<()> {
-        let _ = std::io::stderr().flush();
         Ok(())
     }
 }
@@ -447,10 +444,24 @@ fn check(registry: &Registry, config: &Config, app: Option<&Path>) -> Result<Exi
     Ok(ExitCode::SUCCESS)
 }
 
+/// A panic is contained and must not wait for the reader of standard error either: it goes to the log, as the
+/// standard library writes it.
+fn log_panic(panic: &std::panic::PanicHookInfo<'_>) {
+    let thread = std::thread::current();
+    let backtrace = std::backtrace::Backtrace::capture();
+    let backtrace = match backtrace.status() {
+        std::backtrace::BacktraceStatus::Captured => format!("stack backtrace:\n{backtrace}"),
+        _ => String::new(),
+    };
+    groundkit_core::log_line(format!("thread '{}' {panic}\n{backtrace}", thread.name().unwrap_or("<unnamed>")));
+}
+
 /// `fprime-gk run`: the start order of docs/architecture.md, then serve until interrupted.
 fn serve(registry: Registry, config: Config, app: Option<PathBuf>, open: bool) -> Result<ExitCode> {
+    groundkit_core::start_log(std::io::stderr()).map_err(Error::Io)?;
+    std::panic::set_hook(Box::new(log_panic));
     // No colours: the lines hold no escape sequence, of the program or of the data.
-    tracing_subscriber::fmt().with_ansi(false).log_internal_errors(false).with_writer(|| VisibleStderr).init();
+    tracing_subscriber::fmt().with_ansi(false).log_internal_errors(false).with_writer(|| VisibleLog).init();
     let runtime = tokio::runtime::Runtime::new().map_err(Error::Io)?;
     let running = Arc::new(Running::default());
     exit_after_signal(running.clone());
@@ -562,6 +573,7 @@ fn exit_after_signal(running: Arc<Running>) {
             "the stop is not finished {} s after the signal: exiting; {unwritten} records accepted were not written{application}",
             EXIT_AFTER.as_secs()
         );
+        groundkit_core::finish_log(Duration::from_millis(500));
         std::process::exit(1);
     };
     if let Err(e) = std::thread::Builder::new().name("exit-after-signal".into()).spawn(watch) {

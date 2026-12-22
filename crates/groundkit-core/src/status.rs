@@ -133,6 +133,15 @@ impl Status {
                     (name.clone(), value)
                 })
                 .collect();
+            let (mut warnings, mut counters) = (d.warnings.clone(), d.counters.clone());
+            let dropped = crate::log::dropped();
+            if dropped > 0 {
+                let name = crate::log::DROPPED;
+                warnings.push(format!(
+                    "lines of the GDS log were dropped ({name} counts them): standard error is not read, or cannot be written"
+                ));
+                counters.insert(name.to_string(), dropped);
+            }
             json!({
                 "link": {
                     "state": d.link.as_str(),
@@ -148,8 +157,8 @@ impl Status {
                     "free_bytes": d.storage_info.map(|i| i.free_bytes),
                     "low_space": d.storage_info.is_some_and(|i| i.low_space),
                 },
-                "warnings": d.warnings,
-                "counters": d.counters,
+                "warnings": warnings,
+                "counters": counters,
                 "plugins": plugins,
             })
         })

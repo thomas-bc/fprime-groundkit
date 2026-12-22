@@ -11,6 +11,11 @@ First version.
 - `fprime-gk run`: one process holding the flight link, the storage, the HTTP API and the page.
 - A stop that is not finished 5 s after the signal ends the process all the same (plugin code that blocks,
   a storage that is slow): the flight application is killed and the records not written are counted in the log.
+- A standard error that is not read (a full pipe, a terminal stopped with Ctrl-S) no longer holds the GDS nor
+  its stop: 10,000 lines of the log wait for the reader, the next ones are dropped. The log says how many, and
+  `GET /status` has a warning and the counter `log_lines_dropped`.
+- Ctrl-C ends `fprime-gk events`, `channels` and `repl` at once while their output is not read (`| less`); it
+  waited for the reader. The records not printed yet are not printed, and the last line can be cut.
 - `--deployment` finds the dictionary and starts the flight application; `--app`, `--no-app`, `--open`.
 - Adapters `tcp-server`, `tcp-client`, `udp`, `uart`; framing profiles `ccsds`, `ccsds-space-packet`, `fprime`.
 - The `udp` adapter reads its socket in a task of its own and holds up to 16 MiB for the link: a burst of

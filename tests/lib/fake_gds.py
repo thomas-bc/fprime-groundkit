@@ -85,6 +85,8 @@ class Fake:
                     self.answer(fake.dictionary)
                 elif path == "/kinds":
                     self.answer([{"id": kind} for kind in fake.kinds])
+                elif path == "/cursor":
+                    self.answer({"seq": str(fake.seq)})
                 elif path == "/records":
                     after, kinds = int(query.get("after_seq", ["-1"])[0]), query.get("kind", [",".join(KINDS)])[0].split(",")
                     found = [r for r in fake.records if int(r["seq"]) > after and r["kind"] in kinds]
