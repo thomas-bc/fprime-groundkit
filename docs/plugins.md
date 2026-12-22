@@ -177,6 +177,15 @@ log directory of the run: write files under it) and `shutdown`. A handler that p
 `gds.plugin_fault` record and in the status; the rest of the GDS keeps running, which the example shows with a
 note that says `panic`.
 
+Plugin code must not block. A handler and a route are tasks of the runtime that serves the API: one that
+waits (a lock, a blocking read, `std::thread::sleep`, a long computation) without an `.await` holds a thread of
+it, is not stopped by `shutdown`, and cannot be aborted. Use the asynchronous calls of `tokio`, or
+`tokio::task::spawn_blocking` for work that cannot be asynchronous, and end when `ctx.shutdown.cancelled()`
+completes. A decoder and a framing layer are called on the task of the link, between two reads: while one is
+inside a call nothing is received, and the API may stop answering as well, so they compute and return. The GDS
+does not detect a call that blocks; it only bounds the stop: 5 s after the signal the process ends whatever
+still runs, kills the flight application and says how many records were not written.
+
 A handler that reads slower than records arrive is given the stored records it missed again. Records of a
 transient kind are not stored: those it missed are lost to it, which the status says (a warning and the
 counter `subscriber_lagged`).

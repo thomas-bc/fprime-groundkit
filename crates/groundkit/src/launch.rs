@@ -66,6 +66,8 @@ fn not_one(dir: &Path, what: &str, found: &[PathBuf]) -> Error {
 
 /// The flight application, running as a child of the GDS.
 pub struct App {
+    /// For `kill`: the process when it started.
+    pub pid: Option<u32>,
     stop: oneshot::Sender<()>,
     task: JoinHandle<()>,
 }
@@ -88,6 +90,7 @@ impl App {
             .spawn()
             .map_err(at)?;
         tracing::info!(app = %path.display(), ?arguments, "flight application started");
+        let pid = child.id();
         let (stop, stopped) = oneshot::channel();
         let name = path.display().to_string();
         let task = tokio::spawn(async move {
@@ -109,13 +112,20 @@ impl App {
                 }
             }
         });
-        Ok(App { stop, task })
+        Ok(App { pid, stop, task })
     }
 
     /// Ask the application to end and wait until it has, at most `STOP_APP` (LNK-14).
     pub async fn stop(self) {
         let _ = self.stop.send(());
         let _ = self.task.await;
+    }
+}
+
+/// Kill the application at once, from a thread that cannot wait for `App::stop` (LNK-14).
+pub fn kill(pid: u32) {
+    if let Some(pid) = i32::try_from(pid).ok().and_then(rustix::process::Pid::from_raw) {
+        let _ = rustix::process::kill_process(pid, rustix::process::Signal::KILL);
     }
 }
 

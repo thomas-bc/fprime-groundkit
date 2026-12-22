@@ -5,6 +5,7 @@ Usage: check.py <directory of the built binaries> <dictionary> <directory for th
 """
 import json
 import pathlib
+import signal
 import socket
 import struct
 import subprocess
@@ -159,6 +160,73 @@ finally:
         gds.wait(timeout=10)
     except subprocess.TimeoutExpired:
         gds.kill()
+
+# LNK-14: plugin code that blocks for ever does not keep the GDS from ending within 5 s of the signal,
+# nor the flight application from being stopped. The application here is a script that records its
+# process and waits.
+STOP_WITHIN = 5.0
+pathlib.Path(f"{OUT}/blocking").mkdir(parents=True, exist_ok=True)
+application = pathlib.Path(f"{OUT}/blocking/application")
+application.write_text('#!/bin/sh\necho $$ > "$0.pid"\nexec tail -f /dev/null\n')
+application.chmod(0o755)
+pid_file = pathlib.Path(f"{application}.pid")
+
+
+def running(pid):
+    """Whether the process exists and is not a zombie."""
+    try:
+        return pathlib.Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[0] != "Z"
+    except FileNotFoundError:
+        return False
+
+
+def get_and_forget(path):
+    try:
+        urllib.request.urlopen(api + path, timeout=1)
+    except OSError:
+        pass
+
+
+for where, sent in (("handler", signal.SIGTERM), ("route", signal.SIGINT), ("decoder", signal.SIGTERM),
+                    ("framing", signal.SIGINT)):
+    http, link = free_port(), free_port()
+    api = f"http://127.0.0.1:{http}"
+    pid_file.unlink(missing_ok=True)
+    framing = "blocking" if where == "framing" else "fprime"
+    log_file = pathlib.Path(f"{OUT}/blocking/{where}.log")
+    with open(log_file, "w") as log:
+        gds = subprocess.Popen(
+            [f"{BIN}/blocking", "run", "--dictionary", DICTIONARY, "--app", str(application), "--framing", framing,
+             "--blocking-in", where, "--logs", f"{OUT}/blocking/logs-{where}", "--bind", f"127.0.0.1:{http}",
+             "--comm-tcp-address", f"127.0.0.1:{link}"], stdout=log, stderr=log)
+    try:
+        wait_for("the server", lambda: call("/api/v1/version")[0] == 200)
+        child = int(wait_for("the application", lambda: pid_file.exists() and pid_file.read_text().strip()))
+        if where == "route":
+            get_and_forget("/api/v1/blocking")
+        if where in ("decoder", "framing"):
+            with wait_for("the link", lambda: socket.create_connection(("127.0.0.1", link), timeout=5)) as flight:
+                flight.sendall(fprime_frame(struct.pack(">H", 0xB0) + bytes(8)))
+                wait_for("the block", lambda: "blocking\n" in log_file.read_text())
+        else:
+            wait_for("the block", lambda: "blocking\n" in log_file.read_text())
+        began = time.monotonic()
+        gds.send_signal(sent)
+        try:
+            gds.wait(timeout=STOP_WITHIN + 5)
+        except subprocess.TimeoutExpired:
+            pass
+        took = time.monotonic() - began
+        stopped = wait_for("the application to end", lambda: not running(child))
+    finally:
+        gds.kill()
+        gds.wait()
+        if pid_file.exists():
+            subprocess.run(["kill", "-9", pid_file.read_text().strip()], capture_output=True)
+    # 0.5 s over the 5 s of the requirement: the time the system takes to end a process is not the GDS's.
+    assert took <= STOP_WITHIN + 0.5, f"blocking {where}: the GDS ended {took:.1f} s after the signal"
+    assert stopped
+    step(f"plugin code blocking in a {where}: the GDS ended {took:.1f} s after {sent.name}; the application was stopped")
 
 # SEC-6: the value of an option declared secret is in nothing the binary prints, serves or writes.
 SECRET = "s3cret-of-the-station"

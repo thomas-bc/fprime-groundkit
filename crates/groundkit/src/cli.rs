@@ -7,7 +7,8 @@ use groundkit_core::{ApiClient, CliEnv, Config, Core, Dictionary, Error, Registr
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 /// Used when no `--config` is given and the file exists (CLI-1).
 const DEFAULT_CONFIG: &str = "fprime-gk.toml";
@@ -412,7 +413,9 @@ fn serve(registry: Registry, config: Config, app: Option<PathBuf>, open: bool) -
     // No colours: the lines hold no escape sequence, of the program or of the data.
     tracing_subscriber::fmt().with_ansi(false).log_internal_errors(false).with_writer(|| VisibleStderr).init();
     let runtime = tokio::runtime::Runtime::new().map_err(Error::Io)?;
-    runtime.block_on(async {
+    let running = Arc::new(Running::default());
+    exit_after_signal(running.clone());
+    let served = runtime.block_on(async {
         // An old database is shown with the dictionary it was recorded with (STO-5).
         let dictionary = match config.read_only && config.dictionary == Path::new("") {
             true => groundkit_core::stored_dictionary(&registry, &config).await?,
@@ -421,6 +424,7 @@ fn serve(registry: Registry, config: Config, app: Option<PathBuf>, open: bool) -
         // Before the run directory and the storage exist: a refused address leaves nothing behind.
         let listener = groundkit_shell::bind(&config.bind).await?;
         let core = Arc::new(Core::start(registry, config, dictionary).await?);
+        running.set(&running.core, core.clone());
         let what = if core.config.no_page { " (API only, no page)" } else { "" };
         let address = listener.local_addr().map_err(Error::Io)?;
         groundkit_core::err!("listening on http://{address}{what}");
@@ -443,7 +447,10 @@ fn serve(registry: Registry, config: Config, app: Option<PathBuf>, open: bool) -
                 });
                 groundkit_core::err!("application: {} runs in {}", path.display(), app_directory());
                 match App::start(&path, &arguments, core.run_dir.as_deref()) {
-                    Ok(app) => Some(app),
+                    Ok(app) => {
+                        running.set(&running.app, app.pid);
+                        Some(app)
+                    }
                     Err(e) => {
                         core.stop().await?;
                         core.discard_run_dir();
@@ -461,10 +468,56 @@ fn serve(registry: Registry, config: Config, app: Option<PathBuf>, open: bool) -
         let stopped = core.stop().await;
         if let Some(app) = app {
             app.stop().await;
+            // It has ended: its number may be given to another process.
+            running.set(&running.app, None);
         }
         stopped?;
         served.map(|()| ExitCode::SUCCESS)
-    })
+    });
+    // Not `drop`, which waits without limit for a thread that is inside plugin code that blocks.
+    runtime.shutdown_background();
+    served
+}
+
+/// How long after the signal the process ends, whatever still runs (LNK-14).
+const EXIT_AFTER: Duration = Duration::from_secs(5);
+
+/// What `exit_after_signal` needs of a GDS that does not stop.
+#[derive(Default)]
+struct Running {
+    core: Mutex<Option<Arc<Core>>>,
+    app: Mutex<Option<u32>>,
+}
+
+impl Running {
+    fn set<T>(&self, slot: &Mutex<Option<T>>, value: impl Into<Option<T>>) {
+        *slot.lock().unwrap_or_else(|e| e.into_inner()) = value.into();
+    }
+}
+
+/// End the process `EXIT_AFTER` after the signal when the ordinary stop has not: it kills the flight
+/// application and says what was not written (LNK-14). On a thread and a runtime of its own, because
+/// plugin code that blocks can keep the runtime of the GDS from seeing the signal at all.
+fn exit_after_signal(running: Arc<Running>) {
+    let watch = move || {
+        let Ok(runtime) = tokio::runtime::Builder::new_current_thread().enable_all().build() else { return };
+        runtime.block_on(interrupted());
+        std::thread::sleep(EXIT_AFTER);
+        let take = |slot: &Mutex<Option<_>>| slot.lock().unwrap_or_else(|e| e.into_inner()).take();
+        if let Some(pid) = take(&running.app) {
+            crate::launch::kill(pid);
+        }
+        let unwritten =
+            running.core.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map_or(0, |c| c.records.unwritten());
+        tracing::error!(
+            "not stopped {} s after the signal (plugin code that blocks?): exiting; {unwritten} records accepted were not written",
+            EXIT_AFTER.as_secs()
+        );
+        std::process::exit(1);
+    };
+    if let Err(e) = std::thread::Builder::new().name("exit-after-signal".into()).spawn(watch) {
+        tracing::warn!(error = %e, "no thread to end the process when a stop takes too long");
+    }
 }
 
 /// Completes on Ctrl-C or, on Unix, SIGTERM, SIGHUP (the terminal closed) or SIGQUIT.
