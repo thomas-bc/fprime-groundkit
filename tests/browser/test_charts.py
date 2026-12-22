@@ -125,14 +125,17 @@ def test_a_flight_time_that_is_not_the_time_of_day_is_plotted_up_to_its_newest_s
     charts.locator(".chart-channel").nth(1).select_option(f"{array_channel(gds)[1]}.1")
     expect(canvas).to_have_count(2)
     charts.locator("#chart-lock").click()
-    # The clock moves on at each reading here, as it may between the two charts.
+    # The clock moves on at each reading here, as it may between the two charts; each chart is moved in turn.
     views = page.evaluate("""() => { const tab = document.querySelector("charts-tab"), clock = gds.clock.now;
         let tick = clock.call(gds.clock);
         gds.clock.now = () => tick++;
-        tab.view(tab.charts[0], { x: [3730000, 3750000] });
+        const views = [3760000, 0].flatMap((newest, leader) => {
+            const now = newest || tick;
+            tab.view(tab.charts[leader], { x: [now - 30000, now - 10000] });
+            return [...tab.querySelectorAll("canvas")].map((c) => [c.dataset.from - c.dataset.now, c.dataset.to - c.dataset.now]); });
         gds.clock.now = clock;
-        return [...tab.querySelectorAll("canvas")].map((c) => [c.dataset.from - c.dataset.now, c.dataset.to - c.dataset.now]); }""")
-    assert all(abs(low + 30000) < 1 and abs(high + 10000) < 1 for low, high in views) and len(views) == 2, views
+        return views; }""")
+    assert all(abs(low + 30000) < 1 and abs(high + 10000) < 1 for low, high in views) and len(views) == 4, views
     charts.locator(".chart-reset").first.click()
     charts.locator("#chart-lock").click()
     charts.locator(".chart-remove").nth(1).click()

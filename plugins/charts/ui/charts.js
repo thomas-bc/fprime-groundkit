@@ -218,11 +218,11 @@ class ChartsTab extends LitElement {
     }
     this.views.set(chart.id, view);
     this.show(chart, clock, true);
-    if (x && shared) this.follow(chart);
+    if (x && shared) this.follow(chart, clock);
   }
 
   // The other charts take the time range of this one.
-  follow(leader) {
+  follow(leader, clock = this.gds.clock.now()) {
     const drawn = this.drawn.get(leader.id);
     if (!drawn) return;
     const { min, max } = drawn.scales.x;
@@ -231,7 +231,6 @@ class ChartsTab extends LitElement {
       if (chart === leader || !this.drawn.has(chart.id)) continue;
       if (chosen) {
         // Two scrolling charts whose presents differ share the distance to the present, not the times.
-        const clock = this.gds.clock.now();
         const moved = leader.mode === "anchored" || chart.mode === "anchored" ? 0 : this.now(chart, clock) - this.now(leader, clock);
         this.view(chart, { x: [min + moved, max + moved] }, false, clock);
       } else if ((this.views.get(chart.id) || {}).x) {
@@ -439,7 +438,7 @@ class ChartsTab extends LitElement {
     for (const chart of this.charts) if (chart.mode !== "anchored") this.show(chart, now);
     // With `Lock Scale` every chart keeps the time range of the first one.
     const first = this.charts.find((chart) => this.drawn.has(chart.id));
-    if (this.locked && first) this.follow(first);
+    if (this.locked && first) this.follow(first, now);
   }
 
   render() {
