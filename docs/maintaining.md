@@ -28,8 +28,8 @@ what needs a person. What the agent itself follows is [AGENTS.md](../AGENTS.md);
 4. Further direction goes in a comment on the pull request that mentions `@copilot`, by someone with write
    access; gather the remarks in one review rather than several comments, each starts work.
 
-A session on GitHub Actions ends after 59 minutes, whatever is left. `setup`, `fast` and `ref` together take
-about 10 minutes of it with the cache. A task that needs more than one such session is too large: split it.
+A session on GitHub Actions ends after 59 minutes, whatever is left. `setup` takes about 3 minutes of it
+with the cache, before the agent starts; `fast` and `ref` then take about 10 each time it runs both. A task that needs more than one such session is too large: split it.
 
 ## Looking at its pull request
 
@@ -56,8 +56,8 @@ They are set by hand, once; nothing in the tree can set them.
 | Settings, Copilot, Internet access | Firewall on, recommended allowlist on. Custom allowlist: `github.com` (`scripts/fprime.sh` clones `nasa/fprime` and its submodules from it). crates.io, PyPI and the browser of Playwright are in the recommended list |
 | Settings, Copilot | Leave "Require approval for workflow runs" on |
 | Settings, Actions, General | Actions allowed; workflow permissions "Read repository contents" |
-| Settings, Rules (or Branches) | The default branch takes changes by pull request, with the checks `fast`, `msrv` and `ref` required. Do not require an approving review while one person maintains the repository: who asked Copilot for a pull request cannot approve it. A ruleset that restricts who creates branches needs a bypass for Copilot, or it cannot push `copilot/...` |
-| Default branch | `copilot-setup-steps.yml`, `AGENTS.md` and the skills are read from the default branch. After merging a change of the setup workflow, run it once from the Actions tab and see it pass |
+| Settings, Rules | The ruleset of the default branch takes changes by pull request; add "Require status checks to pass" with `fast`, `msrv` and `ref` (`compare` and `deep` do not run on a pull request: never require them). Do not require an approving review while one person maintains the repository: who asked Copilot for a pull request cannot approve it. A ruleset that restricts who creates branches needs a bypass for Copilot, or it cannot push `copilot/...` |
+| Default branch | `copilot-setup-steps.yml`, `AGENTS.md` and the skills are read from the default branch. A merge that changes the setup workflow or `scripts/` runs it on the default branch: see it pass in the Actions tab |
 | Labels | `bug`, which the bug form sets |
 
 The setup takes the Cargo cache that `check.yml` saves on the default branch, and builds `Ref` itself, as
@@ -67,6 +67,9 @@ workspace as well: minutes, within the limit.
 ## What needs a person
 
 - Approving the workflow run, reviewing and merging.
+- The nightly run of `check.yml`: `compare` (against the Python GDS) and `deep` run only there and gate no
+  pull request. `Ref` is built from the `devel` branch of `nasa/fprime`, so a night that fails with no
+  change here is most often a change there: read it before handing over the next issue.
 - Anything outside this repository: `nasa/fprime`, a release, a tag, a setting, a secret.
 - Hardware: a serial port, a radio, flight software other than `Ref` on this machine. Attach the run
   directory to the issue instead; the agent replays `gds.db` and reads `raw.log`.
