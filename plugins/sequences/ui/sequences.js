@@ -85,7 +85,18 @@ class SequencesTab extends LitElement {
     this.editor = CodeMirror(this.field("sequence-editor"), {
       mode: "fprime-sequence", lineNumbers: true, gutters: ["CodeMirror-lint-markers", "CodeMirror-linenumbers"],
       extraKeys: { "Ctrl-Space": "autocomplete" },
-      hintOptions: { hint: (editor) => this.complete(editor), completeSingle: false },
+      hintOptions: {
+        hint: (editor) => this.complete(editor),
+        completeSingle: false,
+        // Enter on the entry that is already written in full ends the line, as with no list.
+        extraKeys: {
+          Enter: (editor, list) => {
+            if (this.chosen !== editor.getRange(list.data.from, list.data.to)) return list.pick();
+            list.close();
+            editor.execCommand("newlineAndIndent");
+          },
+        },
+      },
       lint: { getAnnotations: (text, done) => this.check(text).then(done), async: true, delay: 300 },
     });
     this.editor.on("change", () => { this.built = null; });
@@ -154,7 +165,10 @@ class SequencesTab extends LitElement {
       const values = type.kind === "enum" ? type.constants.map((c) => c.name) : type.kind === "bool" ? ["True", "False"] : [];
       list = values.filter((value) => value.toLowerCase().startsWith(typed));
     }
-    return { list, from: CodeMirror.Pos(cursor.line, word.start), to: cursor };
+    const hints = { list, from: CodeMirror.Pos(cursor.line, word.start), to: cursor };
+    this.chosen = list[0];
+    CodeMirror.on(hints, "select", (entry) => { this.chosen = entry; });
+    return hints;
   }
 
   name() {
