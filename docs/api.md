@@ -190,6 +190,7 @@ A request that fails answers with its HTTP status and
 | 422 | `invalid`, `decode_failed` | A request the dictionary refuses (unknown command, wrong argument); a data product that cannot be decoded |
 | 502 | `send_failed` | The link refused the bytes |
 | 503 | `link_down` | Nothing is connected |
+| 503 | `read_only` | A send or a file transfer asked of a GDS that serves a stored run (`--replay`, `--read-only`): it has no link |
 | 503 | `stopped` | An upload that ends while the GDS stops: the file is not queued |
 | 504 | `not_sent_in_time` | The command could not be written to the link within its deadline: it is dropped, not sent later |
 | 503 | `too_many_streams` | `GET /stream` while 128 streams are open |

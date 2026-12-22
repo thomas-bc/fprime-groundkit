@@ -325,6 +325,11 @@ impl Records {
         }
     }
 
+    /// The storage was opened read-only (`--replay`, `--read-only`): no record is accepted and no link runs.
+    pub fn read_only(&self) -> bool {
+        self.0.options.read_only
+    }
+
     /// Publish a record of the uplink service: it never waits for room in the queue, so
     /// commanding does not wait behind telemetry (LNK-11).
     pub fn publish_uplink(&self, new: NewRecord) -> Result<u64> {

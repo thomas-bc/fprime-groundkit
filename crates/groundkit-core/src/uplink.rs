@@ -10,6 +10,9 @@ use std::time::{Duration, Instant};
 /// The longest a request of `Uplink::send` waits for the link before it is dropped (LNK-25).
 pub const SEND_WITHIN: Duration = Duration::from_secs(10);
 
+/// What a refusal says of a GDS that serves a stored run, before what was refused.
+pub const READ_ONLY: &str = "this GDS replays a stored run (--replay or --read-only) and has no link";
+
 /// Why a send did not happen. The HTTP status of each case is in docs/api.md, "Errors".
 #[derive(Debug, PartialEq, thiserror::Error)]
 pub enum SendError {
@@ -22,6 +25,9 @@ pub enum SendError {
     /// The link is down or disabled; nothing is queued (503, LNK-11).
     #[error("link down")]
     LinkDown,
+    /// The GDS serves a stored run (`--replay`, `--read-only`): it has no link and records nothing (503, STO-12).
+    #[error("{READ_ONLY}: nothing can be sent")]
+    ReadOnly,
     /// The write failed or timed out (502).
     #[error("{0}")]
     Failed(String),
@@ -35,9 +41,11 @@ impl SendError {
     fn outcome(&self) -> &'static str {
         match self {
             SendError::Failed(_) => "failed",
-            SendError::UnknownKind(_) | SendError::Invalid(_) | SendError::LinkDown | SendError::NotInTime(_) => {
-                "rejected"
-            }
+            SendError::UnknownKind(_)
+            | SendError::Invalid(_)
+            | SendError::LinkDown
+            | SendError::ReadOnly
+            | SendError::NotInTime(_) => "rejected",
         }
     }
 }
@@ -94,6 +102,19 @@ impl Uplink {
         }))
     }
 
+    /// The GDS serves a stored run: every send is refused with `SendError::ReadOnly`.
+    pub fn read_only(&self) -> bool {
+        self.0.records.read_only()
+    }
+
+    /// Frame and write one packet, unless the GDS serves a stored run.
+    async fn write(&self, packet: &[u8], meta: &PacketMeta) -> Result<bytes::Bytes, SendError> {
+        if self.read_only() {
+            return Err(SendError::ReadOnly);
+        }
+        self.0.link.write_packet(packet, meta).await.map_err(SendError::from)
+    }
+
     fn encoder(&self, request_kind: &str) -> Result<&Arc<dyn Encoder>, SendError> {
         self.0.encoders.get(request_kind).ok_or_else(|| SendError::UnknownKind(request_kind.to_string()))
     }
@@ -125,12 +146,15 @@ impl Uplink {
         let (encoded, result) = match self.dry_run(request_kind, request) {
             Err(e) => (None, Err(e)),
             Ok(encoded) => {
-                let result = self
-                    .0
-                    .link
-                    .write_packet_within(&encoded.packet, &encoded.meta, asked, within)
-                    .await
-                    .map_err(SendError::from);
+                let result = match self.read_only() {
+                    true => Err(SendError::ReadOnly),
+                    false => self
+                        .0
+                        .link
+                        .write_packet_within(&encoded.packet, &encoded.meta, asked, within)
+                        .await
+                        .map_err(SendError::from),
+                };
                 (Some(encoded), result)
             }
         };
@@ -186,7 +210,7 @@ impl Uplink {
         client: &str,
         keep_raw: bool,
     ) -> Result<u64, SendError> {
-        let result = self.0.link.write_packet(packet, meta).await.map_err(SendError::from);
+        let result = self.write(packet, meta).await;
         let mut body = json!({"length": packet.len(), "client": client});
         match &result {
             Ok(_) => body["outcome"] = json!("sent"),

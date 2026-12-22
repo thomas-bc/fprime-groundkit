@@ -41,6 +41,10 @@ First version.
 - A dictionary with many channels in telemetry packets loads in a time that grows with their number, not
   with its square: 30,000 channels in packets added 2 s to each start of a GDS or of a tool that reads it.
 - `--replay` serves the runs of a database without a link.
+  A send or a file transfer asked of it answers 503 `read_only`, "this GDS replays a stored run", where it
+  answered 503 `link_down` or 507 `no_directory`; `GET /files/downlink` lists and serves the files of
+  `files/downlink` beside the database. `SendError::ReadOnly`, `Uplink::read_only` and `Context::stored_dir`
+  are new for plugins.
   `docs/known-limitations.md` says how long a large database takes to open (21 s for 8.1 GB) and why.
   The cursor of a GDS that only serves a database (`--replay`, `--read-only`) is the last record stored of
   its run, so `fprime-gk events --history --no-follow` prints the run.

@@ -190,7 +190,7 @@ impl Handler for FaultyHandler {
 
 `Context` is what a plugin works with: `dictionary`, `records` (publish, query, latest), `uplink` (send a
 request or a packet), `status` (the state and counters of the plugin, and `link()`, the `LinkState` of the flight link), `config` (its options), `run_dir` (the
-log directory of the run: write files under it) and `shutdown`. To send, a handler calls
+log directory of the run: write files under it), `stored_dir` (of a GDS started with `--replay` or `--read-only`, the directory of the database it serves: read there, never write) and `shutdown`. On such a GDS `ctx.uplink.read_only()` is true and every send is refused with `SendError::ReadOnly`. To send, a handler calls
 `ctx.uplink.send_packet(&packet, &PacketMeta::default(), "my-plugin", true).await`: the encoded packet, the
 metadata for the framing layers, the name recorded as the client, and whether the bytes are kept in the `raw.sent`
 record. It gives the sequence number of that record or a `SendError`, which `?` does not turn into the `Error` of

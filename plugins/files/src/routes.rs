@@ -34,6 +34,17 @@ fn error(status: StatusCode, code: &'static str, message: impl Into<String>) -> 
     ApiError::new(status, code, message)
 }
 
+/// A GDS that replays a stored run transfers nothing: its queue is refused before anything is read or written.
+fn transfers(ctx: &Context) -> Result<(), ApiError> {
+    match ctx.uplink.read_only() {
+        true => {
+            let message = format!("{}: no file can be transferred", groundkit_core::READ_ONLY);
+            Err(error(StatusCode::SERVICE_UNAVAILABLE, "read_only", message))
+        }
+        false => Ok(()),
+    }
+}
+
 fn no_directory(message: String) -> ApiError {
     error(StatusCode::INSUFFICIENT_STORAGE, "no_directory", message)
 }
@@ -231,6 +242,7 @@ async fn staged(
     announced: u64,
     content: &mut BodyDataStream,
 ) -> Result<Json<Value>, ApiError> {
+    transfers(ctx)?;
     let options = shared.options(ctx)?;
     let invalid = |message: String| error(StatusCode::UNPROCESSABLE_ENTITY, "invalid", message);
     let directory = options.uplink_dir().map_err(no_directory)?;
@@ -279,15 +291,17 @@ async fn staged(
 }
 
 /// Pause the queue. The file being sent is canceled.
-async fn pause(Ctx(ctx): Ctx<Context>, Extension(shared): Files) -> Json<Value> {
+async fn pause(Ctx(ctx): Ctx<Context>, Extension(shared): Files) -> Result<Json<Value>, ApiError> {
+    transfers(&ctx)?;
     let mut state = shared.state();
     state.paused = true;
     shared.wake.notify_one();
-    Json(queue_json(&ctx, &shared, &state))
+    Ok(Json(queue_json(&ctx, &shared, &state)))
 }
 
 /// Resume the queue; refused while the link is not connected (FIL-4).
 async fn resume(Ctx(ctx): Ctx<Context>, Extension(shared): Files) -> Result<Json<Value>, ApiError> {
+    transfers(&ctx)?;
     if ctx.status.link() != groundkit_core::LinkState::Connected {
         let message = "the link is not connected: the uplink queue stays paused";
         return Err(error(StatusCode::SERVICE_UNAVAILABLE, "link_down", message));
@@ -302,6 +316,7 @@ async fn resume(Ctx(ctx): Ctx<Context>, Extension(shared): Files) -> Result<Json
 /// no file is being sent, and the index starts again at zero at the end of each file. While a file is being sent
 /// it is refused: the flight side would drop the rest of the file, and the page disables its button then.
 async fn cancel_packet(Ctx(ctx): Ctx<Context>, Extension(shared): Files) -> Result<Json<Value>, ApiError> {
+    transfers(&ctx)?;
     if shared.options(&ctx)?.cfdp.is_some() {
         let message = "no cancel packet with protocol cfdp: cancel the uplink in the queue instead";
         return Err(error(StatusCode::CONFLICT, "conflict", message));
@@ -324,6 +339,7 @@ async fn cancel(
     Extension(shared): Files,
     Path(id): Path<String>,
 ) -> Result<Json<Value>, ApiError> {
+    transfers(&ctx)?;
     let removed = {
         let mut state = shared.state();
         let Some(transfer) = state.uplinks.iter_mut().find(|t| t.id == id) else {

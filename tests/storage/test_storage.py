@@ -169,11 +169,51 @@ def test_kill_restart_changed_dictionary_and_replay(groundkit_bin, ref_bin, dict
         replayed = [r["seq"] for r in gds.records(run="all")]
         assert replayed[:len(everything)] == everything
         assert gds.client.status()["link"]["state"] != "connected"
-        with pytest.raises(ApiError):
+        # A refusal says that this GDS replays a run, not that a link is down.
+        with pytest.raises(ApiError) as refused:
             gds.send(NO_OP)
+        assert (refused.value.status, refused.value.code) == (503, "read_only"), refused.value
+        assert "replays a stored run" in refused.value.message, refused.value
+        sent = gds.cli("command-send", NO_OP, check=False)
+        assert sent.returncode != 0 and "replays a stored run" in sent.stdout + sent.stderr, sent
     finally:
         gds.stop()
     assert digest() == before, "the database changed while it was open read-only"
     # The two files with which SQLite follows a GDS that starts on the database; the log is empty.
     assert sorted(set(os.listdir(out)) - {"gds.db-shm", "gds.db-wal"}) == files, "files were created beside the database"
     assert os.path.getsize(f"{database}-wal") == 0, "a replay wrote to the write-ahead log"
+
+
+def test_a_replay_lists_the_files_of_its_run_and_transfers_none(groundkit_bin, dictionary, out):
+    """A run directory replayed from its `gds.db`: the files the run downlinked are listed and served from
+    `files/downlink` beside it; an upload and the queue are refused as a replay, and nothing is written."""
+    gds = Gds(groundkit_bin, out, dictionary=dictionary)
+    run = gds.run_dir()
+    gds.stop()
+    os.makedirs(f"{run}/files/downlink")
+    with open(f"{run}/files/downlink/kept.bin", "wb") as file:
+        file.write(b"downlinked")
+    with open(f"{out}/up.bin", "wb") as file:
+        file.write(b"to send")
+
+    def tree():
+        # Without the two files with which SQLite follows a GDS that starts on the database.
+        return sorted(os.path.join(at, name) for at, _, names in os.walk(run) for name in names
+                      if name not in ("gds.db-shm", "gds.db-wal"))
+    before = tree()
+    gds = Gds(groundkit_bin, out, "--replay", f"{run}/gds.db")
+    try:
+        assert gds.client.get("files/downlink")["files"] == [{"name": "kept.bin", "size": 10}]
+        assert gds.client.download("kept.bin") == b"downlinked"
+        assert "kept.bin  10 bytes" in gds.cli("files", "list").stdout
+        for path in ("/api/v1/files/uplink?name=up.bin&destination=/tmp/up.bin", "/api/v1/files/uplink/pause",
+                     "/api/v1/files/uplink/resume", "/api/v1/files/uplink/cancel-packet",
+                     "/api/v1/files/uplink/up-1/cancel"):
+            status, body, _ = gds.fetch(path, b"to send", method="POST")
+            error = json.loads(body)["error"]
+            assert (status, error["code"]) == (503, "read_only") and "replays a stored run" in error["message"], (path, body)
+        uplink = gds.cli("file-uplink", f"{out}/up.bin", "/tmp/up.bin", check=False)
+        assert uplink.returncode != 0 and "replays a stored run" in uplink.stdout + uplink.stderr, uplink
+    finally:
+        gds.stop()
+    assert tree() == before, "files of the run directory changed under a replay"

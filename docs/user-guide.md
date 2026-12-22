@@ -674,6 +674,12 @@ a sequence number.
   the dictionary stored with its last run. The page and the API work as on a stored run: no run is labelled
   `(live)`, and Send Command and the tabs of the live GDS (Uplink among them) are not available. Such a tab
   says that there is no live run to choose, and Advanced gives `none (--replay)` as the live run.
+  A command, a raw send, a file upload and the uplink queue are refused with 503 `read_only` and a message that
+  says so: `this GDS replays a stored run (--replay or --read-only) and has no link`; `fprime-gk command-send`
+  and `fprime-gk file-uplink` print it. `fprime-gk files list` and `files download` give the files of
+  `files/downlink` beside the database, which are those the run downlinked when the database is the `gds.db`
+  of a run directory; the transfers of the run are in its `fprime.file.downlink` records, not in that list. With
+  `--database` or `--files-directory` in the run, give the replay the same `--files-directory`.
   A GDS can start on the database while it is replayed: the replay then answers from the file as that GDS
   changes it. For that SQLite makes `gds.db-shm` and an empty `gds.db-wal` beside the database, which a GDS
   that stops on that file when no replay is open removes; `gds.db` itself is not changed. A GDS that stops
