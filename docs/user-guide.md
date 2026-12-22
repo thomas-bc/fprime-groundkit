@@ -269,7 +269,7 @@ is printed after them. With `--json`, `seq` gives the order of arrival.
 | `fprime-gk seqgen <sequence> [output]` | Build the binary of a command sequence. |
 | `fprime-gk prm-write dat <json>`, `fprime-gk prm-write seq <json>` | Write parameter values as a parameter database file or as a sequence that sets them. |
 | `fprime-gk prm-decode <dat>` | Decode a parameter database file (`--format json`, `text` or `csv`). |
-| `fprime-gk dp decode`, `fprime-gk dp validate` | Decode a data product file to JSON; check its header and checksums. |
+| `fprime-gk dp decode`, `fprime-gk dp validate` | Decode a data product file to JSON; check its header and checksums. Without `--dictionary` both read the dictionary of the configuration file; `dp validate` guesses the size of the header when there is none, or with `--guess-size`. |
 | `fprime-gk merge-dictionary <first> <second>` | Merge two dictionaries into one. |
 
 Those that need the dictionary take `--dictionary` (`-d` for `prm-write`, `prm-decode` and `dp`, as in the
