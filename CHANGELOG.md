@@ -520,6 +520,8 @@ First version.
   test log and the item still reaches the other histories. After `teardown()` a search raises `RuntimeError`
   (it returned `None` after its time) and `setup()` again reads records. The reader tries a GDS that does not
   answer for 30 s (`TestApi.RECONNECT_SECONDS`; it gave up after 2 s).
+- `fprime_groundkit`, `TestApi`: `await_data_product` called again for a name waits for the file to be indexed
+  again, and without a name for a product no call returned yet (it returned the first product at once).
 - `fprime_groundkit`, `Client`: a boolean argument read from an event is sent as the boolean (`TypeError`);
   an address that ends with `/api` is taken (`/api/api/v1` was asked); `upload` no longer names a wait for a
   file of the same name, which the GDS never asked for (`wait` is not read).
