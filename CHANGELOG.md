@@ -133,6 +133,8 @@ First version.
 - `Records::unwritten()`: how many records are accepted and not yet written by the storage.
 - HTTP and WebSocket API version 1 under `/api/v1`.
 - `limit=0` of `GET /records` and `/records/latest` answers 400; it gave the default page of 1,000 records.
+- `POST /link` with `{"enabled": true}` on a link that is enabled changes nothing; it closed the connection and
+  opened it again, which paused the uplink queue.
 - `groundkit_params::Param::id` is a `u64` (it was a `u32`): a parameter identifier has the size of
   `FwPrmIdType`, up to 64 bits.
 - `groundkit_dictionary::Type::Enum::constants` holds `i128` values (they were `i64`): a dictionary whose `U64`
