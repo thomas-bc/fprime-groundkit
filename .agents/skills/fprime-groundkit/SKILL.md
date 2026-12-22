@@ -52,10 +52,10 @@ kill <pid>                 # SIGTERM to the GDS: it stops, and the flight softwa
 | Read what already happened | `fprime-gk events --json --history --no-follow` |
 | Current value of a channel | `fprime-gk channels --json --history --no-follow -s <channel name>` (last line) |
 | Wait for the next sample of a channel | `fprime-gk channels --json --timeout 10 -s <channel name>` |
-| Uplink a file and wait for the receipt | `fprime-gk file-uplink <file> <destination path>` |
+| Uplink a file and wait for the receipt | `fprime-gk file-uplink <file> <destination path>` (about 5 kB a second) |
 | Downlink a file | `fprime-gk command-send FileHandling.fileDownlink.SendFile --arguments <source> <destination> --wait` |
 | Downlink a file over CFDP | `fprime-gk command-send FileHandlingCfdp.cfdpManager.SendFile --arguments 0 100 CLASS_1 KEEP 0 <source> <destination>` |
-| List and fetch downlinked files | `fprime-gk files list` (a line per downlink, `finished` when whole), `fprime-gk files download <name>` |
+| List and fetch downlinked files | `fprime-gk files list` (a line per downlink, `finished` when whole), `fprime-gk files download <name>` (the destination name, into the current directory) |
 | Build a command sequence | `fprime-gk seqgen <file.seq> -d <dictionary.json>` (writes `<file>.bin`) |
 | Decode or check a data product | `fprime-gk dp decode -b <file.fdp> -d <dictionary.json>` (writes `<file>.json`), `fprime-gk dp validate -b <file.fdp> -d <dictionary.json>` |
 
@@ -78,7 +78,7 @@ kill <pid>                 # SIGTERM to the GDS: it stops, and the flight softwa
 printf 'R00:00:00 CdhCore.cmdDisp.CMD_NO_OP\nR00:00:01 CdhCore.cmdDisp.CMD_NO_OP_STRING "from a sequence"\n' > demo.seq
 fprime-gk seqgen demo.seq -d <dictionary.json>
 fprime-gk file-uplink demo.bin demo-fsw.bin
-fprime-gk command-send Ref.cmdSeq.CS_RUN --arguments demo-fsw.bin BLOCK --wait    # BLOCK: completed when the sequence ended
+fprime-gk command-send Ref.cmdSeq.CS_RUN --arguments demo-fsw.bin BLOCK --wait    # BLOCK: completed when the sequence ended (`--wait 60` for a long one)
 ```
 
 ## Waiting for the outcome of a command
@@ -94,6 +94,8 @@ These events name the opcode, not the send, and have no `entity`. `--wait` gives
 that is not answered yet the n-th outcome; another sender of the same command at the same time (a sequence,
 another ground system) can make it wrong. By hand: records are numbered (`seq`) and stored before they are
 shown, so note a `seq`, send, then read what follows; do not sleep and hope.
+The sends themselves are the records of kind `fprime.command` (`/api/v1/records?kind=fprime.command`); their
+`outcome` (`sent`, `rejected`, `failed`) is what the GDS did, never the answer of the flight software.
 
 ```sh
 curl -s http://127.0.0.1:5000/api/v1/cursor                         # {"seq":"502","run":1}
@@ -121,7 +123,7 @@ curl -s http://127.0.0.1:5000/api/v1/kinds                            # record k
 ```
 
 - `GET /records` answers `{"records": [...], "next": "<seq>"}`; pass `next` as `after_seq` for the following
-  page. Other parameters: `id`, `text`, `filter=<field>:<op>:<value>`, `run`, `limit`.
+  page (`null` after the last one). Other parameters: `id`, `text`, `filter=<field>:<op>:<value>`, `run`, `limit`.
 - An error is `{"error": {"code", "message"}}`; read `code`. 422 `invalid`: the dictionary refuses the command.
   503 `link_down`: no flight software is connected. 409 `run_changed`: the GDS was restarted, read `/status`
   again.
@@ -132,12 +134,15 @@ from fprime_groundkit import TestApi
 
 with TestApi("http://127.0.0.1:5000") as api:
     api.send_and_assert_command("CdhCore.cmdDisp.CMD_NO_OP", max_delay=5)
-    print(api.await_telemetry("CdhCore.cmdDisp.CommandsDispatched", timeout=10).get_val())
+    print(api.assert_telemetry("CdhCore.cmdDisp.CommandsDispatched", timeout=10).get_val())
 ```
 
 - With pytest installed next to the package, the fixture `groundkit_api` is that object, on the GDS at
   the URL of `$GROUNDKIT_URL` (default `http://127.0.0.1:5000`); nothing is imported or registered. `help(TestApi)` lists
-  the methods, which are those of the test API of `fprime-gds`.
+  the methods, which are those of the test API of `fprime-gds`: `assert_*` fails the test when nothing matches
+  in `timeout`, `await_*` returns `None` instead and asserts nothing. A value is compared for equality; for a
+  condition give a predicate (`from fprime_groundkit import predicates`, `value=predicates.greater_than(3)`).
+  An enumeration constant is its name as text (`"ON"`), in Python and after `--arguments`.
 
 ```python
 def test_no_op(groundkit_api):
@@ -169,8 +174,8 @@ moves it):
 | Message | Cause |
 |---|---|
 | `no GDS answers at http://127.0.0.1:5000/api/v1` | No `fprime-gk run` at that address: start one, or give `--url` |
-| `503 Service Unavailable: link down` | The GDS runs and no flight software is connected: see `app.log`, `/status` |
-| Link `connected`, no event or channel arrives | Read `counters` of `/api/v1/status`. `bytes_discarded` grows: wrong `--framing` (`ccsds`, the default, `ccsds-space-packet` or `fprime`). `kind.gds.decode_error` grows: the dictionary is not the one of this flight software |
+| `503 Service Unavailable: link down` | The GDS runs and no flight software is connected: see `app.log`, `/status`. No `app.log`: the GDS started none, `run` was given neither `--deployment` nor `--app <executable>`. Link error `Connection refused` under `--comm tcp-client`: this flight software connects and does not listen, drop the option |
+| Link `connected`, no event or channel arrives | Read `warnings` and `counters` of `/api/v1/status`. `bytes_discarded` grows, or `bytes_received` grows and `packets_received` does not: wrong `--framing` (`ccsds`, the default, which `check` prints as `ccsds-tm-tc > ccsds-space-packet`; `ccsds-space-packet`; `fprime`). `kind.gds.decode_error` grows: the dictionary is not the one of this flight software (`GET /api/v1/records?kind=gds.decode_error` gives the `reason` of each) |
 | `<name> is not a known command` | Not a full name of the dictionary: `fprime-gk commands --json` |
 | `<name> takes 1 arguments, 0 given` | The arguments follow `--arguments`, in order |
 | `--<option> is an option of fprime-gk run` | That subcommand talks to a running GDS and cannot honour it: drop the option |
