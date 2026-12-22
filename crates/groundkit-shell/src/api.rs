@@ -4,7 +4,7 @@
 use axum::extract::ws::{close_code, CloseFrame, Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{Query as Params, State};
 use axum::http::StatusCode;
-use axum::response::Response;
+use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use base64::Engine;
@@ -151,16 +151,33 @@ async fn cursor(State(core): Shared) -> Json<Value> {
     Json(json!({"seq": core.records.cursor().to_string(), "run": core.run.run}))
 }
 
-fn page(page: Page) -> Json<Value> {
-    let records: Vec<Value> = page.records.iter().map(|r| r.to_json()).collect();
-    Json(json!({"records": records, "next": page.next.map(|seq| seq.to_string())}))
+/// The body of the answer for a page: `{"records": [...], "next": ...}`. Each record is written, then
+/// dropped: the JSON value of one record exists at a time beside the text written so far, not a JSON
+/// value of the whole page.
+fn page_text(page: Page) -> Vec<u8> {
+    let written = "a JSON value is written to memory";
+    let mut text = Vec::from(*b"{\"records\":[");
+    for (at, record) in page.records.into_iter().enumerate() {
+        if at > 0 {
+            text.push(b',');
+        }
+        serde_json::to_writer(&mut text, &record.to_json()).expect(written);
+    }
+    text.extend_from_slice(b"],\"next\":");
+    serde_json::to_writer(&mut text, &page.next.map(|seq| seq.to_string())).expect(written);
+    text.push(b'}');
+    text
 }
 
-async fn records(State(core): Shared, Params(params): Pairs) -> Answer {
+fn page(page: Page) -> Response {
+    ([(axum::http::header::CONTENT_TYPE, "application/json")], page_text(page)).into_response()
+}
+
+async fn records(State(core): Shared, Params(params): Pairs) -> Result<Response, ApiError> {
     Ok(page(core.records.query(query(&params)?).await?))
 }
 
-async fn latest(State(core): Shared, Params(params): Pairs) -> Answer {
+async fn latest(State(core): Shared, Params(params): Pairs) -> Result<Response, ApiError> {
     Ok(page(core.records.latest(query(&params)?).await?))
 }
 
