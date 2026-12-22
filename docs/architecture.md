@@ -143,7 +143,8 @@ repeat. A stream client that falls too far behind is told its last `seq` and dis
 A commit that fails or takes more than 2 s puts storage in state `failed`. Records are then broadcast at once
 with `stored: false` and are not kept for a later write. The batch whose commit was slow is still awaited:
 if storage takes it in the end its records are stored although they were delivered with `stored: false`, and
-only what storage did not take is in the gap. One batch at a time is offered to the storage again;
+only what storage did not take is in the gap. The replay of a subscriber that joins meanwhile ends when that
+commit has, so it reads these records from storage or is sent the gap. One batch at a time is offered to the storage again;
 when one is accepted, a `gds.storage_gap` record gives the range that was not stored and a
 `gds.storage_recovered` record follows. This is in the pipeline, so every storage gets it.
 

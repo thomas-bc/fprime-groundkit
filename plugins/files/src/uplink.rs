@@ -576,6 +576,78 @@ mod tests {
         let _ = std::fs::remove_dir_all(&store);
     }
 
+    /// The record kinds the queue reads, and one more for the records that pass meanwhile.
+    struct Kinds;
+
+    impl groundkit_core::Plugin for Kinds {
+        fn manifest(&self) -> groundkit_core::Manifest {
+            groundkit_core::Manifest { name: "events", version: "1", ..Default::default() }
+        }
+        fn register(&self, reg: &mut groundkit_core::Registry) -> groundkit_core::Result<()> {
+            reg.add_kind(groundkit_core::KindSpec::new("fprime.event", "an event"))?;
+            reg.add_kind(groundkit_core::KindSpec::new(super::KIND_UPLINK, "an uplink"))?;
+            reg.add_kind(groundkit_core::KindSpec::new("t.other", "any other record"))
+        }
+    }
+
+    /// A queue that falls behind between two packets reads on from where it subscribed: an event
+    /// stored before that (one of an earlier run, with `--database`) says nothing about its file.
+    #[tokio::test(start_paused = true)]
+    async fn an_upload_is_not_stopped_by_an_event_from_before_the_queue_started() {
+        use crate::{Options, Shared, State, Transfer, TransferState};
+        use groundkit_core::testing::{empty_dictionary, FakeGds};
+        use groundkit_core::{Handler, NewRecord};
+        use std::time::Duration;
+
+        let store = std::env::temp_dir().join(format!("groundkit-files-earlier-event-{}", std::process::id()));
+        std::fs::create_dir_all(store.join("uplink")).unwrap();
+        let shared = std::sync::Arc::new(Shared {
+            state: std::sync::Mutex::new(State::default()),
+            wake: tokio::sync::Notify::new(),
+            default_directory: Some(store.clone()),
+            started: 0,
+        });
+        let id = shared.new_id("up");
+        std::fs::write(store.join("uplink").join(&id), b"hello").unwrap();
+        let mut transfer = Transfer::new(id, TransferState::Queued);
+        (transfer.size, transfer.destination) = (5, "/seq/a.bin".into());
+        // Long enough for the records below to pass between the start packet and the data packet.
+        transfer.cooldown = Some(Duration::from_secs(4));
+        shared.state().uplinks.push(transfer);
+
+        let gds = FakeGds::start(&[&Kinds], empty_dictionary()).await.unwrap();
+        let records = gds.core.records.clone();
+        let fatal = json!({"name": "f.fatalHandler.Stopped", "severity": "FATAL", "display_text": "text", "args": {}});
+        records.publish(NewRecord::new("fprime.event", fatal)).await.unwrap();
+        records.flush().await;
+
+        let options = Options::read(&groundkit_core::PluginConfig::default(), &Some(store.clone())).unwrap();
+        let queue = Box::new(super::UplinkHandler::new(shared.clone(), options));
+        let stream = records.subscribe(queue.subscription(), None);
+        let queue = tokio::spawn(queue.run(gds.context("files"), stream));
+        // The start packet is on the link: the queue waits before the data packet.
+        while gds.link.sent().is_empty() {
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+        // More than a subscriber queue holds.
+        for _ in 0..20_000 {
+            records.publish(NewRecord::new("t.other", json!({}))).await.unwrap();
+        }
+        records.flush().await;
+
+        let ended = || shared.state().uplinks.iter().find(|t| t.ended()).cloned();
+        let ended = loop {
+            match ended() {
+                Some(transfer) => break transfer,
+                None => tokio::time::sleep(Duration::from_millis(100)).await,
+            }
+        };
+        queue.abort();
+        let _ = std::fs::remove_dir_all(&store);
+        assert_eq!(gds.core.status.snapshot()["counters"]["subscriber_lagged"], json!(1));
+        assert_eq!(ended.state, TransferState::Sent, "{:?}", ended.reason);
+    }
+
     #[test]
     fn only_an_event_of_its_own_transaction_ends_an_uplink() {
         use crate::cfdp::seen;
