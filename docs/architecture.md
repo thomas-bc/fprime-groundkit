@@ -171,9 +171,15 @@ send without a record. The record is numbered before the next write can start, s
 once are in the order of their bytes on the link.
 
 One rule holds for every sender, in the link writer: a frame is written whole, or the connection is dropped and
-opened again, with a `status` record that says why. A write that fails, passes its time limit, or is given up
-by its caller part-way (`write abandoned`) all end so: no later frame follows part of one. A file uplink
-that ends with `no progress` while a packet is being written is such a case.
+opened again, with a `status` record that says why. A write that fails or passes its time limit (5 s) ends
+so, and so would one given up by its caller part-way (`write abandoned`; the senders of today all write in a
+task of their own and do not): no later frame follows part of one.
+
+A file uplink that ends with `no progress` while a packet is being written does not give that write up: the
+write goes on to its end. When the receiver takes no byte for the 5 s of a write, it ends as `write timed
+out`: the connection is dropped and the `raw.sent` record of the packet says `failed`. When the receiver
+reads again before that, the packet is written whole and recorded as `sent`, the connection is kept, and the
+uplink stays `failed`; no cancel packet follows it ([known limitations](known-limitations.md#uplink-queue)).
 
 A command sent while the link is down is refused, never queued. File uplink is a handler that owns its queue
 and sends packets with `Uplink::send_packet`; a raw send is recorded as `raw.sent`.
