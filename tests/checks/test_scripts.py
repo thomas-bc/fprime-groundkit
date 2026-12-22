@@ -226,7 +226,7 @@ def test_fprime_sh_installs_again_after_a_pip_that_was_interrupted(out):
     try:
         wait_for("pip to write fprime-util", lambda: tool.exists() or first.poll() is not None, 240)
         assert first.poll() is None, "the test is wrong: the install ended before it could be interrupted"
-        os.killpg(first.pid, signal.SIGINT)
+        os.killpg(first.pid, signal.SIGTERM)
         assert first.wait(timeout=60) != 0, "the test is wrong: the interrupted run exited 0"
     finally:
         if first.poll() is None:
