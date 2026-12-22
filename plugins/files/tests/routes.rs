@@ -226,7 +226,6 @@ async fn an_upload_is_staged_under_a_generated_name_or_refused_with_a_message() 
         "~/n9-escape.bin",
         &"n".repeat(150),
         "n9 escape\u{202e}.bin",
-        "n9\nline.bin",
     ];
     for (at, name) in hostile.iter().enumerate() {
         let destination = format!("n9-{at}.bin");
@@ -252,7 +251,7 @@ async fn an_upload_is_staged_under_a_generated_name_or_refused_with_a_message() 
     let accented = "\u{e9}".repeat(128);
     let long_name = format!("{}.bin", "n".repeat(250));
     let long_source = "n".repeat(256 - staging.to_string_lossy().len() - 1);
-    let refused: [(&[(&str, &str)], &str); 19] = [
+    let refused: [(&[(&str, &str)], &str); 21] = [
         (&[("name", "")], "not a usable file name"),
         (&[("name", "..")], "not a usable file name"),
         (&[("name", ".")], "not a usable file name"),
@@ -261,6 +260,9 @@ async fn an_upload_is_staged_under_a_generated_name_or_refused_with_a_message() 
         (&[("name", "nul\0.bin")], "not a usable file name"),
         // The name is the destination in a directory: a control character is refused there.
         (&[("name", "line\n.bin"), ("directory", "")], "destination path holds a control character"),
+        // The name is also the end of the source path of the start packet, whatever the destination.
+        (&[("name", "a\nb\x1b[2J.bin"), ("destination", "/ok.bin")], "source path holds a control character"),
+        (&[("name", "a.bin"), ("destination", "/ok.bin"), ("store", "s\x07")], "source path holds a control character"),
         (&[("name", "a.bin")], "no destination on the spacecraft is given"),
         (&[("name", "a.bin"), ("destination", "d\0.bin")], "destination path holds a control character"),
         (&[("name", "a.bin"), ("destination", "d\x1f.bin")], "destination path holds a control character"),
@@ -903,10 +905,11 @@ async fn a_cancel_and_a_pause_do_not_wait_for_the_cooldown() {
     assert_eq!((&queue["cooldown"], &queue["max_cooldown"]), (&json!(60.0), &json!(60.0)));
     assert_eq!(server.post("/uplink/resume").await.0, 200);
     assert_eq!(server.upload(&[("name", "e.bin"), ("destination", "e"), ("cooldown", "0")], &[7; 600]).await.0, 200);
-    wait_for!("e.bin to be sent", (server.uplink("e.bin").await["done"] == 600).then_some(()));
+    wait_for!("e.bin to be sent", Some(server.uplink("e.bin").await).filter(|t| !t["ended"].is_null()).map(|_| ()));
+    // Every packet of it has left: nothing is left to cancel.
     assert_eq!(
         server.post(&format!("/uplink/{}/cancel", server.uplink("e.bin").await["id"].as_str().unwrap())).await.0,
-        200
+        409
     );
     assert_eq!(server.post("/uplink/pause").await.0, 200);
     let (status, message) = server.upload(&[("name", "c.bin"), ("destination", "c"), ("cooldown", "60.5")], b"x").await;
@@ -992,6 +995,26 @@ async fn a_start_packet_the_flight_side_warns_about_and_accepts_does_not_fail_th
     let ended = server.ended("a.bin").await;
     assert_eq!(ended["state"], "finished", "{ended}");
     assert_eq!(server.types(), [vec![0], vec![1; 5000usize.div_ceil(256)], vec![2]].concat());
+    server.healthy();
+}
+
+/// Once its last packet is sent an uplink cannot be canceled: the cancel is refused and says so, and the
+/// uplink ends by the answer of the flight side as if nothing had been asked.
+#[tokio::test]
+async fn a_cancel_after_the_last_packet_is_refused() {
+    let server = Server::start("cancel-late", &[("cooldown", "0")]).await;
+    let (_, queued) = server.upload(&[("name", "late.bin"), ("destination", "/late.bin")], &[1; 10]).await;
+    wait_for!("the uplink to wait for its answer", {
+        let waiting = server.uplink("late.bin").await;
+        (waiting["state"] == "transferring" && !waiting["ended"].is_null()).then_some(())
+    });
+    let (status, answer) = server.post(&format!("/uplink/{}/cancel", queued["id"].as_str().unwrap())).await;
+    assert_eq!(status, 409, "{answer}");
+    let message = answer["error"]["message"].as_str().unwrap();
+    assert!(message.contains("every packet is sent"), "{message}");
+    let ended = server.ended("late.bin").await;
+    assert_eq!(ended["state"], "sent", "{ended}");
+    assert_eq!(server.types(), [0, 1, 2], "a packet followed the end packet");
     server.healthy();
 }
 
