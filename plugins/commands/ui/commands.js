@@ -54,18 +54,13 @@ function lineText(type, state) {
     case "string": return `"${String(state ?? "").replace(/"/g, '\\"')}"`;
   }
   if (state === null || state === "") return FILL_NEEDED;
-  try {
-    if (type.kind === "float") return String(parseFloat(state));
-    if (type.kind === "bool") {
-      const text = String(state).toLowerCase();
-      return ["true", "yes"].includes(text) ? "true" : ["false", "no"].includes(text) ? "false" : String(state);
-    }
-    if (type.kind !== "integer") return String(state);
-    if (type.bits === 64) return String(BigInt(state));
-    if (type.signed) return String(parseInt(state, 10));
-    const radix = { "0x": 16, "0b": 2, "0o": 8 }[state.slice(0, 2)];
-    return String(radix === 16 ? parseInt(state, 16) : radix ? parseInt(state.slice(2), radix) : parseInt(state, 10));
-  } catch (e) { return FILL_NEEDED; }
+  if (type.kind === "bool") {
+    const text = String(state).toLowerCase();
+    return ["true", "yes"].includes(text) ? "true" : ["false", "no"].includes(text) ? "false" : String(state);
+  }
+  // A number is shown as typed: the GDS reads the text (`0x10`, `1_000`), and the line must not show another
+  // value than the one sent.
+  return String(state).trim() || FILL_NEEDED;
 }
 
 // The tokens of a line: its name and its arguments. A number stays the text that was typed, so an integer
