@@ -3,6 +3,7 @@
 
 use groundkit_core::{Error, Result};
 use std::future::Future;
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{ExitStatus, Stdio};
 use std::sync::{Arc, Mutex};
@@ -59,13 +60,14 @@ impl Deployment {
         }
     }
 
-    /// The one file of `bin/`. The flight software may write files there (the application run from
-    /// `bin/` saves its parameters beside itself), so this is asked only when the application is started.
+    /// The one executable file of `bin/`: the flight software may write others there (the application run
+    /// from `bin/` saves its parameters beside itself). Asked only when the application is started.
     pub fn app(&self) -> Result<PathBuf> {
         let dir = self.root.join("bin");
-        let apps: Vec<PathBuf> = entries(&dir).into_iter().filter(|path| path.is_file()).collect();
+        let apps: Vec<PathBuf> = entries(&dir).into_iter().filter(|path| is_executable(path)).collect();
         match apps.as_slice() {
             [app] => Ok(app.clone()),
+            [] => Err(not_one(&dir, "no executable file; give --app, or --no-app", &apps)),
             _ => Err(not_one(&dir, "not exactly one application; give --app, or --no-app", &apps)),
         }
     }
@@ -117,6 +119,10 @@ impl Deployment {
             ))),
         }
     }
+}
+
+fn is_executable(path: &Path) -> bool {
+    path.metadata().is_ok_and(|file| file.is_file() && file.permissions().mode() & 0o111 != 0)
 }
 
 fn entries(dir: &Path) -> Vec<PathBuf> {
@@ -273,7 +279,11 @@ mod tests {
         for file in files {
             let path = dir.join(file);
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-            std::fs::write(path, "").unwrap();
+            std::fs::write(&path, "").unwrap();
+            // An application of `bin/` is executable, a file it wrote there (`PrmDb.dat`) is not.
+            if path.parent().unwrap().ends_with("bin") && path.extension().is_none() {
+                std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+            }
         }
         dir
     }
@@ -310,11 +320,22 @@ mod tests {
         assert!(dictionaries.dictionary().unwrap_err().to_string().contains("give --dictionary"));
     }
 
+    /// The application run from `bin/` saves its parameters there: only an executable file is an application.
+    #[test]
+    fn a_file_the_application_wrote_beside_itself_is_not_an_application() {
+        let written = scratch("written", &["dict/ADictionary.json", "bin/A", "bin/PrmDb.dat", "bin/DpCat/state.dat"]);
+        assert_eq!(Deployment::find(&written).unwrap().app().unwrap(), written.join("bin/A"));
+        // A copy that lost its permissions: the message says what is looked for.
+        let lost = scratch("lost", &["dict/ADictionary.json", "bin/A.dat"]);
+        let error = Deployment::find(&lost).unwrap().app().unwrap_err().to_string();
+        assert!(error.contains("no executable file; give --app, or --no-app"), "{error}");
+    }
+
     /// Each of the two is looked for only when it is used: `--no-app` and `--app` with a `bin/` of
-    /// several files, `--dictionary` with a `dict/` of several dictionaries.
+    /// several applications, `--dictionary` with a `dict/` of several dictionaries.
     #[test]
     fn what_is_given_by_another_option_is_not_looked_for() {
-        let apps = scratch("apps-unused", &["dict/ADictionary.json", "bin/A", "bin/PrmDb.dat"]);
+        let apps = scratch("apps-unused", &["dict/ADictionary.json", "bin/A", "bin/A-tool"]);
         assert_eq!(Deployment::find(&apps).unwrap().dictionary().unwrap(), apps.join("dict/ADictionary.json"));
         let dictionaries = scratch("dictionaries-unused", &["dict/ADictionary.json", "dict/BDictionary.json", "bin/A"]);
         assert_eq!(Deployment::find(&dictionaries).unwrap().app().unwrap(), dictionaries.join("bin/A"));

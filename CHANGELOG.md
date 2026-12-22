@@ -17,6 +17,7 @@ First version.
 - Ctrl-C ends `fprime-gk events`, `channels` and `repl` at once while their output is not read (`| less`); it
   waited for the reader. The records not printed yet are not printed, and the last line can be cut.
 - `--deployment` finds the dictionary and starts the flight application; `--app`, `--no-app`, `--open`.
+  Only an executable file of `bin/` is an application: a `PrmDb.dat` saved there no longer refuses the deployment.
 - `fprime-gk run` and `check` without a dictionary find the deployment of the F Prime project they are
   started in, under `build-artifacts`; when none or several fit, the error names what was found.
 - Adapters `tcp-server`, `tcp-client`, `udp`, `uart`; framing profiles `ccsds`, `ccsds-space-packet`, `fprime`.
