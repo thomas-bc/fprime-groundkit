@@ -54,6 +54,9 @@ First version.
   `docs/known-limitations.md` says what follows from that order: what the application wrote stays when storage
   then refuses the database, and the application runs unread while a large database is opened.
 - A failing decoder, handler, adapter or storage is reported and contained; the rest keeps running.
+- A database replaced or removed during a run no longer leaves its write-ahead log for the next database of
+  that name, which lost its own records to it: `<file>-wal` and `<file>-shm` are renamed to
+  `<file>.lost-run-<run>-wal` and `-shm`, and the storage failure names them.
 - A run directory, a database or a raw log removed, renamed or replaced during a run is reported: storage is
   `failed` in the status and records are marked as not stored, where they were lost while the status said `ok`.
   A storage failure of any cause is now also listed in the `warnings` of the status, until the GDS stops.
