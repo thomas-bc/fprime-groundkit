@@ -128,3 +128,29 @@ def test_dp_decode_reads_the_dictionary_as_the_other_subcommands_do(groundkit_bi
     with open(f"{out}/fprime-gk.toml", "w") as file:
         file.write('dictionary = "none.json"\n')
     assert decode("over.json", after=["-d", dictionary]) == expected
+
+
+def test_dp_validate_reads_the_dictionary_of_the_configuration_file(groundkit_bin, out):
+    fixtures = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "fixtures", "dp", "test_dp_data"))
+    dictionary, product = f"{fixtures}/dictionary_ref.json", f"{fixtures}/DpDemoUncompressed.fdp"
+
+    def validate(*more):
+        command = [groundkit_bin, "dp", "validate", "-v", "-b", product, *more]
+        return subprocess.run(command, capture_output=True, text=True, cwd=out, timeout=20)
+
+    def configure(path):
+        with open(f"{out}/fprime-gk.toml", "w") as file:
+            file.write(f'dictionary = "{path}"\n')
+    guessed, calculated = "Valid checksum found with header size 61\nValidation OK!\n", "Calculated a header size of 61\nValidation OK!\n"
+    assert (validate().returncode, validate().stdout) == (0, guessed)
+    assert validate("-d", dictionary).stdout == calculated
+    configure(dictionary)
+    assert (validate().returncode, validate().stdout) == (0, calculated)
+    # The size is still guessed on request, or given; the dictionary of the file is then not read.
+    assert validate("-g").stdout == guessed
+    configure("none.json")
+    assert validate("-g").stdout == guessed and validate("-s", "61").stdout == "Validation OK!\n"
+    # The dictionary of the command line is the one read: the one of the file here does not exist.
+    assert validate("-d", dictionary).stdout == calculated
+    missing = validate()
+    assert missing.returncode == 1 and "none.json" in missing.stderr, missing

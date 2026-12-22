@@ -73,6 +73,8 @@ First version.
 - `file-uplink` and `files upload` need a destination, and their usage says so: without one they exit 2 as
   any wrong usage. A refusal, a failed or unconfirmed uplink and a time-out are printed on the error output,
   exit 1; the standard output keeps the progress and the receipt.
+- `dp validate` without `--dictionary` reads the dictionary of the configuration file, as `dp decode` does;
+  `--guess-size` or `--header-size` keep it unread.
 - `file-uplink` names the receipt event of the protocol in use when an uplink is not confirmed:
   `no 'FileReceived' event received`, or `no 'RxFileTransferCompleted' event received` over CFDP, where it
   follows the state of its own transfer.

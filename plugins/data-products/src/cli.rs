@@ -50,7 +50,11 @@ impl Subcommand for DpCommand {
             .about("Validate a data product")
             .args_override_self(true)
             .arg(value("bin-file", 'b', "Path to input data product binary file (.fdp)").required(true))
-            .arg(value("dictionary", 'd', "Path to F Prime JSON Dictionary"))
+            .arg(value(
+                "dictionary",
+                'd',
+                "Path to F Prime JSON Dictionary [default: the one of the configuration file]",
+            ))
             .arg(
                 value("header-size", 's', "Use the provided value as the header size for the data product")
                     .value_parser(groundkit_core::clap::value_parser!(i64))
@@ -72,9 +76,9 @@ impl Subcommand for DpCommand {
 
     fn run(&self, args: &ArgMatches, env: &CliEnv) -> Result<ExitCode> {
         let max_bytes = env.config.plugin(PLUGIN).parse_optional(OPTION_MAX_BYTES)?;
+        let configured = env.config.dictionary.to_str().filter(|path| !path.is_empty());
         let outcome = match args.subcommand() {
             Some(("decode", args)) => {
-                let configured = env.config.dictionary.to_str().filter(|path| !path.is_empty());
                 let Some(dictionary) = text(args, "dictionary").or(configured) else {
                     groundkit_core::err!("fprime-gk: error: `fprime-gk dp decode` needs a dictionary: give --dictionary, or set `dictionary` in fprime-gk.toml");
                     return Ok(ExitCode::from(2));
@@ -87,7 +91,7 @@ impl Subcommand for DpCommand {
                     groundkit_core::err!("fprime-gk: error: --data-products-max-bytes is an option of `fprime-gk dp decode`; `fprime-gk dp validate` cannot honour it");
                     return Ok(ExitCode::from(2));
                 }
-                run_validate(args)
+                run_validate(args, configured)
             }
             _ => unreachable!("clap requires a subcommand"),
         };
@@ -244,10 +248,13 @@ fn run_decode(args: &ArgMatches, dictionary: &str, max_bytes: u64) -> std::resul
     Ok(if failures > 0 { ExitCode::FAILURE } else { ExitCode::SUCCESS })
 }
 
-fn run_validate(args: &ArgMatches) -> std::result::Result<ExitCode, Stop> {
+/// `configured` is the dictionary of the configuration file: read when the command line names none and
+/// neither gives the size of the header nor asks to guess it.
+fn run_validate(args: &ArgMatches, configured: Option<&str>) -> std::result::Result<ExitCode, Stop> {
     let header_size = args.get_one::<i64>("header-size").copied().unwrap_or(0);
     let bin_file = text(args, "bin-file").expect("required");
-    let dict = match text(args, "dictionary") {
+    let configured = configured.filter(|_| header_size <= 0 && !args.get_flag("guess-size"));
+    let dict = match text(args, "dictionary").or(configured) {
         Some(path) => Some(DpDictionary::load(path).map_err(|e| Stop::Failure(format!("error: {e}")))?),
         None => None,
     };

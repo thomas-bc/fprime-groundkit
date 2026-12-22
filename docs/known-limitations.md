@@ -55,11 +55,6 @@ What `fprime-gk` 0.1.0 does not do. Differences from the Python GDS that are del
   (`Value <n> out of range!`), which does not name the packet type.
 - `GET /commands/definitions`, `/events/definitions` and `/channels/definitions` give no argument types.
 
-## Command line
-
-- `fprime-gk dp validate` reads a dictionary given with `--dictionary` only, not the one of the configuration
-  file: without one it guesses the size of the header.
-
 ## Uplink bursts
 
 The uplink has no flow control. A file leaves one packet every `--files-cooldown` seconds (0.05) and a command
