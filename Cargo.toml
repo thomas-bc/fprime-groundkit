@@ -34,7 +34,7 @@ ratatui = { version = "0.30", default-features = false, features = ["crossterm"]
 reqwest = { version = "0.13", default-features = false, features = ["json", "query"] }
 rusqlite = { version = "0.44", features = ["bundled"] }
 rustix = "1"
-rustyline = { version = "17", default-features = false, features = ["custom-bindings", "with-file-history"] }
+rustyline = { version = "19", default-features = false, features = ["custom-bindings", "with-file-history"] }
 serde = { version = "1", features = ["derive"] }
 # float_roundtrip: a number read back from stored JSON is the number written.
 serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
