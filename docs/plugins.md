@@ -424,7 +424,7 @@ impl Adapter for Udp {
 
 `warning`, which an adapter may define, is shown in the status and the log: the stock adapters say there that
 their address is reached from other machines. `app_arguments`, which an adapter may define, gives the arguments with which a flight application started by
-`--app` on this machine reaches it; the `tcp-server` adapter does. `LinkReader::read` appends to a buffer and returns 0 when the link closed; `LinkWriter::write` sends bytes. The
+`--app` on this machine reaches it; the `tcp-server` and `tcp-client` adapters do. `LinkReader::read` appends to a buffer and returns 0 when the link closed; `LinkWriter::write` sends bytes. The
 core calls `connect` again every second after a failure or a closed link. When the adapter cannot be built, or
 panics, the core builds it again after a delay that doubles from 1 s to 30 s. `--comm udp` selects it. [`plugins/comm-udp`](../plugins/comm-udp/src/lib.rs) is the shortest
 stock adapter.

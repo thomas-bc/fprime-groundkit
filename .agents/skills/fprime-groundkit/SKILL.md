@@ -22,6 +22,9 @@ kill <pid>                 # SIGTERM to the GDS: it stops, and the flight softwa
 - `--deployment` takes the build artefact directory of a deployment (it holds `dict/` and `bin/`). For flight
   software started separately: `fprime-gk run --dictionary <dictionary.json> --no-page`; the GDS listens for it
   on `127.0.0.1:50000`.
+- Flight software that listens instead of connecting (its `app.log` says it failed to listen on the port
+  while the link stays `disconnected`): add `--comm tcp-client`. The GDS then connects to `--comm-tcp-address`,
+  and gives the application it starts that address as `-a <host> -p <port>` in both cases.
 - `fprime-gk check --deployment <directory>` starts nothing and prints what `run` would start: the dictionary,
   the application and the directory it would run in. `-d` is `--dictionary` wherever one is taken.
 - `--no-page` serves the API without the web page. The GDS writes its own messages to stderr, not to a file.

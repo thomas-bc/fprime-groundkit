@@ -63,6 +63,14 @@ impl Adapter for Client {
         let stream = TcpStream::connect(&self.address).await.map_err(|e| io(&self.address, e))?;
         Ok(halves(stream, self.address.clone()))
     }
+
+    /// `-a <host> -p <port>`, as `fprime-gds --ip-client` gives them: where the application listens is where
+    /// this adapter connects.
+    fn app_arguments(&self) -> Option<Vec<String>> {
+        let (host, port) = self.address.rsplit_once(':')?;
+        let host = host.trim_start_matches('[').trim_end_matches(']');
+        Some(vec!["-a".into(), host.into(), "-p".into(), port.into()])
+    }
 }
 
 struct Server {

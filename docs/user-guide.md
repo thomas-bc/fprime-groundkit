@@ -107,7 +107,8 @@ API, `--comm-tcp-address` or `--comm-udp-recv-port` for the link.
 ### The flight application
 
 With `--deployment` or `--app` the application is started once the link listens, with
-`-a <host> -p <port>` of `--comm-tcp-address` when the adapter is `tcp-server`, and with no argument otherwise.
+`-a <host> -p <port>` of `--comm-tcp-address` when the adapter is `tcp-server` (the application connects there)
+or `tcp-client` (the application listens there), and with no argument otherwise.
 It runs in the directory `fprime-gk run` is started from, which `check` and the log at startup name: the files
 it writes are there, and a relative destination of a file uplink is relative to it. Start `fprime-gk run` from
 a directory kept for that.
