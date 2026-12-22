@@ -215,7 +215,7 @@ The shell (`crates/groundkit-shell/ui/shell.js`) sets the property `gds` of ever
 | `gds.records.follow(query, callback)` | The records of the run shown, in arrays: with `afterSeq` the stored ones after it, then (when that run is the live one) those that arrive, over a WebSocket opened again after a cut; without it only those that arrive. A kind this GDS does not have is not asked for. Returns the function that ends it |
 | `gds.records.query(query)`, `gds.records.latest(kind)` | One page of history; the current state per identifier or entity |
 | `gds.dictionary`, `gds.types` | The dictionary of the run shown and its type lookup |
-| `gds.run` | `{ number, live }`: the run shown and whether it is the live one |
+| `gds.run` | `{ number, live, replay }`: the run shown, whether it is the live one, and whether the GDS only serves a database (`--replay`) and so has no live run |
 | `gds.status` | The status of the GDS, refreshed every second, with `subscribe(callback)`; a callback that throws is logged in the console and the others are still called |
 | `gds.clock.now()` | The time of the GDS in milliseconds, for what is compared with a ground time: the clock of the browser, corrected by the difference measured from the `/status` answers, about every second |
 | `gds.format` | Shared formatting: times, identifiers, values, ages, the table filter |

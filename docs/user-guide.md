@@ -534,7 +534,8 @@ a sequence number.
 - `--storage memory` keeps the records in memory only (`--storage-memory-max-records`).
 - `fprime-gk run --replay <database>` serves the runs of a database with no link and without writing to it, with
   the dictionary stored with its last run. The page and the API work as on a stored run: no run is labelled
-  `(live)`, and Send Command and the tabs of the live GDS (Uplink among them) are not available.
+  `(live)`, and Send Command and the tabs of the live GDS (Uplink among them) are not available. Such a tab
+  says that there is no live run to choose, and Advanced gives `none (--replay)` as the live run.
 
 About the database:
 
