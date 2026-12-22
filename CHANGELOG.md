@@ -184,6 +184,9 @@ First version.
 - `fprime-gk command-send`, `commands`, `events`, `channels`, `send-raw`, `file-uplink`, `files`.
 - `fprime-gk commands`, `events --list`, `channels --list` and a `command-send` of an unknown name read each
   definition of the dictionary once: with 30,000 commands they took 24 s.
+- `command-send`, the prompt and a sequence take a member of an array or a structure in the forms of a value
+  given alone: `"NaN"`, `"Infinity"`, `"-Infinity"`, a number as text. They refused text there.
+- The refusal of an argument that starts with a dash names `--arguments=-x`; it named `-- -x`, which is refused.
 - `fprime-gk command-send --wait [seconds]` waits for the completion or error event of the command and exits
   0 or 1 by it. The event names the opcode only, so sends of one command are answered in order. A name that is not known lists first the one command it is the end of.
 - `command-send --wait` opens its streams before it sends: it reports the outcome while storage has failed
@@ -248,6 +251,9 @@ First version.
   use the numbers of records already delivered. The numbers of a run that follows a killed one start higher.
 - `Records::unwritten()`: how many records are accepted and not yet written by the storage.
 - HTTP and WebSocket API version 1 under `/api/v1`.
+- `POST /commands`: the JSON text of an array or a structure takes each member as a JSON value does, as a
+  number or as text. An integer beyond 64 bits given as a number is refused as out of range; the message
+  was `is not an integer`.
 - `limit=0` of `GET /records` and `/records/latest` answers 400; it gave the default page of 1,000 records.
 - `POST /link` with `{"enabled": true}` on a link that is enabled changes nothing; it closed the connection and
   opened it again, which paused the uplink queue.

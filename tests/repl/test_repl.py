@@ -9,6 +9,7 @@
 
 What the terminal received is kept in `<out>/transcript.txt`.
 """
+import json
 import re
 import signal
 import subprocess
@@ -101,6 +102,18 @@ def session(gds, scid):
         # A command that is sent, after them: it is the only packet since.
         marker = command_send()
         require("the refused commands put nothing on the link", packets(proxy, scid)[before:] == marker, f"{packets(proxy, scid)[before:]}")
+
+        # A structure with members as a record prints them: the packet is the one the API encodes.
+        before, at = len(packets(proxy, scid)), len(terminal.seen)
+        scalars = {member: 0 for member in ("i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "f32", "f64")}
+        scalars.update(f32="-Infinity", f64="NaN", u64="18446744073709551615")
+        name = "Ref.typeDemo.SEND_SCALARS"
+        encoded = gds.client.send_command(name, [scalars], dry_run=True)["packet"].hex()
+        terminal.type(f"cmd {name} '{json.dumps(scalars, separators=(',', ':'))}'\r")
+        require("a structure with NaN and a 64-bit integer as text is sent",
+                terminal.expect(rf"CMD   {re.escape(name)} [^\r\n]*: sent", at), terminal.seen[at:])
+        typed = wait_for("the packet of the structure", lambda: packets(proxy, scid)[before:])
+        require(f"its packet is the one the API encodes: {encoded}", [p[-len(encoded):] for p in typed] == [encoded], f"{typed}")
 
         # Text from flight with escape sequences: Ref returns the argument of CMD_NO_OP_STRING in an event.
         at = len(terminal.seen)

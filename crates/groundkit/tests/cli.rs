@@ -199,6 +199,22 @@ fn the_fprime_gds_yml_of_a_project_is_named_as_not_read_with_the_options_that_do
     assert_eq!(notice(&here, &dir), "");
 }
 
+/// The tip for an argument of a command that starts with a dash names a command line that is accepted.
+#[test]
+fn the_tip_for_an_argument_that_starts_with_a_dash_is_accepted() {
+    let dir = scratch("dash");
+    let send = ["command-send", "T.c.NO_OP", "--url", "http://127.0.0.1:1", "--arguments"];
+    for before in [&[][..], &["first"], &["1", "-5"]] {
+        let (output, _, stderr) = fprime_gk(&[&send[..], before, &["-x"]].concat(), &dir);
+        assert_eq!(output.status.code(), Some(2), "{stderr}");
+        assert!(stderr.contains("use '--arguments=-x'") && !stderr.contains("-- -x"), "{stderr}");
+        // The advised line is read: what fails next is the GDS, which no port 1 holds.
+        let (output, _, stderr) = fprime_gk(&[&send[..], before, &["--arguments=-x"]].concat(), &dir);
+        assert_eq!(output.status.code(), Some(1), "{stderr}");
+        assert!(stderr.contains("no GDS answers"), "{stderr}");
+    }
+}
+
 /// `-d` is `--dictionary` wherever a dictionary is taken, and stays the destination of `files upload`.
 #[test]
 fn the_short_form_of_dictionary_is_d_on_every_subcommand_that_takes_one() {

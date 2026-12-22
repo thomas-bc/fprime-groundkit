@@ -44,8 +44,8 @@ fn shown_arguments(registry: &Registry, given: &[OsString], error: clap::Error) 
     }
     let shown = |arg: &OsString| OsString::from(groundkit_core::visible(&arg.to_string_lossy()).into_owned());
     let args: Vec<OsString> = given.iter().map(shown).collect();
-    match command(registry).try_get_matches_from(args) {
-        Err(again) => again,
+    match command(registry).try_get_matches_from(args.clone()) {
+        Err(again) => dash_value_tip(registry, &args, again),
         // Not the same refusal once visible: the first line of the message alone, on one line.
         _ => {
             let text = error.to_string();
@@ -53,6 +53,29 @@ fn shown_arguments(registry: &Registry, given: &[OsString], error: clap::Error) 
             command(registry).error(error.kind(), line.trim_start_matches("error: "))
         }
     }
+}
+
+/// The refusal of an argument that starts with a dash, with a tip that works when the argument was meant as
+/// a value of `--arguments` before it: `--arguments=VALUE`. The tip of clap, `-- VALUE`, gives the value to
+/// a positional argument. The tip is given only when the command line it names is accepted.
+fn dash_value_tip(registry: &Registry, args: &[OsString], mut error: clap::Error) -> clap::Error {
+    use clap::error::{ContextKind, ContextValue, ErrorKind};
+    let invalid = match error.get(ContextKind::InvalidArg) {
+        Some(ContextValue::String(invalid)) if error.kind() == ErrorKind::UnknownArgument => invalid.clone(),
+        _ => return error,
+    };
+    let Some(at) = args.iter().position(|arg| arg.to_str() == Some(&invalid)) else { return error };
+    // The last option before it; a value between them may start with a dash too, as a negative number does.
+    let before = args[..at].iter().rev().filter_map(|arg| arg.to_str()).find(|arg| arg.starts_with("--"));
+    let option = before.map(|arg| arg.split('=').next().unwrap_or(arg));
+    let Some(option) = option.filter(|option| *option == "--arguments") else { return error };
+    let mut advised = args.to_vec();
+    advised[at] = format!("{option}={invalid}").into();
+    if command(registry).try_get_matches_from(advised).is_ok() {
+        let tip = format!("to pass '{invalid}' as a value, use '{option}={invalid}'");
+        error.insert(ContextKind::Suggested, ContextValue::StyledStrs(vec![tip.into()]));
+    }
+    error
 }
 
 /// The log for `tracing`: one line per write, its control characters written out.

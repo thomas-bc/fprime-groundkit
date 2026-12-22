@@ -72,6 +72,8 @@ Options that do not exist, with the reason:
 | `fprime-merge-dictionary` | `fprime-gk merge-dictionary` |
 | `fprime-dp decode`, `validate` | `fprime-gk dp decode`, `fprime-gk dp validate` |
 | none | `fprime-gk commands`, `fprime-gk repl` ([repl.md](repl.md)), `fprime-gk tui` ([tui.md](tui.md)), `fprime-gk files`, `fprime-gk check` |
+- A member of an array or a structure given as JSON text may be the text of its value (`{"x": "5"}`,
+  `[0.5, "NaN"]`), as a value alone is; the Python GDS refuses text there.
 
 `-d` of `fprime-cli` and `fprime-seqgen` is the deployment; of the `fprime-gk` tools it is `--dictionary`, and there
 is no `--deployment`. The tools that talk to a running GDS need neither.

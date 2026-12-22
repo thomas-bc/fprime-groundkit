@@ -102,6 +102,11 @@ fn invalid_values_are_rejected() {
     reject(&Type::U8, json!(256), "out of range");
     reject(&Type::U8, json!(-1), "out of range");
     reject(&Type::U8, json!(1.5), "not an integer");
+    // A JSON number beyond 64 bits is an integer that no type holds.
+    for ty in [Type::U8, Type::Int { bits: 64, signed: true }, Type::Int { bits: 64, signed: false }] {
+        reject(&ty, json!(18446744073709551616.0), "is out of range for ");
+        reject(&ty, json!(-9223372036854777856.0), "is out of range for ");
+    }
     reject(&Type::Bool, json!(1), "not a boolean");
     // A JSON Boolean is not a number: `true` is not sent as 1.
     reject(&Type::U8, json!(true), "true is not an integer (U8)");
@@ -726,7 +731,8 @@ fn argument_text_is_read_as_the_python_gds_reads_it() {
 }
 
 /// Every number of `fixtures/command-args/json-table.json`, written in the JSON text of a struct or given as
-/// the text of a scalar argument, gives the bytes the Python GDS sends, or is refused.
+/// the text of a scalar argument, gives the bytes the Python GDS sends, or is refused. A member given as
+/// text, which the Python GDS refuses, is taken as that text is alone.
 #[test]
 fn json_numbers_are_read_as_the_python_gds_reads_them() {
     let d = dict();
@@ -743,7 +749,7 @@ fn json_numbers_are_read_as_the_python_gds_reads_them() {
         description: None,
     });
     let scalars = Type::Struct { name: "Ref.ScalarStruct".into(), members: members.to_vec() };
-    let (mut checked, mut refused, mut stricter) = (0, 0, 0);
+    let (mut checked, mut refused, mut stricter, mut as_text) = (0, 0, 0, 0);
     for line in include_str!("../../../fixtures/command-args/json-table.json").lines() {
         let row: Value = serde_json::from_str(line).unwrap();
         let ty = if row["member"].is_null() { scalar(row["type"].as_str().unwrap()) } else { scalars.clone() };
@@ -758,6 +764,13 @@ fn json_numbers_are_read_as_the_python_gds_reads_them() {
         match (&ours, row["bytes"].as_str()) {
             // `-0` is the negative zero here, as `-0.0`.
             (Some(_), Some(_)) if row["text"].as_str().is_some_and(|t| t.contains(": -0,") || t.contains(": -0}")) => {}
+            (Some(ours), None) if member_text(&row).is_some() => {
+                let mut alone = Vec::new();
+                d.encode(&scalar(row["type"].as_str().unwrap()), &member_text(&row).unwrap(), &mut alone).unwrap();
+                let alone = alone.iter().map(|b| format!("{b:02x}")).collect::<String>();
+                assert!(alone.contains(['1', '5']) && ours.contains(&alone), "{} given {}", row["type"], row["text"]);
+                as_text += 1;
+            }
             (Some(ours), theirs) => assert_eq!(Some(ours.as_str()), theirs, "{} given {}", row["type"], row["text"]),
             (None, theirs) => {
                 refused += 1;
@@ -766,29 +779,41 @@ fn json_numbers_are_read_as_the_python_gds_reads_them() {
         }
     }
     assert!(
-        checked == 3500 && refused > 1000 && stricter < 400,
-        "{checked} rows, {refused} refused, {stricter} only here"
+        checked == 3500 && refused > 1000 && stricter < 400 && as_text == 15,
+        "{checked} rows, {refused} refused, {stricter} only here, {as_text} members as text"
     );
 }
 
-/// Inside an array or a struct given as JSON text a number is taken only as a number, and an integer
-/// is exact over the whole range of 64 bits.
+/// The member a row of `json-table.json` writes as text, when it does.
+fn member_text(row: &Value) -> Option<Value> {
+    let given: Value = serde_json::from_str(row["text"].as_str()?).ok()?;
+    given.get(row["member"].as_str()?).filter(|member| member.is_string()).cloned()
+}
+
+/// Inside an array or a struct given as JSON text a member is taken in the forms it has alone, and an
+/// integer is exact over the whole range of 64 bits.
 #[test]
 fn json_text_members_have_the_type_of_the_member() {
     let d = dict();
     let pair = &d.types["T.Pair"];
     let answer = |text: &str| d.encode(pair, &json!(text), &mut Vec::new()).map_err(|e| e.0);
     assert!(answer("[1, 2]").is_ok());
+    // Text is read as it is for an integer given alone.
+    let mut out = Vec::new();
+    d.encode(pair, &json!(r#"[1, "0x2"]"#), &mut out).unwrap();
+    assert_eq!(out, [0, 1, 0, 2]);
+    assert!(answer(r#"[1, "two"]"#).unwrap_err().ends_with(r#""two" is not an integer (U16)"#));
     for (text, found) in [
-        (r#"[1, "2"]"#, "a string"),
         ("[1, 2.0]", "a number with a fraction"),
         ("[1, null]", "null"),
         ("[1, [2]]", "an array"),
-        ("[1, 340282366920938463463374607431768211456]", "a number with a fraction"),
+        ("[1, -0]", "a number with a fraction"),
     ] {
         let error = answer(text).unwrap_err();
         assert!(error.ends_with(&format!("an integer is expected, {found} found")), "{text}: {error}");
     }
+    let error = answer("[1, 340282366920938463463374607431768211456]").unwrap_err();
+    assert!(error.ends_with(" is out of range for U16"), "{error}");
     let wide = Type::Array {
         name: "T.Wide".into(),
         element: Box::new(Type::Int { bits: 64, signed: false }),
@@ -808,6 +833,41 @@ fn json_text_members_have_the_type_of_the_member() {
     d.encode(&narrow, &json!("[-9223372036854775808]"), &mut out).unwrap();
     assert_eq!(out, i64::MIN.to_be_bytes());
     assert!(d.encode(&narrow, &json!("[9223372036854775808]"), &mut Vec::new()).is_err());
+}
+
+/// What the records and the API print for a member is taken back for it: a float that is not finite and
+/// an integer as text, at any depth, with the bytes of the same value given alone.
+#[test]
+fn json_text_members_are_taken_as_the_records_print_them() {
+    let d = dict();
+    let member = |name: &str, ty: Type| Member { name: name.into(), ty, count: None, format: None, description: None };
+    let floats =
+        Type::Array { name: "T.Floats".into(), element: Box::new(Type::Float { bits: 64 }), size: 3, format: None };
+    let inner = Type::Struct {
+        name: "T.Inner".into(),
+        members: vec![member("u64", Type::Int { bits: 64, signed: false }), member("f32", Type::Float { bits: 32 })],
+    };
+    let outer = Type::Struct {
+        name: "T.Outer".into(),
+        members: vec![member("floats", floats), member("inner", inner), member("on", Type::Bool)],
+    };
+    let printed = json!({"floats": ["NaN", "Infinity", "-Infinity"], "inner": {"u64": "18446744073709551615", "f32": "NaN"}, "on": "true"});
+    let mut alone = Vec::new();
+    for value in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+        d.encode(&Type::Float { bits: 64 }, &groundkit_dictionary::float_json(value), &mut alone).unwrap();
+    }
+    d.encode(&Type::Int { bits: 64, signed: false }, &json!("18446744073709551615"), &mut alone).unwrap();
+    d.encode(&Type::Float { bits: 32 }, &json!("NaN"), &mut alone).unwrap();
+    d.encode(&Type::Bool, &json!("true"), &mut alone).unwrap();
+    // As a JSON value (the API) and as JSON text (a command line, the REPL, a sequence).
+    for given in [printed.clone(), json!(printed.to_string())] {
+        let mut out = Vec::new();
+        d.encode(&outer, &given, &mut out).unwrap_or_else(|e| panic!("{given}: {e}"));
+        assert_eq!(out, alone, "{given}");
+    }
+    // Text that is no number is refused as it is alone.
+    let error = d.encode(&outer, &json!(printed.to_string().replace("Infinity", "big")), &mut Vec::new()).unwrap_err();
+    assert!(error.0.contains(r#""big" is not a number (F64)"#), "{error}");
 }
 
 /// `small.json` with other widths for the time base and the time context.

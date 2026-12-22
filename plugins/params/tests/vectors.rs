@@ -276,6 +276,39 @@ fn a_string_that_is_not_utf8_is_named_as_not_written_back() {
     assert_eq!(names, ["c.T"]);
 }
 
+/// A float that is not finite inside an array: the sequence that `seqgen` compiles sets the value of the
+/// `.dat` file.
+#[test]
+fn seqgen_takes_the_sequence_of_an_array_with_floats_that_are_not_finite() {
+    let floats = serde_json::json!({"name": "M.Floats", "kind": "qualifiedIdentifier"});
+    let json = serde_json::json!({
+        "metadata": {},
+        "typeDefinitions": [
+            {"kind": "array", "qualifiedName": "M.Floats", "size": 3, "elementType": {"name": "F64", "kind": "float", "size": 64}}
+        ],
+        "commands": [
+            {"name": "c.GAINS_PRM_SET", "commandKind": "set", "opcode": 1, "formalParams": [{"name": "val", "type": floats}]}
+        ],
+        "events": [], "telemetryChannels": [], "telemetryPacketSets": [],
+        "parameters": [{"name": "c.gains", "id": 1, "type": floats}]
+    });
+    let commands = groundkit_core::Dictionary::parse("test", &json.to_string()).unwrap();
+    let dict = ParamDictionary::from_json("test", json).unwrap();
+    let file = serde_json::json!({"c": {"gains": ["nan", "inf", "-inf"]}});
+    let values = dict.select(&file, false).unwrap();
+    let dat = dict.to_dat(&values).unwrap();
+    let value = [f64::NAN, f64::INFINITY, f64::NEG_INFINITY].map(|v| v.to_bits().to_be_bytes()).concat();
+    assert!(dat.ends_with(&value), "{}", to_hex(&dat));
+    let binary = groundkit_sequences::check(&to_seq(&values, false).unwrap(), &commands, 2, false).unwrap();
+    assert!(binary.windows(value.len()).any(|w| w == value), "{}", to_hex(&binary));
+    // What `prm-decode` prints for the file is taken by `prm-write` too.
+    let decoded = to_json(&dict.from_dat(&dat).unwrap());
+    assert_eq!(decoded["c"]["gains"], serde_json::json!(["NaN", "Infinity", "-Infinity"]));
+    let again = dict.select(&decoded, false).unwrap();
+    assert_eq!(dict.to_dat(&again).unwrap(), dat);
+    assert_eq!(groundkit_sequences::check(&to_seq(&again, false).unwrap(), &commands, 2, false).unwrap(), binary);
+}
+
 #[test]
 fn rejected_values_name_the_parameter() {
     let (dict, _) = every_type();
