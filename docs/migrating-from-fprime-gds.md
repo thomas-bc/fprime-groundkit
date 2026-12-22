@@ -65,7 +65,8 @@ Stricter than the Python tools:
   number with a fraction for an integer is refused and nothing is sent. `command-send` with the link down is an
   error.
 - A sequence with a day the year does not have, a float beyond a double, or two values run together is refused.
-- `dp decode` checks the data checksum before it reads the records.
+- `dp decode` checks the data checksum before it reads the records, and refuses an output that is the
+  product it reads, which `fprime-dp` replaces by its JSON.
 
 Output that differs:
 
