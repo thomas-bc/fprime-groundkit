@@ -1057,7 +1057,7 @@ async fn cfdp_downlinks_with_pdus_lost_reordered_or_wrong_end_as_the_right_file_
         (
             "a name outside the storage",
             vec![metadata(20, 77, "../../../outside.bin"), file_data(20, 0, c), eof(20, &[c])],
-            Some((".._.._.._outside.bin", "finished")),
+            Some(("_.._.._.._outside.bin", "finished")),
             None,
         ),
         (
@@ -1106,7 +1106,7 @@ async fn cfdp_downlinks_with_pdus_lost_reordered_or_wrong_end_as_the_right_file_
     // Only a file that came whole has a name in the directory, and nothing is left of the others.
     let downlink = server.store.join("downlink");
     let expected: Vec<(&str, Vec<u8>)> = vec![
-        (".._.._.._outside.bin", c.to_vec()),
+        ("_.._.._.._outside.bin", c.to_vec()),
         ("cfdp-42-3", whole.concat()),
         ("empty.bin", Vec::new()),
         ("good.bin", whole.concat()),
