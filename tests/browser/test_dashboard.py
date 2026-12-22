@@ -152,6 +152,32 @@ def test_a_command_form_sends_an_array_and_a_structure_argument_typed_as_json(ta
     expect(form.locator("[role=status]")).to_contain_text("not sent: argument choices")
 
 
+def test_a_command_form_sends_an_empty_string(tab):
+    """As Commanding does: the input of a string argument may stay empty; the one of a number may not."""
+    load(tab, "strings.json", json.dumps({"widgets": [
+        {"type": "command", "command": NO_OP_STRING}, {"type": "command", "command": "DataProducts.dpWriter.SET_PROC_OVERRIDE_MASK"}]}))
+    form = tab.locator("gds-widget-command", has=tab.page.locator(f"button[title='{NO_OP_STRING}']"))
+    with tab.page.expect_request(lambda request: request.method == "POST" and "/api/v1/commands" in request.url) as sent:
+        form.locator("button").click()
+    assert sent.value.post_data_json == {"name": NO_OP_STRING, "args": [""]}
+    expect(form.locator("[role=status]")).to_have_text(re.compile(r"^sent \(record \d+\)$"))
+    number = tab.locator("gds-widget-command", has=tab.page.locator("button[title='DataProducts.dpWriter.SET_PROC_OVERRIDE_MASK']"))
+    assert number.locator("input[data-arg]").evaluate("(input) => input.required && !input.form.checkValidity()")
+
+
+def test_a_kept_dashboard_that_is_not_one_is_forgotten_without_a_message(page, tab):
+    """What another version or a hand wrote under the name of the dashboard kept: it was reported at every
+    visit as a file named `undefined` that was not loaded."""
+    for kept in ("7", "[]", '"x"', '{"name": {"a": 1}, "text": "{}"}', '{"name": "d.json"}'):
+        page.evaluate("(kept) => localStorage.setItem('gds.dashboard.definition', kept)", kept)
+        page.reload()
+        page.wait_for_selector("body[data-ready=true]")
+        show(page, "dashboard")
+        expect(tab.locator("#dashboard-name")).to_contain_text("No dashboard loaded")
+        expect(tab.locator("#dashboard-error")).to_have_count(0)
+        assert page.evaluate("() => localStorage.getItem('gds.dashboard.definition')") == "null", kept
+
+
 def test_markup_is_text_and_what_a_definition_names_wrongly_gets_a_box_that_says_so(page, tab):
     """A type no plugin provides and a name the dictionary does not have; the widgets beside them work.
     Close forgets the dashboard."""
