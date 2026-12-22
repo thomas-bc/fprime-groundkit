@@ -161,6 +161,8 @@ First version.
 - `fprime-gk repl` and `fprime-gk tui`.
   `cmd` refuses a line that names a parameter twice (`arg1=a arg1=b`); the last value was sent.
 - `fprime-gk seqgen`, `prm-write`, `prm-decode`, `merge-dictionary`, `dp decode`, `dp validate`.
+- `prm-write` and `prm-decode` take a time that grows with the number of parameters, not with its square:
+  with 30,000 parameters `prm-write` took 3 s more and `prm-decode` 1 s more.
 - `prm-write` and `prm-decode` give the parameter identifier of a `.dat` file the size of `FwPrmIdType` in
   the dictionary, as `Svc::PrmDb` reads it. The Python `fprime-prm-write` and `fprime-prm-decode` differ:
   they always use 4 bytes, so the files are the same only where `FwPrmIdType` has 32 bits (the default).

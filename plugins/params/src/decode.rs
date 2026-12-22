@@ -3,6 +3,7 @@
 use crate::{checksum, Param, ParamDictionary, DELIMITER};
 use groundkit_core::dictionary::Reader;
 use groundkit_core::serde_json::Value;
+use std::collections::HashMap;
 
 fn be(bytes: &[u8]) -> u64 {
     bytes.iter().fold(0, |acc, b| (acc << 8) | u64::from(*b))
@@ -22,6 +23,8 @@ pub(crate) fn from_dat<'a>(
     if file_crc != computed {
         return Err(format!("CRC mismatch: file header has 0x{file_crc:08x}, computed 0x{computed:08x}"));
     }
+    // Among parameters with the same identifier, the last.
+    let by_id: HashMap<u64, &Param> = dict.params.iter().inspect(|_| crate::read()).map(|p| (p.id, p)).collect();
     let mut params = Vec::new();
     // Offsets in messages count from the start of the file.
     let mut offset = 0;
@@ -43,8 +46,7 @@ pub(crate) fn from_dat<'a>(
         let id_size = dict.id_size;
         let id = field(offset, id_size, "parameter ID")?;
         offset += id_size;
-        // Among parameters with the same identifier, the last.
-        let Some(param) = dict.params.iter().rev().find(|p| p.id == id) else {
+        let Some(param) = by_id.get(&id).copied() else {
             return Err(format!("Unknown parameter ID {id} (0x{id:x}) at offset {}", offset - id_size));
         };
         let name = param.full_name();
