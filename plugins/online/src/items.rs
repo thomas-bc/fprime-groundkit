@@ -10,7 +10,7 @@ use groundkit_core::Dictionary;
 pub struct Item {
     pub id: u64,
     pub name: String,
-    /// As decoded: what `--search` reads.
+    /// As decoded: what `--search` reads, whatever is printed.
     text: String,
     /// What is printed: `text` with its control characters written out (`groundkit_core::visible`).
     shown: String,
@@ -34,15 +34,6 @@ impl Item {
     fn new(id: u64, name: String, text: String, json: String) -> Item {
         let shown = groundkit_core::visible(&text).into_owned();
         Item { id, name, text, shown, json }
-    }
-
-    /// What `--search` reads: the JSON, or the text as decoded, before its control characters are written out.
-    pub fn line(&self, json: bool) -> String {
-        if json {
-            self.json.clone()
-        } else {
-            self.text.clone()
-        }
     }
 
     /// What is printed: the JSON as it is, the text with its control characters written out.
@@ -192,10 +183,10 @@ impl Filter {
         }
     }
 
-    pub fn accepts(&self, item: &Item, json: bool) -> bool {
+    pub fn accepts(&self, item: &Item) -> bool {
         (self.ids.is_empty() || self.ids.contains(&i128::from(item.id)))
             && (self.components.is_empty() || self.components.iter().any(|c| c == item.component()))
-            && self.search.as_ref().is_none_or(|s| item.line(json).contains(s.as_str()))
+            && self.search.as_ref().is_none_or(|s| item.text.contains(s.as_str()))
     }
 }
 
@@ -238,12 +229,12 @@ mod tests {
         });
         let item = Item::from_record(&record);
         assert_eq!(
-            item.line(false),
+            item.text,
             "2026-11-21T15:31:48.000643: CdhCore.cmdDisp.OpCodeCompleted (16777217) (2(0)-1795275108:643) COMMAND : Opcode 0x1 completed \u{2028}"
         );
         // The JSON is the record, in ASCII.
-        assert!(item.line(true).is_ascii() && item.line(true).contains("\\u2028"));
-        assert_eq!(groundkit_core::serde_json::from_str::<Value>(&item.line(true)).unwrap(), record);
+        assert!(item.printed(true).is_ascii() && item.printed(true).contains("\\u2028"));
+        assert_eq!(groundkit_core::serde_json::from_str::<Value>(item.printed(true)).unwrap(), record);
     }
 
     #[test]
@@ -252,24 +243,24 @@ mod tests {
             "body": {"name": "a.b.Count", "value": "18446744073709551615", "display_text": "9 m"},
             "flight_time": {"base": 1, "context": 3, "seconds": 12, "microseconds": 5}});
         let item = Item::from_record(&record);
-        assert_eq!(item.line(false), "TB_PROC_TIME: 12.000005s, context=3: a.b.Count (7) (1(3)-12:5) 9 m");
-        assert_eq!(groundkit_core::serde_json::from_str::<Value>(&item.line(true)).unwrap(), record);
+        assert_eq!(item.text, "TB_PROC_TIME: 12.000005s, context=3: a.b.Count (7) (1(3)-12:5) 9 m");
+        assert_eq!(groundkit_core::serde_json::from_str::<Value>(item.printed(true)).unwrap(), record);
     }
 
     #[test]
     fn definitions_are_sorted_by_identifier() {
         let events = events(&dictionary());
         assert_eq!(events.iter().map(|e| e.id).collect::<Vec<_>>(), [1, 2]);
-        assert_eq!(events[1].line(false), "a.b.Second (2) WARNING_HI : Second event");
-        assert_eq!(channels(&dictionary())[0].line(false), "a.b.Count (7) : A count");
+        assert_eq!(events[1].text, "a.b.Second (2) WARNING_HI : Second event");
+        assert_eq!(channels(&dictionary())[0].text, "a.b.Count (7) : A count");
         let commands = commands(&dictionary());
         assert_eq!(commands[0].name, "a.b.STOP");
         assert_eq!(
-            commands[1].line(false),
+            commands[1].text,
             "a.b.GO (16) | Takes 2 arguments.\nDescription: Go\n\tspeed (U8): How fast\n\tmode (a.Mode): --no description--\n"
         );
         assert_eq!(
-            groundkit_core::serde_json::from_str::<Value>(&commands[1].line(true)).unwrap(),
+            groundkit_core::serde_json::from_str::<Value>(commands[1].printed(true)).unwrap(),
             written()["commands"][0]
         );
     }
@@ -277,8 +268,7 @@ mod tests {
     #[test]
     fn filters_combine() {
         let events = events(&dictionary());
-        let accepted =
-            |filter: Filter| events.iter().filter(|e| filter.accepts(e, false)).map(|e| e.id).collect::<Vec<_>>();
+        let accepted = |filter: Filter| events.iter().filter(|e| filter.accepts(e)).map(|e| e.id).collect::<Vec<_>>();
         assert_eq!(accepted(Filter::default()), [1, 2]);
         assert_eq!(accepted(Filter { ids: vec![2, 9], ..Default::default() }), [2]);
         assert_eq!(accepted(Filter { components: vec!["a.c".into()], ..Default::default() }), [1]);

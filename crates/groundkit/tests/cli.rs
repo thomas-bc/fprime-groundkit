@@ -430,3 +430,88 @@ fn skill_prints_the_skill_file_and_names_only_what_the_command_line_has() {
     }
     assert!(named.len() > 8, "the subcommands of the text were not found: {:?}", named.keys());
 }
+
+/// `--search` reads the line as decoded: `--json` changes what is printed, not which items are.
+#[test]
+fn json_output_does_not_change_what_a_search_selects() {
+    let dir = scratch("search");
+    let dictionary = dir.join("search.json");
+    let text = r#"{"metadata": {"deploymentName": "s", "projectVersion": "1", "frameworkVersion": "1",
+        "dictionarySpecVersion": "1"}, "typeDefinitions": [], "constants": [], "commands": [], "parameters": [],
+        "events": [{"name": "c.Said", "severity": "ACTIVITY_HI", "formalParams": [], "id": 1, "format": "said",
+                    "annotation": "café \"q\""},
+                   {"name": "c.Other", "severity": "ACTIVITY_LO", "formalParams": [], "id": 2, "format": "other"}],
+        "telemetryChannels": [], "records": [], "containers": [], "telemetryPacketSets": []}"#;
+    std::fs::write(&dictionary, text).unwrap();
+    let listed = |search: &str, json: &[&str]| {
+        let list = ["events", "--list", "--dictionary", dictionary.to_str().unwrap(), "--search", search];
+        let (output, stdout, stderr) = fprime_gk(&[&list[..], json].concat(), &dir);
+        assert!(output.status.success(), "{stderr}");
+        stdout.lines().count()
+    };
+    // Text that JSON escapes, the name of a JSON key, and text both forms hold.
+    for (search, found) in [("café", 1), ("\"q\"", 1), ("severity", 0), ("c.", 2)] {
+        assert_eq!((listed(search, &[]), listed(search, &["--json"])), (found, found), "{search}");
+    }
+}
+
+/// `send-raw --bin-path` reads a regular file only: a named pipe is refused, not waited on.
+#[cfg(unix)]
+#[test]
+fn send_raw_refuses_a_path_that_is_not_a_regular_file() {
+    use std::process::Stdio;
+    let dir = scratch("pipe");
+    let pipe = dir.join("pipe");
+    let _ = std::fs::remove_file(&pipe);
+    assert!(Command::new("mkfifo").arg(&pipe).status().unwrap().success());
+    // The pipe is held open and never written, as by a program that would feed it later.
+    let _writer = std::fs::OpenOptions::new().read(true).write(true).open(&pipe).unwrap();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_fprime-gk"))
+        .args(["send-raw", "--url", "127.0.0.1:1", "--bin-path", "pipe"])
+        .current_dir(&dir)
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    let ended = loop {
+        match child.try_wait().unwrap() {
+            Some(status) => break Some(status),
+            None if std::time::Instant::now() > deadline => break None,
+            None => std::thread::yield_now(),
+        }
+    };
+    child.kill().ok();
+    let output = child.wait_with_output().unwrap();
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(ended.is_some(), "send-raw did not end on a named pipe");
+    assert_eq!(ended.and_then(|status| status.code()), Some(1), "{stderr}");
+    assert!(stderr.ends_with("nothing was sent: binary file pipe: not a file\n"), "{stderr}");
+}
+
+/// `--timeout` exits 1 when no item matched, with `--no-follow` as without it.
+#[test]
+fn a_timeout_without_a_match_fails_with_no_follow_too() {
+    use std::io::{BufRead, BufReader};
+    let dir = scratch("no-follow");
+    let mut server = Command::new(env!("CARGO_BIN_EXE_fprime-gk"))
+        .args(["run", "--dictionary", DICTIONARY, "--storage", "memory", "--comm-tcp-address", "127.0.0.1:0"])
+        .args(["--no-page", "--bind", "127.0.0.1:0"])
+        .current_dir(&dir)
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut lines = BufReader::new(server.stderr.take().unwrap()).lines().map(Result::unwrap);
+    let listening = lines.find(|line| line.starts_with("listening on http://")).expect("the server started");
+    let address = listening.trim_start_matches("listening on http://").split(' ').next().unwrap().to_string();
+    let ended = |options: &[&str]| {
+        let events = ["events", "--url", &address, "--history", "--search", "no such event"];
+        let (output, stdout, stderr) = fprime_gk(&[&events[..], options].concat(), &dir);
+        (output.status.code(), stdout, stderr)
+    };
+    let results = [ended(&["--timeout", "0"]), ended(&["--no-follow", "--timeout", "0"]), ended(&["--no-follow"])];
+    server.kill().unwrap();
+    server.wait().unwrap();
+    let nothing = |code| (Some(code), String::new(), String::new());
+    assert_eq!(results, [nothing(1), nothing(1), nothing(0)]);
+}
