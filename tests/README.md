@@ -23,6 +23,10 @@ target/test-venv/bin/pytest -c tests/pytest.ini tests/browser/test_commanding.py
   `scripts/check.sh` built. `dictionary` is the dictionary of that `Ref`. `dictionary_kept` is a dictionary
   of `Ref` kept in `fixtures/dictionary/`, for a test that runs no `Ref`: a test that asks for neither
   `ref_bin` nor `dictionary` runs in `fast`.
+- `ref_cfdp_bin`, `dictionary_cfdp`: `Ref` with `Svc.Ccsds.CfdpManager` in place of `FileUplink` and
+  `FileDownlink` (the `FileHandlingCfdp` subtopology over CCSDS framing, CFDP channel 0), which
+  `scripts/build-ref.sh <fprime> target/ref-cfdp cfdp` builds; a test that asks for it is a `ref` test.
+  `fixtures/cfdp/` holds PDUs captured from it.
 - `out`: an empty directory of its own, `target/check/<test file>/<test>`. Everything a test writes goes
   there; `scripts/check.sh` fails when a file is left anywhere else, or a process is left running.
 - `lib/`: the one harness. `lib.gds.Gds` starts `fprime-gk run` on free ports and holds the Python client of
