@@ -62,7 +62,7 @@ body {
 /* Two rows: the name of the page and the state of the GDS, then the tabs. */
 #navbar { display: flex; flex-wrap: wrap; align-items: center; background: var(--navbar); color: var(--navbar-text); font-size: 13px; flex: none; }
 #navbar .brand { padding: 0 16px; font-weight: 700; font-size: 18px; line-height: 36px; white-space: nowrap; }
-#tabs { order: 1; flex: 0 0 100%; display: flex; flex-wrap: wrap; gap: 2px; padding: 4px 8px; border-top: 1px solid rgb(255 255 255 / 0.14); }
+#tabs { flex: 0 0 100%; display: flex; flex-wrap: wrap; gap: 2px; padding: 4px 8px; border-top: 1px solid rgb(255 255 255 / 0.14); }
 #tabs button { height: 30px; border: 0; border-radius: var(--radius); background: none; color: var(--navbar-muted); padding: 0 8px; font-size: 14px; font-weight: 600; }
 #tabs button:hover { background: rgb(255 255 255 / 0.14); color: var(--navbar-text); }
 /* The tab shown, of the page or within a tab, is filled with the highlight. */
