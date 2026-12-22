@@ -505,6 +505,41 @@ async fn the_log_of_a_database_replaced_is_put_aside_and_the_other_database_keep
     assert_eq!(count(), 300);
 }
 
+/// No record may arrive between the replacement and the stop: the log is put aside at the stop as well,
+/// or it would stay beside the other database for the next program to apply.
+#[tokio::test]
+async fn the_log_of_a_database_replaced_is_put_aside_at_the_stop_when_no_record_came_after() {
+    let top = tempfile::tempdir().unwrap();
+    let records = |run: &groundkit_core::RunInfo, count: u64| -> Vec<Record> {
+        (0..count).map(|n| record(run.first_seq + n, run.run)).collect()
+    };
+    let other = top.path().join("other.db");
+    let cfg = StorageConfig { database: Some(other.clone()), ..config(&top) };
+    let storage = make();
+    let run = storage.open(&cfg).await.unwrap();
+    storage.append(&records(&run, 300)).await.unwrap();
+    storage.close().await.unwrap();
+
+    let path = top.path().join("gds.db");
+    let beside = |suffix: &str| PathBuf::from(format!("{}-{suffix}", path.display()));
+    let aside = |suffix: &str| PathBuf::from(format!("{}.lost-run-1-{suffix}", path.display()));
+    let storage = make();
+    let run = storage.open(&config(&top)).await.unwrap();
+    storage.append(&records(&run, 50)).await.unwrap();
+    let log = std::fs::read(beside("wal")).unwrap();
+    std::fs::rename(&other, &path).unwrap();
+    storage.close().await.unwrap();
+    drop(storage);
+
+    for suffix in ["wal", "shm"] {
+        assert!(aside(suffix).exists(), "{suffix}");
+        assert!(!beside(suffix).exists(), "{suffix}");
+    }
+    assert_eq!(std::fs::read(aside("wal")).unwrap(), log);
+    let conn = rusqlite::Connection::open(&path).unwrap();
+    assert_eq!(conn.query_row("SELECT count(*) FROM records", [], |row| row.get::<_, i64>(0)).unwrap(), 300);
+}
+
 /// A database given its name back after its log was put aside is not written to again: a commit would go to
 /// a log that is no longer beside it.
 #[tokio::test]

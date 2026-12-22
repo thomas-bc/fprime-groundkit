@@ -638,7 +638,8 @@ About the database:
 - When the database file alone is no longer at its path and its write-ahead log still is, the log would be
   applied to whatever database is put there. The GDS renames `<file>-wal` and `<file>-shm` to
   `<file>.lost-run-<run>-wal` and `<file>.lost-run-<run>-shm`, deletes nothing, names them in the storage
-  failure, and does not write to that database again in this run, even if it is given its name back.
+  failure, and does not write to that database again in this run, even if it is given its name back. When
+  no record arrives before the GDS stops, it renames them as it stops and names them in the log.
 
 ## Logs and files of a run
 
