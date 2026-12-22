@@ -76,6 +76,8 @@ Output that differs:
 - `dp decode` writes values: a scalar is its value, an array a list, a structure an object, where `fprime-dp`
   wraps each in a description of its type. Type names are FPP names (`U32`).
 - `prm-decode` writes the values in the shape `prm-write` reads.
+- `prm-write` and `prm-decode` give the parameter identifier the size of `FwPrmIdType` in the dictionary; the
+  Python tools always use 4 bytes, which `Svc::PrmDb` reads only where that type has 32 bits.
 - `prm-write seq --save` puts a time tag on each `_PRM_SAVE` line, so the sequence compiles (the Python tool
   leaves these lines without one).
 - `prm-write seq` writes the value of an array or structure parameter as a quoted JSON text, which `seqgen`
