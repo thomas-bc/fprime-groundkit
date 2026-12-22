@@ -1,11 +1,14 @@
 """The Dashboard tab against Ref: the widgets of a definition file, live, and the file last loaded."""
+import base64
 import json
 import re
+import struct
 from pathlib import Path
 
 import pytest
 from playwright.sync_api import expect
 
+from lib.gds import COMMAND
 from lib.process import wait_for
 from pages import COUNTER, HTML, NO_OP, NO_OP_STRING, refuse_once, run, settled, show
 
@@ -119,6 +122,39 @@ def test_a_channels_widget_whose_read_of_the_latest_values_failed_says_so_and_sh
     expect(tab.locator("gds-widget-channels [role=alert]")).to_contain_text("The latest values could not be read (try later)")
     run(gds, NO_OP)
     expect(value(tab, COUNTER)).to_have_text(re.compile(r"^\d+$"))
+
+
+def test_a_number_of_args_that_would_be_sent_as_another_value_is_refused(page, tab, gds):
+    """A JSON number is a double in the page: 9007199254740993 was sent as ...992, and -0.0 as 0.0."""
+    def button(args):
+        return {"type": "command", "command": "Ref.SG1.Settings", "label": "set", "args": args}
+    before = len(gds.records(COMMAND))
+    exact = '"args" of the command Ref.SG1.Settings: '
+    whole = exact + "the whole number 9007199254740992 is beyond 2^53"
+    zero = exact + "-0 loses its sign"
+    for text, said in (
+            ('{"widgets": [{"type": "command", "command": "Ref.SG1.Settings", "args": [9007199254740993, 1, 0, "SINE"]}]}', whole),
+            (json.dumps({"widgets": [button([1, -0.0, 0, "SINE"])]}), zero),
+            (json.dumps({"widgets": [{"type": "box", "widgets": [{"type": "tabs", "tabs": [
+                {"title": "a", "widgets": [button([1, [{"x": -0.0}], 0, "SINE"])]}]}]}]}), zero)):
+        load(tab, "wrong.json", text)
+        expect(tab.locator("#dashboard-error")).to_contain_text("wrong.json was not loaded: " + said)
+        expect(tab.locator("#dashboard-error")).to_contain_text("write it as text")
+        assert tab.locator("#dashboard-widgets").count() == 0
+    # A definition kept by an earlier version of the page is read by the same check.
+    page.evaluate("(text) => localStorage.setItem('gds.dashboard.definition', JSON.stringify({name: 'kept.json', text}))",
+                  json.dumps({"widgets": [button([1, -0.0, 0, "SINE"])]}))
+    page.reload()
+    show(page, "dashboard")
+    expect(tab.locator("#dashboard-error")).to_contain_text("kept.json was not loaded: " + zero)
+    assert tab.locator("#dashboard-widgets").count() == 0
+    assert len(gds.records(COMMAND)) == before
+    # As text they are sent as written, and numbers a double holds are taken as before.
+    load(tab, "right.json", json.dumps({"widgets": [button(["4294967295", "-0.0", 1.5, "SINE"])]}))
+    tab.locator("gds-widget-command button").click()
+    expect(tab.locator("gds-widget-command [role=status]")).to_contain_text("sent (record")
+    sent = gds.records(COMMAND)[-1]
+    assert base64.b64decode(sent["raw"]).endswith(struct.pack(">IffI", 4294967295, -0.0, 1.5, 2)), sent
 
 
 def test_the_dashboard_last_loaded_is_there_in_a_new_page_and_saves_as_the_file(page, tab):
