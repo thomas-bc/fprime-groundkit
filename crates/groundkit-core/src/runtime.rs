@@ -118,7 +118,9 @@ impl Core {
         let raw_log = match &run_dir {
             Some(dir) => {
                 let path = dir.join("raw.log");
-                Some(std::fs::File::create(&path).map_err(|e| refused(at(&path, e)))?)
+                let file = std::fs::File::create(&path).map_err(|e| refused(at(&path, e)))?;
+                let opened = crate::OpenedFile::at(&path).map_err(|e| refused(at(&path, e)))?;
+                Some((file, opened))
             }
             None => None,
         };

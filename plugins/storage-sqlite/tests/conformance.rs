@@ -360,6 +360,56 @@ async fn a_damaged_database_is_refused_by_name_and_left_as_it_is() {
     }
 }
 
+/// SQLite goes on writing to a file that is no longer at its path, and what it commits there is lost
+/// with the file: such a commit is refused, so that the records are reported as not stored (STO-9).
+#[tokio::test]
+async fn a_database_no_longer_at_its_path_takes_no_record() {
+    let top = tempfile::tempdir().unwrap();
+    let (dir, moved) = (top.path().join("run"), top.path().join("moved"));
+    let path = dir.join("gds.db");
+    let opened = || async {
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir(&dir).unwrap();
+        let storage = make();
+        let cfg = StorageConfig { database: Some(path.clone()), ..config(&top) };
+        let run = storage.open(&cfg).await.unwrap();
+        storage.append(&[record(run.first_seq, run.run)]).await.unwrap();
+        (storage, record(run.first_seq + 1, run.run))
+    };
+    let refused = |result: groundkit_core::Result<()>, why: &str| {
+        let said = result.expect_err(why).to_string();
+        assert!(said.contains(path.to_str().unwrap()) && said.contains(why), "{said}");
+    };
+
+    // The directory of the run removed, as by `rm -rf`.
+    let (storage, next) = opened().await;
+    std::fs::remove_dir_all(&dir).unwrap();
+    refused(storage.append(std::slice::from_ref(&next)).await, "removed or renamed");
+    drop(storage);
+
+    // The database alone removed, the files beside it left.
+    let (storage, next) = opened().await;
+    std::fs::remove_file(&path).unwrap();
+    refused(storage.append(std::slice::from_ref(&next)).await, "removed or renamed");
+    drop(storage);
+
+    // Another file put under its name.
+    let (storage, next) = opened().await;
+    std::fs::rename(&path, dir.join("kept")).unwrap();
+    std::fs::write(&path, "").unwrap();
+    refused(storage.append(std::slice::from_ref(&next)).await, "replaced by another");
+    drop(storage);
+
+    // The directory renamed: nothing is stored until it has its name again, and then it holds both records.
+    let (storage, next) = opened().await;
+    std::fs::rename(&dir, &moved).unwrap();
+    refused(storage.append(std::slice::from_ref(&next)).await, "removed or renamed");
+    std::fs::rename(&moved, &dir).unwrap();
+    storage.append(std::slice::from_ref(&next)).await.unwrap();
+    assert_eq!(storage.query(&Query { limit: 10, ..Default::default() }).await.unwrap().records.len(), 2);
+    storage.close().await.unwrap();
+}
+
 #[tokio::test]
 async fn the_status_of_the_store_is_its_size_and_the_room_left() {
     let dir = tempfile::tempdir().unwrap();

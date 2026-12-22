@@ -98,6 +98,10 @@ as failed, and the flight software has to be started again. Measured on `Ref`, o
 - Retention is by run (`--storage-sqlite-keep-runs`), applied at start. There is no size limit: a disk that
   fills is a storage failure, with a warning before it.
 - Records received while storage has failed are shown live and are not stored afterwards.
+- A database or a raw log removed, renamed or replaced during a run is noticed when the next record or the
+  next bytes of the link are written, not before: an idle GDS goes on saying `ok`. Only the database file itself
+  is watched, not the `-wal` and `-shm` files beside it. On a system without device and file numbers (not
+  Unix), a file replaced by another under the same name is not noticed.
 - The text logs are served for the live run only.
 - `raw.log` is not rotated and has no size limit: it grows with the bytes of the link for as long as the run
   lasts (7.4 MB an hour with `Ref` at its default rates, 2 GB for 30 million small packets). When it cannot be

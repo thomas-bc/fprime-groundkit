@@ -53,7 +53,10 @@ struct Shared {
 
 /// The raw log of the run (LNK-7): one line per chunk of bytes received or sent,
 /// `<ground time> <recv|sent> <bytes in hexadecimal>`.
-struct RawLog(std::sync::Mutex<(std::fs::File, Unwritten)>);
+struct RawLog {
+    opened: crate::OpenedFile,
+    log: std::sync::Mutex<(std::fs::File, Unwritten)>,
+}
 
 /// The lines the raw log did not take, said at most once per `Unwritten::EVERY`: a full disk
 /// fails every line, many times a second.
@@ -90,9 +93,10 @@ impl RawLog {
             line.push_str(&format!("{byte:02x}"));
         }
         line.push('\n');
-        let mut log = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        let mut log = self.log.lock().unwrap_or_else(|e| e.into_inner());
         let (file, unwritten) = &mut *log;
-        match file.write_all(line.as_bytes()) {
+        // A line written to a file that is no longer at its path is a line lost.
+        match self.opened.check().and_then(|()| file.write_all(line.as_bytes())) {
             Err(e) => {
                 if let Some(lines) = unwritten.line(std::time::Instant::now()) {
                     tracing::warn!(error = %e, lines, "raw log not written");
@@ -150,7 +154,11 @@ impl Link {
     }
 
     /// A link that also writes every chunk received and sent to `raw_log` (LNK-7).
-    pub fn with_raw_log(layers: Vec<Layer>, status: Status, raw_log: Option<std::fs::File>) -> Link {
+    pub fn with_raw_log(
+        layers: Vec<Layer>,
+        status: Status,
+        raw_log: Option<(std::fs::File, crate::OpenedFile)>,
+    ) -> Link {
         let framers = layers.iter().rev().map(|layer| layer.framer()).collect();
         let max_packet = max_packet(&layers);
         status.set_link(LinkState::Disconnected, None);
@@ -161,7 +169,8 @@ impl Link {
             writer: Mutex::new(None),
             enabled: watch::channel(true).0,
             status,
-            raw_log: raw_log.map(|file| RawLog(std::sync::Mutex::new((file, Unwritten::default())))),
+            raw_log: raw_log
+                .map(|(file, opened)| RawLog { opened, log: std::sync::Mutex::new((file, Unwritten::default())) }),
             reset: watch::channel(0).0,
             records: OnceLock::new(),
             write_timeout_ms: AtomicU64::new(WRITE_TIMEOUT.as_millis() as u64),

@@ -99,6 +99,8 @@ struct Open {
     writer: Option<Mutex<Connection>>,
     readers: Vec<Mutex<Connection>>,
     path: PathBuf,
+    /// The file written to, to notice that it is no longer at `path`; `None` when opened read-only.
+    opened: Option<groundkit_core::OpenedFile>,
     /// Free space below which the status warns (STO-16).
     min_free_bytes: u64,
     kinds: HashMap<String, KindSpec>,
@@ -485,9 +487,11 @@ impl Open {
         let readers =
             readers(&path, || Connection::open_with_flags_and_vfs(&path, OpenFlags::SQLITE_OPEN_READ_ONLY, VFS))?;
         tracing::info!(database = %path.display(), run, first_seq, "sqlite storage open");
+        let opened = Some(groundkit_core::OpenedFile::at(&path).map_err(|e| at(&e))?);
         let open = Open {
             writer: Some(Mutex::new(conn)),
             readers,
+            opened,
             path,
             min_free_bytes: min_free_mb.saturating_mul(1024 * 1024),
             kinds: kinds(cfg),
@@ -533,8 +537,16 @@ impl Open {
             check_tables(&reader, &path, false)?;
             read_runs(&reader)?.pop().ok_or_else(|| at(&"the database holds no run"))?
         };
-        let open =
-            Open { writer: None, readers, path, min_free_bytes: 0, kinds: kinds(cfg), run: last.run, _lock: None };
+        let open = Open {
+            writer: None,
+            readers,
+            path,
+            opened: None,
+            min_free_bytes: 0,
+            kinds: kinds(cfg),
+            run: last.run,
+            _lock: None,
+        };
         Ok((open, last))
     }
 
@@ -564,6 +576,10 @@ impl Open {
     }
 
     fn append(&self, batch: &[Record]) -> Result<()> {
+        // SQLite goes on writing to a file that was removed: a commit there is a record lost.
+        if let Some(opened) = &self.opened {
+            opened.check().map_err(Error::storage)?;
+        }
         let mut conn = self.writer()?;
         let tx = conn.transaction().map_err(sql)?;
         {

@@ -537,6 +537,11 @@ About the database:
 - A record waits for storage at most 2 s. After that storage is `failed` in the status and records are shown
   live, marked as not stored. When a commit succeeds again the state is `ok` and the gap is itself a record,
   listed under Problems in the Advanced tab.
+- A database that is no longer at its path (the run directory or the file removed, renamed, or replaced by
+  another file during the run) is a failed storage too, from the next record on: the status says
+  `failed: <path>: the file was removed or renamed`, the log says so once (as does a warning of the status), and records are shown live, marked
+  as not stored. The GDS neither stops nor makes the file again. The raw log is treated the same way, with
+  the warning `raw log not written`. A directory that is given its name back is written to again.
 
 ## Logs and files of a run
 
