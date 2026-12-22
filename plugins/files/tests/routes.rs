@@ -5,6 +5,7 @@ use groundkit_core::serde_json::{json, Value};
 use groundkit_core::testing::{empty_dictionary, FakeGds};
 use groundkit_core::{Dictionary, KindSpec, Manifest, Plugin, PluginConfig, Registry};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 const FILE_PACKET: u16 = 3;
@@ -42,7 +43,10 @@ impl Server {
     }
 
     async fn start_with(test: &str, options: &[(&str, &str)], dictionary: Dictionary) -> Server {
-        let store = std::env::temp_dir().join(format!("groundkit-files-{test}-{}", std::process::id()));
+        // The tests of this file run at once in one process: the number keeps apart two that give one name.
+        static STARTED: AtomicUsize = AtomicUsize::new(0);
+        let number = STARTED.fetch_add(1, Ordering::Relaxed);
+        let store = std::env::temp_dir().join(format!("groundkit-files-{test}-{}-{number}", std::process::id()));
         let _ = std::fs::remove_dir_all(&store);
         let mut files = PluginConfig::default();
         for (name, value) in options {
@@ -1109,7 +1113,7 @@ async fn an_upload_that_does_not_end_well_leaves_no_file_and_no_transfer() {
 /// stops is removed, and an upload that ends after that is refused.
 #[tokio::test]
 async fn an_upload_that_waits_when_the_gds_stops_leaves_no_copy() {
-    let server = Server::start("stopped", &[]).await;
+    let server = Server::start("stopped-upload", &[]).await;
     assert_eq!(server.post("/uplink/pause").await.0, 200);
     let upload = || server.upload(&[("name", "a.bin"), ("destination", "/a.bin")], &[7; 3000]);
     let (status, answer) = upload().await;
