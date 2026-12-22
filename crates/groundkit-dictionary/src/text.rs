@@ -8,6 +8,8 @@ use serde_json::Value;
 /// struct as JSON.
 fn plain(ty: &Type, value: &Value) -> String {
     match (ty, value) {
+        // A 32-bit float is carried as the 64-bit number of the same value: its digits are those of 32 bits.
+        (Type::Float { bits: 32 }, Value::Number(n)) => float_text(short32(n.as_f64().unwrap_or(0.0))),
         (Type::Float { .. }, Value::Number(n)) => float_text(n.as_f64().unwrap_or(0.0)),
         (_, Value::String(s)) => s.clone(),
         (_, other) => other.to_string(),
@@ -39,6 +41,16 @@ fn leaves_shown(dict: &Dictionary, ty: &Type, value: &Value, format: Option<&str
             None => value.clone(),
         },
     }
+}
+
+/// The number with the fewest digits that is `v` as a 32-bit float: `-3.4e38` for `-3.3999999521443642e38`.
+/// A number that is no 32-bit float (never out of a decoder) is left as it is.
+fn short32(v: f64) -> f64 {
+    let narrow = v as f32;
+    if !narrow.is_finite() || f64::from(narrow) != v {
+        return v;
+    }
+    narrow.to_string().parse().unwrap_or(v)
 }
 
 /// The shortest text that reads back as `v`; `NaN`, `Infinity` and `-Infinity` for what is no number.
