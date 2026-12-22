@@ -103,6 +103,10 @@ as failed, and the flight software has to be started again. Measured on `Ref`, o
   is watched, not the `-wal` and `-shm` files beside it. On a system without device and file numbers (not
   Unix), a file replaced by another under the same name is not noticed.
 - The text logs are served for the live run only.
+- A database replaced during a run has the write-ahead log of the lost one beside it until the next record
+  arrives and the GDS puts that log aside: a program that opens the replacement in between applies the log
+  to it and loses its records. The log put aside is not applied to anything by the GDS: the records in it
+  that were not yet in the database file are read only by hand.
 - `raw.log` is not rotated and has no size limit: it grows with the bytes of the link for as long as the run
   lasts (7.4 MB an hour with `Ref` at its default rates, 2 GB for 30 million small packets). When it cannot be
   written, the GDS warns at most every 10 seconds and goes on without it.

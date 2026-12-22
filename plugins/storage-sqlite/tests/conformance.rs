@@ -1,6 +1,7 @@
 use groundkit_core::testing::conformance::{persistence_conformance, storage_conformance_with};
 use groundkit_core::{Error, KindSpec, Query, Record, Storage, StorageConfig, Timestamp};
 use groundkit_storage_sqlite::SqliteStorage;
+use std::path::PathBuf;
 use std::sync::Arc;
 
 fn make() -> Arc<dyn Storage> {
@@ -408,6 +409,67 @@ async fn a_database_no_longer_at_its_path_takes_no_record() {
     storage.append(std::slice::from_ref(&next)).await.unwrap();
     assert_eq!(storage.query(&Query { limit: 10, ..Default::default() }).await.unwrap().records.len(), 2);
     storage.close().await.unwrap();
+}
+
+/// The write-ahead log of a database that is no longer at its path would be applied, by the next program to
+/// open it, to whatever database was put there: it is renamed, and the database put there keeps its records.
+#[tokio::test]
+async fn the_log_of_a_database_replaced_is_put_aside_and_the_other_database_keeps_its_records() {
+    let top = tempfile::tempdir().unwrap();
+    let records = |run: &groundkit_core::RunInfo, count: u64| -> Vec<Record> {
+        (0..count).map(|n| record(run.first_seq + n, run.run)).collect()
+    };
+    // Another database, closed, of 300 records.
+    let other = top.path().join("other.db");
+    let cfg = StorageConfig { database: Some(other.clone()), ..config(&top) };
+    let storage = make();
+    let run = storage.open(&cfg).await.unwrap();
+    storage.append(&records(&run, 300)).await.unwrap();
+    storage.close().await.unwrap();
+
+    let path = top.path().join("gds.db");
+    let cfg = config(&top);
+    let storage = make();
+    let run = storage.open(&cfg).await.unwrap();
+    storage.append(&records(&run, 50)).await.unwrap();
+    std::fs::rename(&other, &path).unwrap();
+
+    let next = record(run.first_seq + 50, run.run);
+    let said = storage.append(std::slice::from_ref(&next)).await.unwrap_err().to_string();
+    let aside = |suffix: &str| PathBuf::from(format!("{}.lost-run-1-{suffix}", path.display()));
+    assert!(said.contains("replaced by another") && said.contains(aside("wal").to_str().unwrap()), "{said}");
+    for suffix in ["wal", "shm"] {
+        assert!(aside(suffix).exists(), "{suffix}");
+        assert!(!PathBuf::from(format!("{}-{suffix}", path.display())).exists(), "{suffix}");
+    }
+    // The same answer from then on, and nothing more to rename.
+    assert_eq!(storage.append(std::slice::from_ref(&next)).await.unwrap_err().to_string(), said);
+
+    // What another program finds there, while this one still runs and after its end.
+    let count = || {
+        let conn = rusqlite::Connection::open(&path).unwrap();
+        conn.query_row("SELECT count(*) FROM records", [], |row| row.get::<_, i64>(0)).unwrap()
+    };
+    assert_eq!(count(), 300);
+    drop(storage);
+    assert_eq!(count(), 300);
+}
+
+/// A database given its name back after its log was put aside is not written to again: a commit would go to
+/// a log that is no longer beside it.
+#[tokio::test]
+async fn a_database_whose_log_was_put_aside_takes_no_record_when_it_has_its_name_again() {
+    let top = tempfile::tempdir().unwrap();
+    let path = top.path().join("gds.db");
+    let storage = make();
+    let run = storage.open(&config(&top)).await.unwrap();
+    storage.append(&[record(run.first_seq, run.run)]).await.unwrap();
+    std::fs::rename(&path, top.path().join("kept")).unwrap();
+    let next = record(run.first_seq + 1, run.run);
+    let said = storage.append(std::slice::from_ref(&next)).await.unwrap_err().to_string();
+    assert!(said.contains("removed or renamed") && said.contains("lost-run-1-wal"), "{said}");
+    std::fs::rename(top.path().join("kept"), &path).unwrap();
+    assert_eq!(storage.append(std::slice::from_ref(&next)).await.unwrap_err().to_string(), said);
 }
 
 #[tokio::test]

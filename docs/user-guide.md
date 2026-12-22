@@ -559,6 +559,10 @@ About the database:
   `failed: <path>: the file was removed or renamed`, the log says so once (as does a warning of the status), and records are shown live, marked
   as not stored. The GDS neither stops nor makes the file again. The raw log is treated the same way, with
   the warning `raw log not written`. A directory that is given its name back is written to again.
+- When the database file alone is no longer at its path and its write-ahead log still is, the log would be
+  applied to whatever database is put there. The GDS renames `<file>-wal` and `<file>-shm` to
+  `<file>.lost-run-<run>-wal` and `<file>.lost-run-<run>-shm`, deletes nothing, names them in the storage
+  failure, and does not write to that database again in this run, even if it is given its name back.
 
 ## Logs and files of a run
 
@@ -568,6 +572,7 @@ With `--logs <directory>` (default `logs`) every run has its own directory, `<lo
 |---|---|
 | `gds.db` | The records, unless `--database` names another file |
 | `raw.log` | The bytes received from and sent to the link |
+| `gds.db.lost-run-<run>-wal`, `-shm` | Only after `gds.db` was removed or replaced during the run: the write-ahead log of the lost database, put aside so that no other database takes it |
 | `app.log` | The output of the application started with `--app` or `--deployment` |
 | `files/downlink/` | Downlinked files. The name is the path the flight software gives, without a leading `./` or `/` and with `_` for each `/` (`./DpCat/a.fdp` is `DpCat_a.fdp`); a name that would start with a dot takes a `_` before it |
 | `files/uplink/` | Each file uploaded through the page or the API while it waits and is sent; removed when its uplink ends |

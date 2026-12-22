@@ -101,6 +101,10 @@ struct Open {
     path: PathBuf,
     /// The file written to, to notice that it is no longer at `path`; `None` when opened read-only.
     opened: Option<groundkit_core::OpenedFile>,
+    /// The write-ahead log and its index beside it, by the suffix of their names.
+    beside: Vec<(&'static str, groundkit_core::OpenedFile)>,
+    /// Set once the files of `beside` were put aside: what a commit refuses with from then on.
+    aside: Mutex<Option<String>>,
     /// Free space below which the status warns (STO-16).
     min_free_bytes: u64,
     kinds: HashMap<String, KindSpec>,
@@ -488,10 +492,19 @@ impl Open {
             readers(&path, || Connection::open_with_flags_and_vfs(&path, OpenFlags::SQLITE_OPEN_READ_ONLY, VFS))?;
         tracing::info!(database = %path.display(), run, first_seq, "sqlite storage open");
         let opened = Some(groundkit_core::OpenedFile::at(&path).map_err(|e| at(&e))?);
+        let beside = ["wal", "shm"]
+            .into_iter()
+            .filter_map(|suffix| {
+                let file = PathBuf::from(format!("{}-{suffix}", path.display()));
+                Some((suffix, groundkit_core::OpenedFile::at(&file).ok()?))
+            })
+            .collect();
         let open = Open {
             writer: Some(Mutex::new(conn)),
             readers,
             opened,
+            beside,
+            aside: Mutex::new(None),
             path,
             min_free_bytes: min_free_mb.saturating_mul(1024 * 1024),
             kinds: kinds(cfg),
@@ -542,6 +555,8 @@ impl Open {
             readers,
             path,
             opened: None,
+            beside: Vec::new(),
+            aside: Mutex::new(None),
             min_free_bytes: 0,
             kinds: kinds(cfg),
             run: last.run,
@@ -575,10 +590,41 @@ impl Open {
         Ok(StorageInfo { size_bytes, free_bytes, low_space: free_bytes < self.min_free_bytes })
     }
 
+    /// The database is no longer at its path, and its write-ahead log may still be: the next program to open
+    /// what is at the path now would apply that log to it, and lose records of its own. The log and its index
+    /// are renamed, when they are still the files of this storage, to names that no database reads; nothing
+    /// is deleted. What was done, to say.
+    fn put_aside(&self) -> Option<String> {
+        let mut names = Vec::new();
+        for (suffix, file) in &self.beside {
+            if file.check().is_err() {
+                continue;
+            }
+            let from = PathBuf::from(format!("{}-{suffix}", self.path.display()));
+            let to = PathBuf::from(format!("{}.lost-run-{}-{suffix}", self.path.display(), self.run));
+            match std::fs::rename(&from, &to) {
+                Ok(()) => names.push(to.display().to_string()),
+                Err(e) => tracing::warn!(file = %from.display(), error = %e, "not renamed"),
+            }
+        }
+        (!names.is_empty())
+            .then(|| format!("the write-ahead log of run {} is kept beside it as {}", self.run, names.join(" and ")))
+    }
+
     fn append(&self, batch: &[Record]) -> Result<()> {
         // SQLite goes on writing to a file that was removed: a commit there is a record lost.
         if let Some(opened) = &self.opened {
-            opened.check().map_err(Error::storage)?;
+            let mut aside = self.aside.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(said) = &*aside {
+                return Err(Error::storage(said));
+            }
+            if let Err(e) = opened.check() {
+                let Some(kept) = self.put_aside() else {
+                    return Err(Error::storage(e));
+                };
+                // The log now has another name: this file is not written to again, even given its name back.
+                return Err(Error::storage(aside.insert(format!("{e}; {kept}"))));
+            }
         }
         let mut conn = self.writer()?;
         let tx = conn.transaction().map_err(sql)?;
