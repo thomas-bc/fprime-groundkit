@@ -1,5 +1,6 @@
 """The Commanding tab against Ref: the form and its typed inputs, the Command String, the history, the command list."""
 import base64
+import re
 import struct
 
 from playwright.sync_api import expect
@@ -15,7 +16,6 @@ def last_command(gds):
 
 def typed(page, gds, values):
     """Type each text into its input, send, and return what the inputs show and the packet sent (None when refused)."""
-    before = last_command(gds)["seq"]
     for key, text in values.items():
         page.fill(f'[data-arg="{key}"]', "")
         page.locator(f'[data-arg="{key}"]').press_sequentially(text)
@@ -24,8 +24,10 @@ def typed(page, gds, values):
     expect(page.locator("#command-message")).to_be_visible()
     if "error-text" in (page.get_attribute("#command-message", "class") or ""):
         return shown, None
-    wait_for("the command", lambda: last_command(gds)["seq"] != before, 10)
-    return shown, base64.b64decode(last_command(gds)["raw"])
+    # The record the page names: the last one may be of a refusal before, stored after its answer.
+    seq = re.search(r"sent \(record (\d+)\)", page.text_content("#command-message")).group(1)
+    record = wait_for("the command", lambda: next((r for r in gds.records(COMMAND) if r["seq"] == seq), None), 10)
+    return shown, base64.b64decode(record["raw"])
 
 
 def send_test_command(page):
