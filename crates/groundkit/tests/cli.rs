@@ -1,5 +1,6 @@
 //! The stock binary's commands that end by themselves; `run` is covered by `scripts/check.sh`.
 
+use std::os::unix::fs::PermissionsExt;
 use std::process::{Command, Output};
 
 const DICTIONARY: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/data/dictionary.json");
@@ -91,6 +92,12 @@ fn check_refuses_the_bind_address_run_refuses() {
     assert!(output.status.success() && stderr.is_empty(), "{stderr}");
 }
 
+/// An empty file that may be executed, as the application of a deployment.
+fn executable(path: &std::path::Path) {
+    std::fs::write(path, "").unwrap();
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
+}
+
 /// `check` takes what `run` takes to find the flight software, and says what `run` would start and where.
 #[test]
 fn check_finds_the_dictionary_and_the_application_of_a_deployment() {
@@ -101,7 +108,7 @@ fn check_finds_the_dictionary_and_the_application_of_a_deployment() {
     }
     let dictionary = deployment.join("dict/DemoTopologyDictionary.json");
     std::fs::copy(DICTIONARY, &dictionary).unwrap();
-    std::fs::write(deployment.join("bin/Demo"), "").unwrap();
+    executable(&deployment.join("bin/Demo"));
     let here = dir.canonicalize().unwrap();
     let app = format!("application: {}\n  runs in {}\n", deployment.join("bin/Demo").display(), here.display());
 
@@ -111,8 +118,12 @@ fn check_finds_the_dictionary_and_the_application_of_a_deployment() {
 
     let (_, stdout, _) = fprime_gk(&["check", "--deployment", dir.to_str().unwrap(), "--no-app"], &dir);
     assert!(stdout.contains("application: none"), "{stdout}");
-    // The application run from bin/ writes there (PrmDb.dat): what is not started is not looked for.
+    // The application run from bin/ writes there: a file that is not executable is not an application.
     std::fs::write(deployment.join("bin/PrmDb.dat"), "").unwrap();
+    let (output, stdout, stderr) = fprime_gk(&["check", "--deployment", dir.to_str().unwrap()], &dir);
+    assert!(output.status.success() && stdout.contains(&app), "{stdout}{stderr}");
+    // Two are not chosen between; what is not started is not looked for.
+    executable(&deployment.join("bin/Demo-tool"));
     let (output, _, stderr) = fprime_gk(&["check", "--deployment", dir.to_str().unwrap()], &dir);
     assert!(!output.status.success() && stderr.contains("not exactly one application; give --app"), "{stderr}");
     let (output, stdout, stderr) = fprime_gk(&["check", "--deployment", dir.to_str().unwrap(), "--no-app"], &dir);
@@ -138,7 +149,7 @@ fn the_fprime_gds_yml_of_a_project_is_named_as_not_read_with_the_options_that_do
         std::fs::create_dir_all(deployment.join(part)).unwrap();
     }
     std::fs::copy(DICTIONARY, deployment.join("dict/DemoTopologyDictionary.json")).unwrap();
-    std::fs::write(deployment.join("bin/Demo"), "").unwrap();
+    executable(&deployment.join("bin/Demo"));
     let source = dir.join("Project/Demo");
     std::fs::create_dir_all(&source).unwrap();
     let notice = |args: &[&str], from: &std::path::Path| {
@@ -443,7 +454,7 @@ fn check_without_a_dictionary_finds_the_deployment_of_the_project_it_is_started_
         std::fs::create_dir_all(made).unwrap();
     }
     std::fs::copy(DICTIONARY, built.join("dict/FirstTopologyDictionary.json")).unwrap();
-    std::fs::write(built.join("bin/First"), "").unwrap();
+    executable(&built.join("bin/First"));
     // As `fprime-gds` in the directory of the deployment: no option names the dictionary or the application.
     let (output, stdout, stderr) = fprime_gk(&["check"], &source);
     assert!(output.status.success(), "{stderr}");
@@ -569,7 +580,7 @@ fn a_read_only_gds_refuses_a_flight_application() {
         std::fs::create_dir_all(deployment.join(part)).unwrap();
     }
     std::fs::copy(DICTIONARY, deployment.join("dict/DemoTopologyDictionary.json")).unwrap();
-    std::fs::write(deployment.join("bin/Demo"), "").unwrap();
+    executable(&deployment.join("bin/Demo"));
     std::fs::write(dir.join("reads.toml"), "read_only = true\n").unwrap();
     let app: &[&str] = &["--dictionary", DICTIONARY, "--app", "/bin/true"];
     let found: &[&str] = &["--deployment", dir.to_str().unwrap()];
