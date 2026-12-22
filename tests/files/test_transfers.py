@@ -7,6 +7,7 @@ import base64
 import json
 import os
 import socket
+import time
 import re
 
 import pytest
@@ -146,6 +147,18 @@ def test_the_sequence_count_of_file_packets_goes_on_from_both_directions(gds):
     assert down > 0 and up[-1] == (len(up) - 1 + down) % 16384, (len(up), down, up[-1])
     with open(f"{gds.out}/ref.log", errors="replace") as file:
         assert "UnexpectedSequenceCount" not in file.read()
+
+
+def test_file_uplink_prints_its_progress_once_a_second_into_a_pipe(gds):
+    """The output of `file-uplink` that is not a terminal has at most one line of progress a second: a file of
+    several seconds gave a line for each percentage, four a second."""
+    write(f"{gds.out}/local/long.bin", content("long.bin", 16000))
+    started = time.monotonic()
+    done = gds.cli("file-uplink", "local/long.bin", "long.bin")
+    seconds = time.monotonic() - started
+    percentages = [int(p) for p in re.findall(r"Uplinking 'long\.bin': (\d+)%\n", done.stdout)]
+    assert seconds > 2, f"the uplink took {seconds} s: too short to show anything"
+    assert 2 <= len(percentages) <= seconds + 1 and percentages == sorted(set(percentages)), (seconds, done.stdout)
 
 
 def test_file_uplink_says_what_happens_and_returns_once_ref_has_the_file(gds):

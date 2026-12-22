@@ -288,6 +288,33 @@ async fn upload(args: &ArgMatches, api: &Client) -> Result<ExitCode> {
     }
 }
 
+/// Which lines of progress of an uplink are printed: each new percentage on a terminal, and at most one
+/// line in `Printed::EVERY` otherwise, where every line is kept (a file, a log, the context of an agent).
+struct Printed {
+    terminal: bool,
+    last: Option<(u64, std::time::Instant)>,
+}
+
+impl Printed {
+    const EVERY: Duration = Duration::from_secs(1);
+
+    fn new(terminal: bool) -> Self {
+        Self { terminal, last: None }
+    }
+
+    /// Whether `percent`, read at `now`, is printed; it is then the last one printed.
+    fn due(&mut self, percent: u64, now: std::time::Instant) -> bool {
+        let due = match self.last {
+            None => true,
+            Some((last, at)) => last != percent && (self.terminal || now.duration_since(at) >= Self::EVERY),
+        };
+        if due {
+            self.last = Some((percent, now));
+        }
+        due
+    }
+}
+
 /// Follows the queue until every packet of the uplink `id` is sent (`true`) or it ended otherwise, which is
 /// said (`false`). `None` when the wait ended first, which is said too: at `deadline`, the time of `--timeout`
 /// with its length, or without one when the uplink did not progress for `stall` (`cooldown` is what it asked).
@@ -299,7 +326,7 @@ async fn wait_sent(
     deadline: Option<(tokio::time::Instant, Duration)>,
     cooldown: Option<f64>,
 ) -> Result<Option<bool>> {
-    let mut last = None;
+    let mut printed = Printed::new(std::io::IsTerminal::is_terminal(&std::io::stdout()));
     let mut progress = Progress::new(tokio::time::Instant::now());
     loop {
         let queue = api.get("/files/uplink", &[]).await?;
@@ -310,9 +337,8 @@ async fn wait_sent(
         let percent = percent(entry);
         // A state this command line does not know is waited out like one that has not ended.
         match entry["state"].as_str().unwrap_or_default().parse::<TransferState>().ok() {
-            Some(TransferState::Transferring) if last != Some(percent) => {
+            Some(TransferState::Transferring) if printed.due(percent, std::time::Instant::now()) => {
                 groundkit_core::out!("Uplinking '{name}': {percent}%");
-                last = Some(percent);
             }
             Some(TransferState::Finished) => {
                 groundkit_core::out!(
@@ -469,6 +495,24 @@ mod tests {
 
     fn asked(line: &[&str]) -> std::result::Result<Request, String> {
         request(&FileUplink.command().get_matches_from([&["file-uplink"], line].concat())).unwrap()
+    }
+
+    /// Output that is kept (a pipe, a file) gets one line of progress a second at most; a terminal each
+    /// new percentage, as before.
+    #[test]
+    fn progress_is_printed_once_a_second_when_the_output_is_not_a_terminal() {
+        let start = std::time::Instant::now();
+        // The queue is read every 250 ms: 40 readings in 10 s, each with a new percentage.
+        let printed = |terminal: bool| {
+            let mut printed = Printed::new(terminal);
+            let at = |reading: u32| start + Duration::from_millis(250) * reading;
+            (0..40).filter(|&reading| printed.due(u64::from(reading), at(reading))).collect::<Vec<_>>()
+        };
+        assert_eq!(printed(false), [0, 4, 8, 12, 16, 20, 24, 28, 32, 36]);
+        assert_eq!(printed(true), (0..40).collect::<Vec<_>>());
+        // A percentage that did not change is not printed again, however long it lasts.
+        let mut stalled = Printed::new(false);
+        assert!(stalled.due(7, start) && !stalled.due(7, start + Duration::from_secs(5)));
     }
 
     #[test]
