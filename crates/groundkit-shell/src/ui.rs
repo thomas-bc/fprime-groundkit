@@ -17,6 +17,8 @@ pub fn routes(core: Arc<Core>) -> Router {
         .route("/ui/shell.css", get(|| async { file("shell.css", include_bytes!("../ui/shell.css")) }))
         // Lit (THIRD_PARTY.md), vendored: nothing is fetched from elsewhere.
         .route("/ui/lit.js", get(|| async { file("lit.js", include_bytes!("../ui/lit.js")) }))
+        // The page has no icon: a browser asks for this one by itself, and a 404 is an error in its console.
+        .route("/favicon.ico", get(|| async { StatusCode::NO_CONTENT }))
         .route("/ui/tabs", get(tabs))
         .route("/ui/plugins/{tab}/{*path}", get(plugin_file))
         .with_state(core)

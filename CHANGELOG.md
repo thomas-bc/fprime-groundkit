@@ -117,6 +117,8 @@ First version.
 - Sequences: the message of a build without a file name (`Supply filename with .seq suffix`) goes once a name
   ending in `.seq` is written, instead of staying under the toolbar.
 - Dashboard from a JSON definition file; a project adds widget types.
+- `/favicon.ico` answers 204: a browser asks for it by itself, and the 404 was an error in the console of the
+  first visit of every address.
 - Controls are labelled and reachable by keyboard; column titles sort with Enter.
 - Commanding: the error under the Command String goes when an argument is edited, the arguments are cleared
   or a command is chosen; it stayed, in red, after the command was sent from the form.

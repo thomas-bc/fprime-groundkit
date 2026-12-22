@@ -307,6 +307,8 @@ async fn plugin_routes_tabs_and_the_page_shell_are_served() {
     assert!(status == 200 && page.contains("/ui/shell.js"));
     assert_eq!(headers["content-security-policy"], "default-src 'self'; connect-src 'self'; frame-ancestors 'none'");
     assert!(text("/ui/shell.js").await.2.contains("/ui/tabs"));
+    // A browser asks for this by itself: a 404 would be an error in the console of every first visit.
+    assert_eq!(text("/favicon.ico").await.0, 204);
 }
 
 #[tokio::test]
