@@ -369,7 +369,12 @@ async fn a_link_that_delivers_bytes_and_no_packet_warns_of_the_framing() {
     gds.link.push(&noise);
     discarded(&gds, 1200).await;
     let all = warnings(&gds);
-    assert!(all.len() == 1 && all[0].as_str().unwrap().contains("hold no packet") && all[0].as_str().unwrap().contains("--framing"), "{all:?}");
+    assert!(
+        all.len() == 1
+            && all[0].as_str().unwrap().contains("hold no packet")
+            && all[0].as_str().unwrap().contains("--framing"),
+        "{all:?}"
+    );
 
     // Noise after a packet is not the wrong framing.
     let gds = gds_after_packet().await;

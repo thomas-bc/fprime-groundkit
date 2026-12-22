@@ -156,6 +156,10 @@ anything else (the length field, the checksum) is a framing layer of a project b
 A link that drops is tried again every second. The header of the page and
 `GET /api/v1/status` show its state and last error.
 
+A link that connects and delivers no packet is most often framed otherwise than `--framing` says: after 1024
+bytes discarded on a connection that gave no packet yet, the GDS says so once, in its log and in the warnings
+of its status.
+
 ### The configuration file
 
 Every option can be set in a TOML file, `fprime-gk.toml` in the current directory or the one named by `--config`.
