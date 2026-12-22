@@ -345,15 +345,17 @@ def test_resend_of_a_history_row_does_not_depend_on_what_the_command_string_hold
 def test_resend_pressed_twice_sends_the_command_once(page, gds):
     """As `Send Command`, which is disabled until the GDS answers: the second press of a double click sent the
     command a second time."""
-    gds.send(NO_OP)
-    row = page.locator("#command-history tbody tr").first
+    first = gds.send(NO_OP)["seq"]
+    # A record is stored after its route answers: the row of that command is waited for before the records are counted.
+    row = page.locator(f'#command-history tbody tr[data-row="{first}"]')
     expect(row).to_contain_text(NO_OP)
     before, sent = len(gds.records(COMMAND)), len(flown(gds))
     row.locator("[data-action=resend]").dblclick()
-    expect(page.locator("#command-message")).to_contain_text("CMD_NO_OP sent")
+    expect(page.locator("#command-message")).to_contain_text("CMD_NO_OP sent (record")
     page.wait_for_function("() => !document.querySelector('commands-tab').sending")
-    wait_for("the command sent again", lambda: len(flown(gds)) > sent, 10)
-    assert len(gds.records(COMMAND)) == before + 1, "the second press sent the command again"
+    # And the row of the command sent again: its record came in the count of the next test.
+    again = listed(page)
+    assert [r["seq"] for r in gds.records(COMMAND)][before:] == [again], "the second press sent the command again"
     assert len(flown(gds)) == sent + 1
     expect(row.locator("[data-action=resend]")).to_be_enabled()
 
