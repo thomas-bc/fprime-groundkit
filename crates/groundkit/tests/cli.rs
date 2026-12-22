@@ -138,6 +138,9 @@ fn check_finds_the_dictionary_and_the_application_of_a_deployment() {
     let dictionary = deployment.join("dict/DemoTopologyDictionary.json");
     std::fs::copy(DICTIONARY, &dictionary).unwrap();
     executable(&deployment.join("bin/Demo"));
+    // `check` asks whether the application can be started: one that can.
+    std::fs::create_dir(dir.join("other")).unwrap();
+    executable(&dir.join("other/app"));
     let here = dir.canonicalize().unwrap();
     let app = format!("application: {}\n  runs in {}\n", deployment.join("bin/Demo").display(), here.display());
 
@@ -166,6 +169,69 @@ fn check_finds_the_dictionary_and_the_application_of_a_deployment() {
     assert!(stdout.contains("application: none"), "{stdout}");
     let (output, _, stderr) = fprime_gk(&["check", "--deployment", "nowhere"], &dir);
     assert!(!output.status.success() && stderr.contains("--deployment nowhere: no deployment"), "{stderr}");
+}
+
+/// `check` refuses the application, the database and the log directory that `run` refuses, in the words
+/// of `run`, and makes no file to find out.
+#[test]
+fn check_refuses_the_application_the_database_and_the_logs_run_refuses() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = scratch("check-run");
+    std::fs::write(dir.join("data"), "").unwrap();
+    std::fs::copy("/bin/true", dir.join("Ref")).unwrap();
+    std::fs::create_dir(dir.join("closed")).unwrap();
+    std::fs::set_permissions(dir.join("closed"), std::fs::Permissions::from_mode(0o555)).unwrap();
+    let before = || std::fs::read_dir(&dir).unwrap().map(|entry| entry.unwrap().file_name()).collect::<Vec<_>>();
+    let files = before();
+    // Not taken by `run` either: the test of a start that cannot be refused would start a GDS.
+    let ports = ["--bind", "127.0.0.1:0", "--comm-tcp-address", "127.0.0.1:0"];
+    // As root every directory can be written: those two are refused by neither.
+    let root = std::fs::File::create(dir.join("closed/x")).is_ok();
+    for (options, said) in [
+        (&["--app", "/nonexistent/app"][..], "--app /nonexistent/app: No such file or directory"),
+        (&["--app", ""], "--app : No such file or directory"),
+        (&["--app", "."], "--app .: Permission denied"),
+        (&["--app", "data"], "--app data: No such file or directory"),
+        (&["--app", "./data"], "--app ./data: Permission denied"),
+        // A name alone is looked for in PATH, not here.
+        (&["--app", "Ref"], "--app Ref: No such file or directory"),
+        (&["--database", ""], ": No such file or directory"),
+        (&["--database", "."], ".: Is a directory"),
+        (&["--database", "missing/gds.db"], "missing/gds.db: No such file or directory"),
+        (&["--database", "data/gds.db"], "data/gds.db: Not a directory"),
+        (&["--database", "closed/gds.db"], "closed/gds.db: Permission denied"),
+        (&["--logs", "data"], "data: File exists"),
+        (&["--logs", "data/logs"], "data/logs: Not a directory"),
+        (&["--logs", "closed/logs"], "closed/logs: Permission denied"),
+    ] {
+        if root && said.contains("closed") {
+            continue;
+        }
+        let refusal = |subcommand: &str| {
+            let arguments = [&[subcommand, "--dictionary", DICTIONARY], &ports[..], options].concat();
+            let (output, stdout, stderr) = fprime_gk(&arguments, &dir);
+            assert_eq!(output.status.code(), Some(1), "{subcommand} {options:?}: {stdout}{stderr}");
+            assert!(!stdout.contains("check passed"), "{subcommand} {options:?}: {stdout}");
+            stderr.lines().find(|line| line.starts_with("error: ")).map(str::to_string)
+        };
+        let (check, run) = (refusal("check"), refusal("run"));
+        assert!(check.is_some() && check == run, "{options:?}: check {check:?}, run {run:?}");
+        assert!(check.as_ref().unwrap().contains(said), "{options:?}: {check:?}");
+        assert_eq!(before(), files, "{options:?} left a file");
+    }
+    // What `run` starts with passes, and nothing is made by asking.
+    for options in [
+        &["--app", "./Ref"][..],
+        &["--app", "true"],
+        &["--database", "new.db"],
+        &["--logs", "new/logs"],
+        &["--storage", "memory", "--database", "."],
+        &["--logs", "data", "--read-only", "--database", "none.db", "--storage", "memory"],
+    ] {
+        let (output, stdout, stderr) = fprime_gk(&[&["check", "--dictionary", DICTIONARY], options].concat(), &dir);
+        assert!(output.status.success() && stdout.contains("check passed"), "{options:?}: {stdout}{stderr}");
+        assert_eq!(before(), files, "{options:?} left a file");
+    }
 }
 
 /// A project that comes from the Python GDS has options in `fprime-gds.yml`: `run` and `check` say that the
@@ -322,6 +388,37 @@ fn a_refused_value_of_a_plugin_option_is_shown_as_the_file_holds_it() {
             );
         }
     }
+}
+
+/// `commands` is the listing of `command-send --list`: it reads the dictionary named too, without a GDS.
+#[test]
+fn commands_lists_from_the_dictionary_named_as_command_send_list_does() {
+    let dir = scratch("commands-dictionary");
+    let nowhere = ["--url", "127.0.0.1:1"];
+    let (listed, list, stderr) =
+        fprime_gk(&[&["command-send", "--list", "-d", DICTIONARY], &nowhere[..]].concat(), &dir);
+    assert!(listed.status.success() && !list.is_empty(), "{stderr}");
+    for option in ["-d", "--dictionary"] {
+        let (output, stdout, stderr) = fprime_gk(&[&["commands", option, DICTIONARY], &nowhere[..]].concat(), &dir);
+        assert!(output.status.success() && stdout == list, "commands {option}: {stdout}{stderr}");
+    }
+    let (output, stdout, stderr) = fprime_gk(&["commands", "-d", "none.json"], &dir);
+    assert_eq!(output.status.code(), Some(1), "{stdout}{stderr}");
+    assert!(stderr.starts_with("nothing was listed: ") && stderr.contains("none.json"), "{stderr}");
+}
+
+/// A filter of the listing given with a command to send is refused: the command was sent and the filter dropped.
+#[test]
+fn a_filter_of_the_listing_is_refused_with_a_command_to_send() {
+    let dir = scratch("send-filter");
+    for filter in [&["-s", "x"][..], &["--search", "x"], &["-i", "1"], &["-c", "T"]] {
+        let arguments = [&["command-send", "T.c.NO_OP", "--url", "127.0.0.1:1"], filter].concat();
+        let (output, _, stderr) = fprime_gk(&arguments, &dir);
+        assert_eq!(output.status.code(), Some(2), "{filter:?}: {stderr}");
+        assert!(stderr.contains("--list"), "{filter:?}: {stderr}");
+    }
+    let (output, stdout, stderr) = fprime_gk(&["command-send", "--list", "-s", "NO_OP", "-d", DICTIONARY], &dir);
+    assert!(output.status.success() && stdout.contains("NO_OP"), "{stdout}{stderr}");
 }
 
 /// `seqgen`, `prm-write` and `prm-decode` do not write their output over the file they read: the default

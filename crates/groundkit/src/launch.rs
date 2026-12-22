@@ -138,6 +138,30 @@ fn not_one(dir: &Path, what: &str, found: &[PathBuf]) -> Error {
     Error::Config(format!("--deployment {}: {what}{found}", dir.display()))
 }
 
+/// The error starting `path` would end with, when there is one, without starting it.
+pub fn check_app(path: &Path) -> Result<()> {
+    use rustix::{fs::Access, io::Errno};
+    let runs = |file: &Path| match file.is_dir() {
+        true => Err(Errno::ACCESS),
+        false => rustix::fs::access(file, Access::EXEC_OK),
+    };
+    // A name alone is looked for in PATH, as the start does.
+    let found = match path.to_string_lossy().contains('/') || path == Path::new("") {
+        true => runs(path),
+        false => {
+            let dirs = std::env::var_os("PATH").unwrap_or_default();
+            let tried: Vec<_> = std::env::split_paths(&dirs).map(|dir| runs(&dir.join(path))).collect();
+            match tried.iter().any(|found| found.is_ok()) {
+                true => Ok(()),
+                false => {
+                    Err(tried.into_iter().filter_map(|t| t.err()).find(|e| *e == Errno::ACCESS).unwrap_or(Errno::NOENT))
+                }
+            }
+        }
+    };
+    found.map_err(|e| Error::Config(format!("--app {}: {}", path.display(), std::io::Error::from(e))))
+}
+
 /// The flight application, running as a child of the GDS.
 pub struct App {
     alive: Alive,

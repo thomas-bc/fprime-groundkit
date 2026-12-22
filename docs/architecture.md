@@ -173,8 +173,11 @@ Start order: configuration and dictionary; `register` of every plugin and the co
 the web server and of the link adapter are taken; the flight application, when one is named (it connects, and
 is read once the link starts); storage open and a new run; handlers; the web server; the link, last. A start
 that is refused leaves no run directory, and one refused before storage is opened no run in the database. Stop
-stops the link, flushes storage, then stops the application. `fprime-gk check` does everything up to the conflict checks and prints what
-would start.
+stops the link, flushes storage, then stops the application. `fprime-gk check` does everything up to the conflict checks, then asks what `run` would be
+refused for before it opens the link, without making or changing a file: the address of the web server is read
+and not listened on, the log directory, the application and the database are looked at and not made, started
+or opened (`Storage::check`). It prints what would start. What only an attempt shows passes: a port that is
+held, a database that is damaged or in use.
 
 | Fault | What happens |
 |---|---|

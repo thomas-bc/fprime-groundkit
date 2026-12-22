@@ -362,7 +362,8 @@ fn deployment_args() -> [Arg; 3] {
         Arg::new("app").long("app").value_name("PATH").help(
             "Flight application to start once the link listens, and to stop with the GDS, with what it started; \
              it runs in the directory fprime-gk is started from, in a process group of its own, and its output \
-             goes to app.log in the log directory of the run; not with --read-only",
+             goes to app.log in the log directory of the run; not with --read-only. A name without a `/` is \
+             looked for in PATH, not in that directory",
         ),
         Arg::new("no-app")
             .long("no-app")
@@ -480,6 +481,11 @@ fn check(registry: &Registry, config: &Config, app: Option<&Path>) -> Result<Exi
     // The address is read as `run` reads it, and not listened on: its port may be held by a GDS that runs.
     let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().map_err(Error::Io)?;
     runtime.block_on(groundkit_shell::listen_addresses(&config.bind))?;
+    // And what `run` is refused before it opens the link, asked without making or changing a file.
+    groundkit_core::check_files(registry, config)?;
+    if let Some(app) = app {
+        crate::launch::check_app(app)?;
+    }
 
     groundkit_core::out!("dictionary: {} (version {})", config.dictionary.display(), dictionary.version());
     let (commands, events, channels) = (dictionary.commands.len(), dictionary.events.len(), dictionary.channels.len());

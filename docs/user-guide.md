@@ -80,7 +80,7 @@ the option to give.
 |---|---|
 | `--deployment <directory>` | Dictionary and application of a deployment that was built; without it and without a dictionary, the deployment found from the current directory |
 | `--dictionary <file>`, `-d` | This dictionary; with `--deployment`, instead of the one of the deployment |
-| `--app <path>` | Start this application, with or without `--deployment` |
+| `--app <path>` | Start this application, with or without `--deployment`. A name without a `/` is looked for in `PATH`: `./Ref` for one of the current directory |
 | `--no-app` | Use the dictionary of the deployment only; the application is started by hand. `bin/` is then not read, so it may hold several applications |
 | `--open` | Open the page in the browser |
 | `--bind <address>` | Address of the page and the API (default `127.0.0.1:5000`) |
@@ -98,7 +98,10 @@ the option to give.
 and the size of the packet type field it gives, application and the directory it runs in, adapter, framing,
 storage, server address, plugins and their options, record kinds, plugin routes, tabs, subcommands) and starts
 nothing. It refuses an address of `--bind` that `run` cannot read, in the words of `run`; it does not listen,
-so a port that is held passes.
+so a port that is held passes. It refuses as well what `run` refuses before it opens the link, in the words
+of `run`: an application that cannot be started, a `--database` that cannot be opened or made, a `--logs` that
+cannot be made. It makes and changes no file to find out, so what only a start shows passes: a database that
+is damaged or in use.
 
 The `fprime-gds.yml` of a project is not read. When `run` or `check` finds one (in the directory it is started
 from, in the source directory of the deployment given, or in the project directory) that sets the link
@@ -364,7 +367,7 @@ redirects to, and nothing is sent again. Give `--url` the address of the GDS its
 | Subcommand | Does |
 |---|---|
 | `fprime-gk events`, `fprime-gk channels` | Print events or channel samples as they arrive. They wait for a slow reader (`\| less`) and Ctrl-C ends the command at once. `--history` starts with what is stored, `--timeout` waits for one item and exits 1 when none came (`--timeout 0` does not wait: it takes the item from what the GDS already holds, which `--history` includes; a negative value is refused), with `--history --no-follow` it waits for nothing and exits 1 when no stored item matched (without `--timeout`, `--history --no-follow` exits 0 whatever it printed); `--ids`, `--components` and `--search` filter (`--search` reads the text line, with `--json` too), `--json` prints records, `--list` prints the definitions. |
-| `fprime-gk commands` | List the commands of the dictionary. |
+| `fprime-gk commands` | List the commands of the dictionary of the GDS; with `-d <dictionary>`, of that file, without a GDS. |
 | `fprime-gk command-send <name> --arguments ...` | Send a command. A refusal (unknown name, wrong argument, link down) prints the reason on the error output, followed for a known command by its arguments and description, and exits 1. `--dry-run` prints the packet and sends nothing. `--deadline <seconds>` (10 at most, the default) is how long the GDS may take to write the command to the link: past it the command is refused and not sent later. `--wait [seconds]` waits for the outcome, see below. |
 | `fprime-gk send-raw` | Send the bytes of `--hex-string` or `--bin-path` as one packet. Each group of `--hex-string` between spaces is a whole number of bytes (`"0x1 0x2"` is refused). `--bin-path` names a regular file of at most 256 MiB: a pipe or a device is refused, so is `/dev/stdin` unless it is redirected from a file. |
 | `fprime-gk file-uplink <file> <destination>` | Uplink a file and wait until the flight software confirms it. A file that is not there, a value the GDS refuses and an uplink that failed, was not confirmed, stopped progressing or did not end in `--timeout` print the reason on the error output and exit 1; without a destination it is a wrong usage, exit 2. `--file-uplink-cooldown <seconds>` is the pause between two packets of this file; `--files-cooldown` of the GDS (0.05) otherwise. |

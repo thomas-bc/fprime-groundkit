@@ -300,6 +300,10 @@ First version.
 - Messages: a `--url` without a host (`""`, `http://`, `:5000`) is refused by name; it became a request to a
   host named `api`. A value `nan`, `inf` or a date of `[plugins.<name>]` that is refused is named as the file
   holds it, not as `"null"` or a JSON object. `command-send --wait 0` says `in 0 s`, not `in 0ns`.
+- `fprime-gk check` refuses what `run` refuses before it opens the link, and makes no file to find out: an
+  `--app` that is missing or cannot be executed, a `--database` that is empty, a directory, in a missing
+  directory or not writable (with `--read-only`: missing), a `--logs` that is a file or cannot be made. They
+  passed.
 - `file-uplink` and `files upload` need a destination, and their usage says so: without one they exit 2 as
   any wrong usage. A refusal, a failed or unconfirmed uplink and a time-out are printed on the error output,
   exit 1; the standard output keeps the progress and the receipt.
@@ -386,6 +390,8 @@ First version.
 - `POST /link`, `POST /raw`, `POST /sequences/compile` and `POST /sequences/check` answer 400 to a JSON body
   that is not an object or has a member the route does not read, and do nothing: `{"enabled": false,
   "enable": true}` switched the link. `groundkit_core::only_members` is the check, for a plugin route.
+- `Storage::check`, optional: what `open` would be refused for, seen without opening or making a file.
+  `fprime-gk check` calls it. `groundkit_core::check_new_file` answers it for one file.
 - `POST /commands` answers 400 to a body with a member other than `name` and `args`, and sends nothing; the
   member was ignored, so `"dry_run": true` in the body sent the command (a dry run is `?dry_run=true`).
 - A JSON `true` or `false` for an integer or float argument is refused (`POST /commands` 422, `seqgen`,

@@ -229,21 +229,22 @@ struct Commands;
 impl Subcommand for Commands {
     fn command(&self) -> Command {
         Command::new("commands")
-            .about("List the commands of a running GDS's dictionary, sorted by opcode")
+            .about("List the commands of the dictionary of a running GDS, or of --dictionary, sorted by opcode")
             .arg(url_arg())
             .args(filter_args())
     }
 
     fn honours(&self) -> &'static [&'static str] {
-        &["bind"]
+        &["dictionary", "bind"]
     }
 
     fn run(&self, args: &ArgMatches, env: &CliEnv) -> Result<ExitCode> {
+        let given = match named_dictionary(args) {
+            Ok(given) => given,
+            Err(missing) => return Ok(not_done("listed", missing)),
+        };
         let api = api(args, env)?;
-        block_on(async {
-            api.check_version().await?;
-            Ok(list_commands(args, &api.dictionary().await?))
-        })?
+        block_on(async { Ok(list_commands(args, &dictionary_of(&api, given).await?)) })?
     }
 }
 
@@ -308,7 +309,8 @@ impl Subcommand for CommandSend {
                     .action(ArgAction::SetTrue)
                     .help("List the commands instead (same as `commands`)"),
             )
-            .args(filter_args())
+            // A filter selects among what is listed: with a command to send it would be dropped.
+            .args(filter_args().map(|arg| if arg.get_id() == "json" { arg } else { arg.requires("list") }))
     }
 
     fn honours(&self) -> &'static [&'static str] {

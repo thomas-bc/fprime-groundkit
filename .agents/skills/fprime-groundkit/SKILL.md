@@ -31,7 +31,8 @@ kill <pid>                 # SIGTERM to the GDS: it stops, and the flight softwa
 - The `fprime-gds.yml` of a project (the options of the Python GDS) is not read. `check` and `run` print a
   line `notice:` that names the options of `fprime-gk` that do the same: run `check` first and add them.
 - `fprime-gk check --deployment <directory>` starts nothing and prints what `run` would start: the dictionary,
-  the application, the directory it would run in, the adapter and the framing. `-d` is `--dictionary` wherever
+  the application, the directory it would run in, the adapter and the framing. It exits 1 with the error of
+  `run` for an application, a database or a log directory `run` could not use, and makes no file. `-d` is `--dictionary` wherever
   one is taken. A file `fprime-gk.toml` in the current directory sets options too: `check` shows the result.
 - `--no-page` serves the API without the web page. The GDS writes its own messages to stderr, not to a file.
 - Stop with SIGTERM. A process a script started with `&` ignores SIGINT.

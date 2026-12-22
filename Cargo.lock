@@ -811,6 +811,7 @@ dependencies = [
  "clap",
  "crc",
  "groundkit-dictionary",
+ "rustix",
  "serde",
  "serde_json",
  "sha2",
