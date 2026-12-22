@@ -5,6 +5,7 @@ import subprocess
 import sys
 import threading
 import time
+from enum import Enum
 from pathlib import Path
 
 import pytest
@@ -404,6 +405,84 @@ def test_pytest_plugin_gives_the_fixture_for_the_url_of_the_option_or_the_enviro
     result = subprocess.run(command, cwd=tmp_path, capture_output=True, text=True, check=False)
     assert result.returncode == 0, result.stdout + result.stderr
     assert "[STARTING CASE] test_alias (0)" in next((tmp_path / "logs").glob("test-*.log")).read_text()
+
+
+# Enumerations as fprime-gds has them, known by the module of the class. tests/cli/test_pytest_plugins.py uses the real ones.
+THEIR_SEVERITY = Enum("EventSeverity", {"WARNING_HI": 5, "FATAL": 7}, module="fprime_gds.common.utils.event_severity")
+THEIR_ENUM_TYPE = type("EnumType", (), {"__module__": "fprime_gds.common.models.serialize.enum_type"})
+THEIR_CHOICE = type("Ref.Choice", (THEIR_ENUM_TYPE,), {"__module__": "abc", "val": "RED"})()
+
+
+class TheirEqualTo:
+    """`equal_to` of the Python GDS: a callable that is not a `predicates.predicate`."""
+
+    def __init__(self, expected):
+        self.expected = expected
+
+    def __call__(self, actual):
+        return actual == self.expected
+
+
+TheirEqualTo.__module__ = "fprime_gds.common.testing_fw.predicates"
+
+
+@pytest.mark.parametrize("severity", [
+    THEIR_SEVERITY.FATAL,
+    TheirEqualTo(THEIR_SEVERITY.FATAL),
+    predicates.equal_to(THEIR_SEVERITY.FATAL),
+    predicates.not_equal_to(THEIR_SEVERITY.FATAL),
+    predicates.invert(TheirEqualTo(THEIR_SEVERITY.FATAL)),
+    predicates.is_a_member_of([EventSeverity.FATAL, THEIR_SEVERITY.WARNING_HI]),
+    predicates.is_not_a_member_of(THEIR_SEVERITY),
+    predicates.satisfies_any([predicates.equal_to(EventSeverity.FATAL), predicates.equal_to(THEIR_SEVERITY.FATAL)]),
+])
+def test_a_severity_of_the_python_gds_is_refused_wherever_it_is_in_a_predicate(api, severity):
+    refused = pytest.raises(TypeError, match="fprime_gds.common.utils.event_severity.*fprime_groundkit.EventSeverity")
+    whole = predicates.event_predicate(severity_pred=severity if predicates.is_predicate(severity) else predicates.equal_to(severity))
+    for call in (
+        lambda: api.get_event_pred(severity=severity),
+        lambda: api.set_event_log_filter(severity=severity),
+        # Neither has an event to compare: without the refusal both pass.
+        lambda: api.assert_event_count(0, whole),
+        lambda: api.await_event("Done", severity=severity, timeout=0),
+        lambda: api.await_event_sequence([whole], timeout=0),
+        lambda: api.find_history_item(whole, api.event_history),
+        lambda: api.find_history_sequence([whole], api.event_history),
+        lambda: api.find_history_count(0, api.event_history, whole),
+        lambda: api.assert_event_count(0, start=whole),
+        lambda: api.get_event_subhistory(whole),
+    ):
+        with refused:
+            call()
+
+
+def test_an_enumeration_value_of_the_python_gds_is_refused_and_its_name_is_not(gds, api):
+    refused = pytest.raises(TypeError, match="'RED'")
+    for call in (
+        lambda: api.get_event_pred("Done", [THEIR_CHOICE]),
+        lambda: api.get_event_pred("Done", [predicates.equal_to({"colors": [THEIR_CHOICE]})]),
+        lambda: api.assert_telemetry_count(0, api.get_telemetry_pred("a.b.Count", THEIR_CHOICE)),
+        lambda: api.assert_telemetry("a.b.Count", predicates.not_equal_to(THEIR_CHOICE)),
+        lambda: api.get_telemetry_subhistory(predicates.telemetry_predicate(value_pred=predicates.equal_to(THEIR_CHOICE))),
+        lambda: api.predicate_assert(predicates.not_equal_to(THEIR_CHOICE), "RED"),
+    ):
+        with refused:
+            call()
+    gds.event("a.b.Done", {"code": "RED"})
+    assert api.await_event("Done", [THEIR_CHOICE.val], start=None)
+
+
+def test_a_predicate_of_the_test_itself_may_hold_an_enumeration_of_the_python_gds(gds, api):
+    class SeverityNamed:
+        def __init__(self, severity):
+            self.severity = severity
+
+        def __call__(self, actual):
+            return actual.name == self.severity.name
+
+    gds.event("a.b.Done", {"code": 1}, severity="FATAL")
+    assert api.await_event("Done", severity=SeverityNamed(THEIR_SEVERITY.FATAL), start=None)
+    assert api.await_event("Done", [TheirEqualTo(1)], severity=TheirEqualTo(EventSeverity.FATAL), start=None)
 
 
 # The pytest plugin of the Python GDS as fprime-gds 4.4 has it: its entry point, the options both plugins declare,

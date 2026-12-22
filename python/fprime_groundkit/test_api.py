@@ -329,6 +329,7 @@ class TestApi:
         return value
 
     def predicate_assert(self, predicate: Predicate, value: Any, msg: Any = "", expect: bool = False) -> bool:
+        predicates.refuse_python_gds_enums(predicate)
         return self.__assert_pred("User", predicate, value, msg, expect)
 
     def __assert_pred(self, name, predicate, value, msg="", expect=False):
@@ -388,6 +389,7 @@ class TestApi:
         return self.__remove_subhistory(EventData, subhist)
 
     def __subhistory(self, kind, filter_pred, fsw_order):
+        predicates.refuse_python_gds_enums(filter_pred)
         history = History(self._changed, by_time=fsw_order, filter_pred=filter_pred)
         self._histories[kind].append(history)
         return history
@@ -487,6 +489,7 @@ class TestApi:
         return predicates.equal_to(identifier)
 
     def get_telemetry_pred(self, channel: Any = None, value: Any = None, time_pred: Optional[Predicate] = None) -> predicates.telemetry_predicate:
+        predicates.refuse_python_gds_enums(channel, value, time_pred)
         if not predicates.is_predicate(value) and value is not None:
             value = predicates.equal_to(value)
         if isinstance(channel, predicates.telemetry_predicate):
@@ -544,6 +547,7 @@ class TestApi:
     # Events.
 
     def get_event_pred(self, event: Any = None, args: Any = None, severity: Any = None, time_pred: Optional[Predicate] = None) -> predicates.event_predicate:
+        predicates.refuse_python_gds_enums(event, args, severity, time_pred)
         if isinstance(event, predicates.event_predicate):
             return event
         if not predicates.is_predicate(event) and event is not None:
@@ -743,6 +747,7 @@ class TestApi:
 
     def find_history_item(self, search_pred: Optional[Predicate], history: Optional[History], start: Start = None, timeout: float = 0) -> Any:
         """The first item satisfying the predicate, or `None`."""
+        predicates.refuse_python_gds_enums(search_pred, start)
         found = []
         self.__log(f"Beginning an item search for an item that satisfies:\n    {search_pred}")
 
@@ -758,6 +763,7 @@ class TestApi:
 
     def find_history_sequence(self, seq_preds: Sequence[Predicate], history: Optional[History], start: Start = None, timeout: float = 0) -> List[Any]:
         """The items satisfying the predicates in the order of the history, other items allowed in between."""
+        predicates.refuse_python_gds_enums(list(seq_preds), start)
         found, waiting, searched = [], list(seq_preds), []
         self.__log(f"Beginning a sequence search of {len(waiting)} items.")
 
@@ -784,6 +790,7 @@ class TestApi:
 
     def find_history_count(self, count: Union[int, Predicate], history: Optional[History], search_pred: Optional[Predicate] = None, start: Start = None, timeout: float = 0) -> List[Any]:
         """The items satisfying the predicate, once their number satisfies `count`."""
+        predicates.refuse_python_gds_enums(search_pred, start)
         count_pred = self.__count_pred(count)
         search_pred = search_pred or predicates.always_true()
         found = []
