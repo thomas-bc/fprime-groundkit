@@ -218,7 +218,7 @@ The shell (`crates/groundkit-shell/ui/shell.js`) sets the property `gds` of ever
 | `gds.status` | The status of the GDS, refreshed every second, with `subscribe(callback)` |
 | `gds.clock.now()` | The time of the GDS in milliseconds, for what is compared with a ground time: the clock of the browser, corrected by the difference measured from the `/status` answers, about every second |
 | `gds.format` | Shared formatting: times, identifiers, values, ages, the table filter |
-| `gds.settings` | Values kept by the browser across reloads |
+| `gds.settings` | Values kept by the browser across reloads; `set` answers whether the value was kept (not in private mode, nor when the browser has no room left) |
 | `gds.tabs`, `gds.version` | The tabs registered; the answer of `/api/v1/version` |
 
 `<gds-table>` (`crates/groundkit-shell/ui/table.js`) is the one table of every tab: filter, sort, pages, follow,

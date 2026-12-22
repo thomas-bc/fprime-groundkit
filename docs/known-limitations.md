@@ -71,6 +71,11 @@ as failed, and the flight software has to be started again. Measured on `Ref`, o
 - The Dashboard reads its own JSON format. The XML dashboards of `fprime-gds` are not read.
 - A dashboard widget type of a project is found by the name of its custom element (`gds-widget-<name>`); there
   is no list of the widget types offered.
+- The page is laid out for a window of about 900 px or wider. Narrower (320 to 480 px), the page scrolls
+  sideways and the tab buttons stack in one column; at 300% zoom the header and the tab list fill the window
+  before the content.
+- A dashboard larger than what the browser keeps for a site (about 5 MB) is shown, with a message, and is not
+  shown again at the next visit.
 - The page has no build step and no automatic accessibility audit. Controls are labelled and reachable by
   keyboard; a chart is not described to a screen reader.
 

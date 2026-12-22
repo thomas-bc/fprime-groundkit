@@ -244,6 +244,15 @@ def test_a_command_the_gds_refuses_has_a_history_row(page, gds):
     wait_for("the refused command in the history", lambda: len(rows(page, "#command-history")) == sent + 1, 10)
     row = rows(page, "#command-history")[0]
     assert row["string"] == f"{refused}, 1, 1e+39, 1" and row["outcome"].startswith("rejected"), row
+    # Refused for its last argument: a float that is not a finite decimal number is listed as typed (`1_0.5` was
+    # listed as 1, `0x10` as 0).
+    for count, typed in enumerate(("1_0.5", "0x10", "1e400"), 2):
+        page.fill("#command-string", f"{refused}, 1, {typed}, 300")
+        page.press("#command-string", "Enter")
+        page.click("#command-send")
+        wait_for(f"the refused command {count} in the history", lambda: len(rows(page, "#command-history")) == sent + count, 10)
+        row = rows(page, "#command-history")[0]
+        assert row["string"] == f"{refused}, 1, {typed}, 300" and row["outcome"].startswith("rejected"), row
 
 
 def nothing_else_reached_ref(gds, start, sent):

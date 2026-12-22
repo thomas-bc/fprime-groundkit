@@ -344,7 +344,8 @@ const settings = {
     } catch { return fallback; }
   },
   set(name, value) {
-    try { localStorage.setItem("gds." + name, JSON.stringify(value)); } catch { /* private mode */ }
+    // Whether it was kept: not in private mode, nor when the browser has no room left for it.
+    try { localStorage.setItem("gds." + name, JSON.stringify(value)); return true; } catch { return false; }
   },
 };
 
@@ -505,10 +506,12 @@ function theme(name) {
 
 // The run shown: the live one, or with `?run=<number>` in the address a stored one, which is read only.
 // Choosing another loads the page again, so every tab starts from the records and the dictionary of that run.
-function runSelector(runs, live) {
+// `missing` is a run asked for that the database does not hold: listed as such, so that another can be chosen.
+function runSelector(runs, live, missing = null) {
   const select = document.querySelector("#run-select");
-  render(runs.slice().reverse().map((r) => html`<option value=${r.run} ?selected=${r.run === gds.run.number}>
-    Run ${r.run}${r.run === live ? " (live)" : ` – ${r.started.slice(0, 19).replace("T", " ")}`}</option>`), select);
+  render([missing === null ? "" : html`<option selected disabled>Run ${missing} (not stored)</option>`,
+    ...runs.slice().reverse().map((r) => html`<option value=${r.run} ?selected=${missing === null && r.run === gds.run.number}>
+    Run ${r.run}${r.run === live ? " (live)" : ` – ${r.started.slice(0, 19).replace("T", " ")}`}</option>`)], select);
   select.onchange = () => {
     const address = new URL(location.href);
     if (Number(select.value) === live) address.searchParams.delete("run"); else address.searchParams.set("run", select.value);
@@ -524,7 +527,10 @@ async function start() {
     const [current, runs] = await Promise.all([api.get("/status"), api.get("/runs")]);
     const asked = new URLSearchParams(location.search).get("run");
     const number = asked === null ? current.run : Number(asked);
-    if (!runs.some((r) => r.run === number)) throw new Error(`the database holds no run ${asked}`);
+    if (!runs.some((r) => r.run === number)) {
+      runSelector(runs, current.run, asked);
+      throw new Error(`the database holds no run ${asked}: choose one in the run selector`);
+    }
     gds.run = { number, live: number === current.run };
     liveRun = current.run;
     runSelector(runs, current.run);
