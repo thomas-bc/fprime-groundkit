@@ -1,7 +1,7 @@
 """The stock `fprime-gk` with its default storage (SQLite) against a running Ref, on one database:
 
   1. the GDS is killed (SIGKILL) while records arrive: the database holds every record up to a last one,
-     and what is missing after it was answered in the last 0.5 s (STO-11);
+     and what is missing after it was answered in the last 200 ms (STO-11);
   2. restarted on the same database: a new run, no sequence number used twice; the history of both runs,
      then the live stream, without a gap or a repeat (STO-4, STO-5);
   3. restarted with a changed dictionary: a warning, and the earlier runs keep their own dictionary and
@@ -22,9 +22,8 @@ from lib.gds import EVENT, Gds, start_ref
 from lib.process import free_port, stop, wait_for
 
 NO_OP = "CdhCore.cmdDisp.CMD_NO_OP"
-# Seconds after which a record answered is in the database whatever happens to the GDS: the 200 ms of STO-11
-# and what a loaded machine adds to a commit.
-KEPT_AFTER = 0.5
+# Seconds after which a record answered is in the database whatever happens to the GDS (STO-11).
+KEPT_AFTER = 0.2
 
 
 def increasing(numbers):
