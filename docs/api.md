@@ -134,7 +134,7 @@ request arrives too slowly`): the largest upload accepted by default, 64 MiB, ha
 
 | Route | Does |
 |---|---|
-| `POST /commands` | Body `{"name": "<component>.<command>", "args": [...]}`; `args` may be an object by argument name. Answers `{"seq", "entity"}` of the `fprime.command` record. With `?dry_run=true` nothing is sent and the answer is `{"dry_run": true, "packet": "<base64>", "command": {...}}` |
+| `POST /commands` | Body `{"name": "<component>.<command>", "args": [...]}`; `args` may be an object by argument name. Any other member of the body is refused with 400 and nothing is sent. Answers `{"seq", "entity"}` of the `fprime.command` record. With `?dry_run=true` nothing is sent and the answer is `{"dry_run": true, "packet": "<base64>", "command": {...}}` |
 | `GET /commands/definitions`, `/events/definitions`, `/channels/definitions` | Name, identifier and argument names of each definition. The types are in `GET /dictionary` |
 | `GET /files/uplink` | The uplink queue: `paused`, `link`, `directory`, `cooldown` (the seconds between two packets of an upload that names none), `max_cooldown` (the most an upload may name: 60), `files` |
 | `POST /files/uplink?name=&destination=` | Queue a file; the body is its content. Also `directory`, `packets`, `chunk`, and `cooldown`: the seconds between two packets of this file, from 0 to 60, `--files-cooldown` of the GDS when absent. The answer is the transfer, with the `protocol` (`fprime` or `cfdp`) that carries it. 429 `queue_full` when 100 files or 1 GiB wait to be sent or are arriving, checked before the body is read (against its `Content-Length`) and while it arrives; the body is written to disk as it arrives |

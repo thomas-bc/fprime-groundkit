@@ -115,6 +115,8 @@ First version.
 - A request whose `Host` is not `localhost`, a loopback address, the address of `--bind` or a name of
   `--allow-host`, or whose `Origin` is another site, answers 403.
 - `StatusHandle::warn`: a plugin adds a warning to the status.
+- `POST /commands` answers 400 to a body with a member other than `name` and `args`, and sends nothing; the
+  member was ignored, so `"dry_run": true` in the body sent the command (a dry run is `?dry_run=true`).
 - `GET /api` lists the API versions served; `/version` has `revision`; `from` and `to` take ISO 8601.
 - A plugin route prefix is one segment of `a-z`, `0-9`, `-` that is no core route; record kinds under `gds.`
   and `raw.` are the core's.
