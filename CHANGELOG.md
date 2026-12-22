@@ -35,10 +35,6 @@ First version.
   link that sends no such frame), a spacecraft identifier above 1023, a virtual channel above 7
   (`--framing-ccsds-vcid` took 8 to 63, which a TC frame carries and a TM frame does not, so no telemetry
   was read).
-- A dictionary that gives twice a name or a number that must be unique is refused at start, with the item and
-  the duplicate: two events, channels or parameters of one name, two parameters of one identifier, two
-  arguments of one name, an enumeration constant or its value twice, two structure members of one index. It
-  was loaded: a command with two arguments of one name was recorded with one, and sent one value twice.
 - Records stored in SQLite, one database per run or one across runs (`--database`), with migration, retention
   by run and a free-space warning; `--storage memory`.
 - A history request still running when the GDS stops is ended with an error: the stop waited for it, ended
