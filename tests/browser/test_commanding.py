@@ -311,6 +311,77 @@ def test_resend_of_a_history_row_does_not_depend_on_what_the_command_string_hold
     assert len(gds.records(COMMAND)) == count + 1
 
 
+def test_resend_pressed_twice_sends_the_command_once(page, gds):
+    """As `Send Command`, which is disabled until the GDS answers: the second press of a double click sent the
+    command a second time."""
+    gds.send(NO_OP)
+    row = page.locator("#command-history tbody tr").first
+    expect(row).to_contain_text(NO_OP)
+    before, sent = len(gds.records(COMMAND)), len(flown(gds))
+    row.locator("[data-action=resend]").dblclick()
+    expect(page.locator("#command-message")).to_contain_text("CMD_NO_OP sent")
+    page.wait_for_function("() => !document.querySelector('commands-tab').sending")
+    wait_for("the command sent again", lambda: len(flown(gds)) > sent, 10)
+    assert len(gds.records(COMMAND)) == before + 1, "the second press sent the command again"
+    assert len(flown(gds)) == sent + 1
+    expect(row.locator("[data-action=resend]")).to_be_enabled()
+
+
+def test_a_float_its_field_cannot_show_is_refused_or_shown_as_the_value_sent(page, gds):
+    """A number input holds no `inf`, `nan`, `+1.5` or `5.`: the field was empty and unmarked, and Send sent the
+    text of the Command String. The first two are refused with the field marked, from the line and from a
+    history row; the others are written as the same value."""
+    sent = len(flown(gds))
+    field = page.locator("[data-arg=arg2]")
+
+    def refused(text):
+        expect(field).to_have_value("")
+        expect(field).to_have_class(re.compile("invalid"))
+        page.click("#command-send")
+        expect(page.locator("#command-message.error-text")).to_contain_text(
+            f"CMD_TEST_CMD_1 was not sent: the page cannot send {text} for a float")
+        expect(page.locator("#command-message")).to_contain_text("fprime-gk command-send")
+        assert len(flown(gds)) == sent, f"{text} went out from an empty field"
+
+    for text in ("inf", "-Infinity", "nan", "NaN"):
+        choose(page, TEST_CMD)
+        page.fill("#command-string", f"{TEST_CMD}, 1, {text}, 3")
+        page.press("#command-string", "Enter")
+        expect(page.locator("[data-arg=arg1]")).to_have_value("1")
+        refused(text)
+        assert page.input_value("#command-string") == f"{TEST_CMD}, 1, {text}, 3"
+    # The value typed in the field replaces it: the mark goes and the command is sent.
+    field.fill("2.5")
+    expect(field).not_to_have_class(re.compile("invalid"))
+    page.click("#command-send")
+    expect(page.locator("#command-message")).to_contain_text("CMD_TEST_CMD_1 sent")
+    wait_for("the command sent", lambda: len(flown(gds)) == sent + 1, 10)
+    sent += 1
+    # A history row that holds one, sent by another client.
+    gds.send(TEST_CMD, 1, "inf", 3)
+    wait_for("the command of the client", lambda: len(flown(gds)) == sent + 1, 10)
+    sent += 1
+    row = page.locator("#command-history tbody tr").first
+    expect(row).to_contain_text("Infinity")
+    page.click("#command-clear")
+    row.locator("[data-action=load]").click()
+    expect(page.locator("[data-arg=arg1]")).to_have_value("1")
+    refused(page.input_value("#command-string").split(", ")[2])
+    # The same value in another writing is shown, and sent.
+    for text, shown, value in (("+1.5", "1.5", 1.5), ("5.", "5", 5.0), ("-.5e1", "-.5e1", -5.0)):
+        page.fill("#command-string", f"{TEST_CMD}, 1, {text}, 3")
+        page.press("#command-string", "Enter")
+        expect(field).to_have_value(shown)
+        expect(field).not_to_have_class(re.compile("invalid"))
+        expect(page.locator("#command-string")).to_have_value(f"{TEST_CMD}, 1, {shown}, 3")
+        before = last_command(gds)["seq"]
+        page.click("#command-send")
+        wait_for("the command", lambda: last_command(gds)["seq"] != before, 10)
+        assert base64.b64decode(last_command(gds)["raw"]).endswith(struct.pack(">ifB", 1, value, 3))
+        sent += 1
+    assert len(flown(gds)) == sent
+
+
 def test_the_command_string_written_for_a_text_that_ends_with_a_backslash_is_read_back(page, gds):
     """A backslash is written twice, so the one before the closing quote does not hide it."""
     choose(page, "FileHandling.fileManager.MoveFile")
