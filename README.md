@@ -20,7 +20,8 @@ pip install https://github.com/thomas-bc/fprime-groundkit/releases/download/v0.1
 ```
 
 The [user guide](docs/user-guide.md#installing) has the four addresses and the lines of a `requirements.txt` with
-hashes. The package is not on PyPI: `pip install fprime-groundkit` does not find it.
+hashes. The package is not on PyPI: `pip install fprime-groundkit` does not find it. While the page of the
+releases does not list the version, the address answers 404: [build it](#build).
 
 ## Build
 
