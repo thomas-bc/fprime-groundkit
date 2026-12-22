@@ -239,6 +239,24 @@ pub fn max_packet(layers: &[Layer]) -> Option<usize> {
     Some(fits)
 }
 
+/// A write that has begun. Unless it ended well, part of a frame may be on the link and the connection
+/// cannot be used again: it is dropped when this is, also when the caller gave the write up part-way.
+struct Begun<'a> {
+    link: &'a Link,
+    slot: &'a mut Option<Box<dyn crate::LinkWriter>>,
+    failure: Option<String>,
+}
+
+impl Drop for Begun<'_> {
+    fn drop(&mut self) {
+        let Some(failure) = self.failure.take() else { return };
+        *self.slot = None;
+        tracing::warn!(error = %failure, "link write failed; the connection is dropped");
+        self.link.set_state(LinkState::Disconnected, None, Some(failure));
+        self.link.0.reset.send_modify(|n| *n += 1);
+    }
+}
+
 /// The flight link: one adapter and the framing profile. Cheap to clone.
 #[derive(Clone)]
 pub struct Link(Arc<Shared>);
@@ -386,9 +404,9 @@ impl Link {
         if self.0.stopping.load(Ordering::SeqCst) {
             return Err(LinkError::Stopping);
         }
-        let Some(writer) = slot.as_mut() else {
+        if slot.is_none() {
             return Err(LinkError::Down);
-        };
+        }
         let mut data = BytesMut::from(packet);
         {
             let mut framers = self.0.framers.lock().unwrap_or_else(|e| e.into_inner());
@@ -399,22 +417,28 @@ impl Link {
             }
         }
         let limit = Duration::from_millis(self.0.write_timeout_ms.load(Ordering::SeqCst));
-        let failure = match tokio::time::timeout(limit, writer.write(&data)).await {
-            Ok(Ok(())) => {
+        let mut begun = Begun { link: self, slot, failure: Some("write abandoned".to_string()) };
+        let failure = match begun.slot.as_mut() {
+            Some(writer) => match tokio::time::timeout(limit, writer.write(&data)).await {
+                Ok(Ok(())) => None,
+                Ok(Err(e)) => Some(format!("write failed: {e}")),
+                Err(_) => Some("write timed out".to_string()),
+            },
+            None => {
+                begun.failure = None;
+                return Err(LinkError::Down);
+            }
+        };
+        begun.failure = failure.clone();
+        match failure {
+            Some(failure) => Err(LinkError::Failed(failure)),
+            None => {
                 if let Some(log) = &self.0.raw_log {
                     log.write("sent", &data);
                 }
-                return Ok(data.freeze());
+                Ok(data.freeze())
             }
-            Ok(Err(e)) => format!("write failed: {e}"),
-            Err(_) => "write timed out".to_string(),
-        };
-        // Part of a frame may be on the link: the connection cannot be used again.
-        *slot = None;
-        tracing::warn!(error = %failure, "link write failed; the connection is dropped");
-        self.set_state(LinkState::Disconnected, None, Some(failure.clone()));
-        self.0.reset.send_modify(|n| *n += 1);
-        Err(LinkError::Failed(failure))
+        }
     }
 
     /// Start the link task for the adapter of `plugin`. The adapter is rebuilt and

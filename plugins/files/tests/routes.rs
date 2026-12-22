@@ -1208,6 +1208,28 @@ async fn an_uplink_given_up_while_data_is_sent_ends_with_a_cancel_packet() {
     server.healthy();
 }
 
+/// An uplink given up for no progress while a packet is being written leaves that write to end as any
+/// write that fails: the connection is dropped, and what is sent next is not written after part of a frame.
+#[tokio::test]
+async fn an_uplink_given_up_during_a_write_drops_the_connection_before_anything_else_is_sent() {
+    use groundkit_core::testing::Writes;
+    use groundkit_core::{LinkState, PacketMeta, SendError};
+    let server = Server::start("given-up-in-write", &[("timeout", "0.2"), ("cooldown", "0.02")]).await;
+    server.gds.core.link.set_write_timeout(Duration::from_secs(2));
+    server.gds.link.set_writes(Writes::Stall);
+    assert_eq!(server.upload(&[("name", "a.bin"), ("destination", "a.bin")], &[7; 5000]).await.0, 200);
+    let ended = server.ended("a.bin").await;
+    assert_eq!(ended["state"], "failed", "{ended}");
+    server.gds.link.set_writes(Writes::Accept);
+    let next = server.gds.core.uplink.send_packet(&[9], &PacketMeta::default(), "test", false).await;
+    assert_eq!(next, Err(SendError::LinkDown), "sent on the connection of the write that was given up");
+    assert!(server.gds.link.sent().is_empty());
+    server.gds.wait_for_link(LinkState::Connected).await;
+    let sent = server.gds.records(&["raw.sent"]).await;
+    assert_eq!((&sent[0].body["outcome"], &sent[0].body["reason"]), (&json!("failed"), &json!("write timed out")));
+    server.healthy();
+}
+
 /// The events about a file the flight side refused come after its last packet has left. The next file
 /// of the queue waits for them, and for the answer to the cancel packet that follows them: none of them
 /// is taken for a refusal of that next file. The events are those of Ref for a destination it cannot open.

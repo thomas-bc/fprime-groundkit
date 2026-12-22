@@ -533,6 +533,20 @@ async fn a_send_whose_caller_goes_away_during_the_write_is_recorded_and_drops_th
     assert_eq!(status_records(&gds).await[1]["error"], "write timed out");
 }
 
+#[tokio::test]
+async fn a_write_given_up_part_way_drops_the_connection() {
+    let gds = gds().await;
+    gds.link.set_writes(Writes::Stall);
+    let meta = PacketMeta::default();
+    let write = gds.core.link.write_packet(&[1, 2], &meta);
+    assert!(tokio::time::timeout(Duration::from_millis(20), write).await.is_err(), "the write ended");
+    gds.link.set_writes(Writes::Accept);
+    assert_eq!(status_records(&gds).await[1]["error"], "write abandoned");
+    gds.wait_for_link(LinkState::Connected).await;
+    gds.core.link.write_packet(&[3], &meta).await.unwrap();
+    assert_eq!(gds.link.sent().len(), 1);
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 8)]
 async fn the_records_of_sends_made_at_once_are_in_the_order_of_the_link() {
     let gds = Arc::new(gds().await);
