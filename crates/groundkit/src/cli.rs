@@ -590,6 +590,9 @@ fn serve(registry: Registry, config: Config, app: Option<PathBuf>, open: bool) -
             }
         };
         let app = started;
+        if let Some(app) = &app {
+            app.tell(&core.status);
+        }
         running.set(&running.core, core.clone());
         let what = if core.config.no_page { " (API only, no page)" } else { "" };
         let address = listener.local_addr().map_err(Error::Io)?;

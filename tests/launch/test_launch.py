@@ -61,6 +61,7 @@ def test_one_command_starts_and_stops_the_gds_and_the_application(groundkit_bin,
         assert storage["state"] == "ok" and storage["unstored"] == 0 and storage["gap"] is None, storage
         assert storage["size_bytes"] >= os.path.getsize(f"{run}/gds.db") > 0 and storage["free_bytes"] > 0, storage
         assert storage["low_space"] is False, storage
+        assert gds.client.status()["application"] == {"state": "running", "exit_code": None, "signal": None}
 
         gds.process.send_signal(signal.SIGINT)
         assert gds.process.wait(timeout=10) == 0
