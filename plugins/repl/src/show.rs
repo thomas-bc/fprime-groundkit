@@ -29,6 +29,15 @@ pub fn typed(c: char) -> bool {
     c == '\\' || visible(c.encode_utf8(&mut [0; 4])) == c.to_string()
 }
 
+/// What a pasted character puts in the line, at the prompt and on the screen alike: a line break
+/// or a tab is a space, so nothing pasted runs before Enter; what `typed` refuses is left out.
+pub fn pasted(c: char) -> Option<char> {
+    match c {
+        '\r' | '\n' | '\t' => Some(' '),
+        c => typed(c).then_some(c),
+    }
+}
+
 /// An event as a terminal may be given it, with its severity in colour when `colour` is set.
 pub fn event(record: &Value, colour: bool) -> String {
     let body: EventBody = kinds::read(&record["body"]);
@@ -163,12 +172,20 @@ pub const HELP: &str =
   clear-filters                   print everything again
   quit                            leave (also: exit, Ctrl-D)
 Patterns: * is any text, ? one character (mute Ref.systemResources.CPU_*). In a list, a pattern
-without * or ? is looked for anywhere in the name. Quote an argument that holds spaces. Tab completes.";
+without * or ? is looked for anywhere in the name. Quote an argument that holds spaces. Outside
+quotes and between \" \", a \\ keeps the next character and is not sent: write \\\\ for one \\, or
+put the argument between ' '. Tab completes.";
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use groundkit_core::serde_json::json;
+
+    #[test]
+    fn a_pasted_line_break_or_tab_is_a_space() {
+        let put: String = "a\rb\nc\td\x1b\u{202e}\\é".chars().filter_map(pasted).collect();
+        assert_eq!(put, "a b c d\\é");
+    }
 
     #[test]
     fn what_a_terminal_would_obey_is_shown_not_written() {

@@ -40,6 +40,10 @@ usage: cmd CdhCore.cmdDisp.CMD_NO_OP
 
 - A pattern matches a whole name: `*` is any text, `?` one character (`mute Ref.systemResources.CPU_*`).
   In a list, a pattern without `*` or `?` is looked for anywhere in the name, in any case (`cmds no_op`).
+- Outside quotes and between `"` `"`, a `\` keeps the character after it (a space, a quote) and is not
+  itself sent: write `\\` for one backslash, or put the argument between `'` `'`, where a backslash is a
+  backslash. `C:\\dir` and `'C:\dir'` both send `C:\dir`.
+- Tab reads the line as Enter does: an argument in quotes that holds spaces is one argument.
 - Tab completes the first word, the names of the dictionary (by their start or by their last part:
   `cmd CMD_NO` and Tab) and the values of enumeration and boolean arguments.
 - The history is kept in `~/.fprime_gk_history`; the arrow keys and Ctrl-R go through it.

@@ -55,10 +55,11 @@ impl Names {
     /// starts, and the texts that can replace it. A name is offered when it starts with the word,
     /// or when its last part does (`cmd CMD_NO` offers `CdhCore.cmdDisp.CMD_NO_OP`).
     pub fn complete(&self, line: &str, pos: usize) -> (usize, Vec<String>) {
-        let head = &line[..pos];
-        let start = head.rfind(char::is_whitespace).map_or(0, |at| at + 1);
-        let word = &head[start..];
-        let before: Vec<&str> = head[..start].split_whitespace().collect();
+        // Read as the line entered is: a quoted argument that holds spaces is one argument.
+        let (before, last) = crate::line::split(&line[..pos]);
+        let (start, word) = last.map_or((pos, String::new()), |(start, word, _)| (start, word));
+        let word = word.as_str();
+        let before: Vec<&str> = before.iter().map(String::as_str).collect();
         let fixed = |words: &[&str]| words.iter().filter(|w| w.starts_with(word)).map(|w| w.to_string()).collect();
         let named = |names: &mut dyn Iterator<Item = &String>| {
             let fits = |name: &&String| {
@@ -155,6 +156,16 @@ mod tests {
         assert_eq!(complete("cmd Ref.sig.SET 1 TWO f"), (22, vec!["false".into()]));
         assert_eq!(complete("cmd Ref.sig.SET 1 TWO true ").1.len(), 0);
         assert_eq!(complete("cmd Unknown.NAME ").1.len(), 0);
+    }
+
+    #[test]
+    fn a_quoted_argument_is_one_argument() {
+        assert_eq!(complete("cmd Ref.sig.SET \"1 0\" "), (22, vec!["ONE".into(), "TWO".into()]));
+        assert_eq!(complete("cmd Ref.sig.SET '1 0' T"), (22, vec!["TWO".into()]));
+        assert_eq!(complete("cmd Ref.sig.SET 1\\ 0 TWO f"), (25, vec!["false".into()]));
+        assert_eq!(complete("cmd Ref.sig.SET \"\" "), (19, vec!["ONE".into(), "TWO".into()]));
+        // Inside a quote that is open the cursor is in an argument that holds spaces: the first here.
+        assert_eq!(complete("cmd Ref.sig.SET \"1 T").1.len(), 0);
     }
 
     #[test]

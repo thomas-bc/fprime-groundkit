@@ -33,6 +33,11 @@ fprime-gk tui --url http://127.0.0.1:5000                  # a GDS at another ad
 - **Command line**: takes what [`fprime-gk repl` takes](repl.md#what-can-be-typed). Tab completes
   from the dictionary as there; when several names fit, what they share is completed and the
   names are listed above the line until the next key.
+  A paste is taken whole between the marks the terminal puts around it (bracketed paste), by the
+  rule of the prompt: a line break or a tab becomes a space, so nothing pasted runs before Enter
+  is pressed, and what would not be shown as it is does not enter the line. On a terminal
+  without bracketed paste, or after an end mark held by the pasted text itself on a terminal
+  that does not take it out, a pasted line break is Enter.
 
 ## Keys
 

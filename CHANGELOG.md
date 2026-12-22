@@ -207,6 +207,10 @@ First version.
   were followed, are too.
 - `fprime-gk repl` and `fprime-gk tui`.
   `cmd` refuses a line that names a parameter twice (`arg1=a arg1=b`); the last value was sent.
+- `fprime-gk tui`: a paste of several lines runs nothing before Enter, as at the prompt of `fprime-gk repl`;
+  the first line was sent. The screen asks the terminal for bracketed paste and puts it back when it leaves.
+- `fprime-gk repl` and `fprime-gk tui`: Tab counts an argument in quotes that holds spaces as one argument; it
+  offered the values of the wrong parameter after one.
 - `fprime-gk seqgen`, `prm-write`, `prm-decode`, `merge-dictionary`, `dp decode`, `dp validate`.
 - `prm-write` and `prm-decode` take a time that grows with the number of parameters, not with its square:
   with 30,000 parameters `prm-write` took 3 s more and `prm-decode` 1 s more.

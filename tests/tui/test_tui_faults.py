@@ -4,6 +4,7 @@ stock Ref and a healthy GDS do not do.
   text of flight with escape sequences is visible text in both panes; wide characters keep the panes and the cursor in place
   colours are drawn without NO_COLOR
   one line is asked at a time: a second one is refused on the screen, which is drawn meanwhile; leaving posts nothing more
+  a paste of several lines runs nothing before Enter
   the GDS stops and starts again with another dictionary: one line each, and that dictionary is used
   SIGTERM, SIGHUP, SIGQUIT and SIGINT put the terminal back
   terminals of a few cells are drawn and left
@@ -46,7 +47,8 @@ def ended(screen, timeout=10.0):
 
 def restored(screen):
     after = termios.tcgetattr(screen.master)
-    return bool(screen.modes.get(1049) is False and screen.modes.get(25) is True and after[3] & termios.ICANON and after[3] & termios.ECHO
+    return bool(screen.modes.get(1049) is False and screen.modes.get(25) is True and screen.modes.get(2004) is False
+                and after[3] & termios.ICANON and after[3] & termios.ECHO
                 and after[:4] == screen.before[:4])
 
 
@@ -139,6 +141,26 @@ def test_one_line_is_asked_at_a_time(groundkit_bin, out):
         said = "fprime-gk tui: left before the GDS answered `cmd A.b.TWO`: it was posted and may have been sent"
         require("and says which line was not answered", said in screen.seen.replace("\r\n", "\n"), repr(screen.seen[-600:]))
         require("nothing is posted after leaving", [body["name"] for _, body in fake.posts] == ["A.b.ONE", "A.b.TWO"], f"{fake.posts}")
+    finally:
+        fake.stop()
+
+
+def test_a_paste_of_lines_runs_nothing(groundkit_bin, out):
+    fake = fake_gds.Fake(free_port(), fake_gds.dictionary("A.b.ONE", "A.b.TWO", "A.b.THREE"))
+    screen = start(groundkit_bin, fake)
+    try:
+        # What a terminal sends for a paste: marks around it when the program asked for them (mode 2004), the bytes alone otherwise.
+        marked = screen.modes.get(2004)
+        pasted = "cmd A.b.ONE\rcmd\tA.b.TWO\n\x1b[2J\u202e"
+        screen.type(f"\x1b[200~{pasted}\x1b[201~" if marked else pasted)
+        line = screen.expect(lambda: screen.command_line() == "fprime-gk> cmd A.b.ONE cmd A.b.TWO [2J" and screen.command_line())
+        require("a paste of several lines is one line: its line breaks and tabs are spaces, and only what is shown as it is enters", line, screen.text())
+        # A command typed after it is the only request: nothing pasted ran.
+        screen.type("\x15cmd A.b.THREE\r")
+        wait_for("the request of the typed command", lambda: fake.posts)
+        require("nothing pasted runs before Enter", [body["name"] for _, body in fake.posts] == ["A.b.THREE"], f"{fake.posts} {screen.text()}")
+        screen.type("quit\r")
+        require("quit leaves with exit code 0 and bracketed paste off", ended(screen) == 0 and restored(screen), f"{screen.modes}")
     finally:
         fake.stop()
 
