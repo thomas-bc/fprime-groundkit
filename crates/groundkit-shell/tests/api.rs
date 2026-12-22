@@ -38,8 +38,10 @@ impl Plugin for TestPlugin {
         reg.add_tab(UiBundle { tab_id: "test", title: Some("Test"), order: 1, module: "tab.js", files: FILES })?;
         let router = axum::Router::new()
             .route("/hello", get(|| async { "hello" }))
-            .route("/panic", get(broken).post(|_: String| async { "posted" }));
-        reg.add_routes(Routes { prefix: "test", router })
+            .route("/panic", get(broken).post(|_: String| async { "posted" }))
+            .route("/item/{name}", get(|| async { "item" }).post(|| async { "posted" }));
+        reg.add_routes(Routes { prefix: "test", router })?;
+        reg.add_query(axum::http::Method::GET, "/test/item/{name}", &["color", "size"])
     }
 }
 
@@ -659,4 +661,60 @@ async fn the_versions_served_are_listed_and_a_ground_time_read_can_be_given_back
     assert_eq!((count(format!("from={time}")).await, count(format!("to={time}")).await), (Some(1), Some(0)));
     let (status, refused) = server.get("/api/v1/records?from=yesterday").await;
     assert_eq!((status, refused["error"]["code"].as_str()), (400, Some("bad_request")));
+}
+
+#[tokio::test]
+async fn a_query_parameter_a_route_does_not_declare_is_refused() {
+    let server = Server::start().await;
+    let refused = |answer: (u16, Value), name: &str, takes: &str| {
+        let message = format!("unknown parameter \"{name}\"; {takes}");
+        assert_eq!(answer, (400, json!({"error": {"code": "bad_request", "message": message}})));
+    };
+    let none = "this route takes no parameter";
+    // Core routes that read no query, and one that reads `run` alone.
+    for route in ["version", "status", "kinds", "runs", "cursor"] {
+        assert_eq!(server.get(&format!("/api/v1/{route}")).await.0, 200, "{route}");
+        refused(server.get(&format!("/api/v1/{route}?bogus=1")).await, "bogus", none);
+    }
+    refused(server.get("/api/v1/dictionary?run=1&limit=2").await, "limit", "this route takes: run");
+    refused(server.get("/api/v1/stream?kind=t.sample&limit=2").await, "limit", "this route takes: after_seq, kind");
+    assert_eq!(server.get("/api/v1/dictionary?run=1").await.0, 200);
+
+    // A route of a plugin takes what the plugin declared for it, by method; one it declared nothing for takes none.
+    assert_eq!(server.get("/api/v1/test/item/a?color=red&size=2&color=blue").await.0, 200);
+    refused(server.get("/api/v1/test/item/a?color=red&shape=round").await, "shape", "this route takes: color, size");
+    refused(server.post("/api/v1/test/item/a?color=red", json!({})).await, "color", none);
+    refused(server.get("/api/v1/test/hello?x").await, "x", none);
+    refused(server.get("/api/v1/test/hello?=1").await, "", none);
+    assert_eq!(server.get("/api/v1/test/hello?").await.0, 200);
+
+    // The request is refused before its route acts: the link stays enabled, nothing is sent.
+    refused(server.post("/api/v1/link?enabled=false", json!({"enabled": false})).await, "enabled", none);
+    refused(server.post("/api/v1/raw?dry_run=true", json!({"data": "AQID"})).await, "dry_run", none);
+    assert_eq!(server.get("/api/v1/status").await.1["link"]["state"], "connected");
+    assert!(server.gds.link.sent().is_empty());
+
+    // What is not a route stays a 404, and the page is not part of the API.
+    assert_eq!(server.get("/api/v1/nope?bogus=1").await.0, 404);
+    let page = server.http.get(format!("http://{}/?run=2", server.address)).send().await.unwrap();
+    assert_eq!(page.status(), 200);
+}
+
+#[tokio::test]
+async fn a_member_the_body_of_a_route_does_not_have_is_refused() {
+    let server = Server::start().await;
+    let refused = |answer: (u16, Value), message: &str| {
+        assert_eq!(answer, (400, json!({"error": {"code": "bad_request", "message": message}})));
+    };
+    refused(
+        server.post("/api/v1/link", json!({"enabled": false, "enable": true})).await,
+        "\"enable\" is not a member of the body, which has \"enabled\"",
+    );
+    assert_eq!(server.get("/api/v1/status").await.1["link"]["state"], "connected");
+    refused(
+        server.post("/api/v1/raw", json!({"data": "AQID", "dry_run": true})).await,
+        "\"dry_run\" is not a member of the body, which has \"data\"",
+    );
+    assert!(server.gds.link.sent().is_empty());
+    refused(server.post("/api/v1/link", json!([true])).await, "the body is not an object, which has \"enabled\"");
 }

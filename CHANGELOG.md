@@ -265,6 +265,14 @@ First version.
 - A request whose `Host` is not `localhost`, a loopback address, the address of `--bind` or a name of
   `--allow-host`, or whose `Origin` is another site, answers 403.
 - `StatusHandle::warn`: a plugin adds a warning to the status.
+- A query parameter a route does not take answers 400 on every route under `/api/v1`, before the route acts:
+  `GET /status?bogus=1`, `POST /link?enabled=false` and `POST /files/uplink/pause?x=1` were answered as if it
+  were not there. The message names the parameters the route takes.
+- `Registry::add_query` declares the query parameters of a plugin route; a route nothing is declared for takes
+  none. A project plugin whose route reads a query declares it, or its requests answer 400.
+- `POST /link`, `POST /raw`, `POST /sequences/compile` and `POST /sequences/check` answer 400 to a JSON body
+  that is not an object or has a member the route does not read, and do nothing: `{"enabled": false,
+  "enable": true}` switched the link. `groundkit_core::only_members` is the check, for a plugin route.
 - `POST /commands` answers 400 to a body with a member other than `name` and `args`, and sends nothing; the
   member was ignored, so `"dry_run": true` in the body sent the command (a dry run is `?dry_run=true`).
 - A JSON `true` or `false` for an integer or float argument is refused (`POST /commands` 422, `seqgen`,

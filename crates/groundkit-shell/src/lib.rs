@@ -72,7 +72,8 @@ fn application(core: Arc<Core>, limits: Limits) -> Router {
     let not_found = || async { ApiError::new(StatusCode::NOT_FOUND, "not_found", "no such route") };
     let versions = || async { axum::Json(serde_json::json!({"versions": [groundkit_core::API_VERSION]})) };
     let same_run = middleware::from_fn_with_state(core.clone(), same_run);
-    let api = api.fallback(not_found).layer(same_run).layer(middleware::from_fn(json_errors));
+    let known_query = middleware::from_fn_with_state(core.clone(), api::known_query);
+    let api = api.fallback(not_found).layer(known_query).layer(same_run).layer(middleware::from_fn(json_errors));
     let served = Router::new().route("/api", axum::routing::get(versions)).nest(groundkit_core::API_PATH, api);
     let served = if core.config.no_page { served } else { served.merge(ui::routes(core.clone())) };
     served

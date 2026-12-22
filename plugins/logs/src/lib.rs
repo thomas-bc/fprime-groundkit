@@ -30,6 +30,7 @@ impl Plugin for LogsPlugin {
             prefix: "logs",
             router: Router::new().route("/", get(list)).route("/{name}", get(lines)),
         })?;
+        reg.add_query(groundkit_core::axum::http::Method::GET, "/logs/{name}", &["after_seq", "limit", "format"])?;
         reg.add_tab(UiBundle { tab_id: "logs", title: Some("Logs"), order: 80, module: "logs.js", files: FILES })
     }
 }
@@ -76,9 +77,6 @@ async fn lines(
             text.parse::<u64>().map(Some).map_err(|_| ApiError::bad_request(format!("{key} is not a number")))
         }
     };
-    if let Some(key) = options.keys().find(|k| !["after_seq", "limit", "format"].contains(&k.as_str())) {
-        return Err(ApiError::bad_request(format!("unknown parameter {key}")));
-    }
     let limit = number("limit")?.map_or(DEFAULT_LINES, |n| n.clamp(1, MAX_LINES as u64) as u32);
     let page = match kinds.is_empty() {
         true => Default::default(),

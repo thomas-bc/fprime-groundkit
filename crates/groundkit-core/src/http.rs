@@ -22,6 +22,19 @@ impl ApiError {
     }
 }
 
+/// Refuses a JSON body that is not an object or has a member other than `members`: a member that is ignored
+/// reads as one that was applied.
+pub fn only_members(body: &serde_json::Value, members: &[&str]) -> Result<(), ApiError> {
+    let has = members.iter().map(|member| format!("\"{member}\"")).collect::<Vec<_>>().join(" and ");
+    let Some(object) = body.as_object() else {
+        return Err(ApiError::bad_request(format!("the body is not an object, which has {has}")));
+    };
+    match object.keys().find(|key| !members.contains(&key.as_str())) {
+        Some(key) => Err(ApiError::bad_request(format!("\"{key}\" is not a member of the body, which has {has}"))),
+        None => Ok(()),
+    }
+}
+
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
         let body = json!({"error": {"code": self.code, "message": self.message}});

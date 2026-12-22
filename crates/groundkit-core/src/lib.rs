@@ -28,7 +28,7 @@ mod uplink;
 
 pub use config::{Config, PluginConfig, StorageConfig};
 pub use error::{Error, Result};
-pub use http::ApiError;
+pub use http::{only_members, ApiError};
 pub use link::{max_packet, Link, LinkError};
 pub use memory::MemoryStorage;
 pub use opened::OpenedFile;

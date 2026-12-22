@@ -84,6 +84,13 @@ stored `fprime.file.uplink` and `fprime.file.downlink` records.
 | `POST /raw` | Body `{"data": "<base64>"}`: send the bytes as one packet. Answers `{"sent": <bytes>, "seq": "<seq>"}`. The framing layers must accept the packet: with CCSDS framing it starts with a packet type of the dictionary, or the answer is 422 `invalid`, `Value <n> out of range!` |
 | `POST /link` | Body `{"enabled": false}` closes the link and keeps it closed; `true` opens it again: the state is `disconnected` at once, `connected` when the flight software connects. The state it already has changes nothing |
 
+A route takes the query parameters this document names for it, and no other: a request with another one is
+answered 400 `bad_request`, with the parameters the route takes, before anything is done (`POST
+/link?enabled=false` does not switch the link). The same holds for a JSON body: one that is not an object, or
+has a member the route does not have, is answered 400 and nothing is done, on `POST /raw`, `POST /link`,
+`POST /commands`, `POST /sequences/check` and `POST /sequences/compile`. A request to a path that is no route
+answers 404 whatever its query.
+
 ### Query parameters of `/records` and `/records/latest`
 
 | Parameter | Meaning |
@@ -103,7 +110,7 @@ curl "http://127.0.0.1:5000/api/v1/records?kind=fprime.event&filter=severity:eq:
 
 `next` is the cursor of the following page: pass it as `after_seq`. A filter that matches few records reads a
 bounded number of rows a page, so a page can be short, or empty, and still have a `next`; the history ends
-when `next` is `null`. `/records/latest` answers the same object, with `next` always `null`. A parameter that does not exist, a value that does not parse, or a `kind` no plugin registered, is a 400.
+when `next` is `null`. `/records/latest` answers the same object, with `next` always `null`. A value that does not parse, or a `kind` no plugin registered, is a 400.
 
 ### The stream
 
@@ -167,7 +174,7 @@ A request that fails answers with its HTTP status and
 
 | Status | `code` | When |
 |---|---|---|
-| 400 | `bad_request` | A parameter or a body that cannot be read |
+| 400 | `bad_request` | A parameter or a body that cannot be read; a query parameter the route does not take; a member the JSON body of the route does not have |
 | 403 | `forbidden` | A `Host` that is not this server, or a request sent by a page of another site |
 | 429 | `queue_full` | An upload while 100 files or 1 GiB wait to be sent |
 | 507 | `no_directory` | A file route on a GDS without `--logs` and `--files-directory` |

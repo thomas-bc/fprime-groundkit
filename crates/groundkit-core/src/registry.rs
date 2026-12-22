@@ -56,6 +56,8 @@ pub struct Registry {
     pub storages: BTreeMap<String, (String, Arc<dyn Storage>)>,
     /// (owning plugin, routes)
     pub routes: Vec<(String, Routes)>,
+    /// (method, path under `/api/v1`, the query parameters it takes), as `add_query` declared them.
+    pub queries: Vec<(axum::http::Method, String, Vec<&'static str>)>,
     pub tabs: Vec<UiBundle>,
     pub subcommands: Vec<Arc<dyn Subcommand>>,
     /// (owning plugin, check): what `run` and `check` refuse in the options of a plugin before anything starts.
@@ -231,6 +233,24 @@ impl Registry {
         }
         self.claim("route prefix", routes.prefix)?;
         self.routes.push((self.current.clone(), routes));
+        Ok(())
+    }
+
+    /// The query parameters of a route of this plugin, `path` as its router writes it under `/api/v1`
+    /// (`/notes/{id}`); any other parameter is answered 400, and an undeclared route takes none.
+    pub fn add_query(&mut self, method: axum::http::Method, path: &str, names: &[&'static str]) -> Result<()> {
+        let prefix = path.strip_prefix('/').and_then(|rest| rest.split('/').next()).unwrap_or_default();
+        if !self.routes.iter().any(|(plugin, routes)| *plugin == self.current && routes.prefix == prefix) {
+            return Err(Error::Config(format!(
+                "query parameters of {method} {path}: plugin \"{}\" registered no routes under \"/{prefix}\"",
+                self.current
+            )));
+        }
+        let path = path.trim_end_matches('/').to_string();
+        if self.queries.iter().any(|(m, p, _)| *m == method && *p == path) {
+            return Err(Error::Config(format!("query parameters of {method} {path} are declared twice")));
+        }
+        self.queries.push((method, path, names.to_vec()));
         Ok(())
     }
 

@@ -1787,3 +1787,28 @@ async fn a_dictionary_of_the_other_file_protocol_is_a_warning_and_the_protocol_s
     assert!(warnings("hint-none-5", &[], &["cmdDisp"]).await.is_empty());
     assert!(warnings("hint-none-6", &[("protocol", "cfdp")], &["cmdDisp"]).await.is_empty());
 }
+
+/// The parameters of an upload are those of `POST /files/uplink` alone.
+#[tokio::test]
+async fn a_parameter_a_route_does_not_take_is_refused_before_it_acts() {
+    let server = Server::start("unknown-parameter", &[]).await;
+    let none = json!("unknown parameter \"name\"; this route takes no parameter");
+    for path in
+        ["/uplink/pause?name=a", "/uplink/resume?name=a", "/uplink/cancel-packet?name=a", "/uplink/1/cancel?name=a"]
+    {
+        let (status, answer) = server.post(path).await;
+        assert_eq!((status, &answer["error"]["message"]), (400, &none), "{path}");
+    }
+    for path in ["/uplink?name=a", "/downlink?name=a", "/downlink/a.bin?name=a"] {
+        let (status, answer) = server.get(path).await;
+        assert_eq!((status, &answer["error"]["message"]), (400, &none), "{path}");
+    }
+    let (_, queue) = server.get("/uplink").await;
+    assert_eq!(queue["paused"], false);
+    let (status, message) =
+        server.upload(&[("name", "a.bin"), ("destination", "/a.bin"), ("chunks", "8")], b"abc").await;
+    let takes = "chunk, cooldown, destination, directory, name, packets, store";
+    assert_eq!((status, message), (400, json!(format!("unknown parameter \"chunks\"; this route takes: {takes}"))));
+    let (_, queue) = server.get("/uplink").await;
+    assert_eq!(queue["files"], json!([]));
+}
