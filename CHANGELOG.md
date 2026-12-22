@@ -468,8 +468,10 @@ First version.
   `OpCodeCompleted` of an earlier send of the command when its own send fails. The earlier sends of the command in
   the run that are not dispatched, or not ended, yet take the next of these events, in order, as
   `command-send --wait` counts; a send that is never answered holds back the later ones until the GDS is started
-  again. The `send_and_await_*` helpers and `send_and_assert_event`, `send_and_assert_telemetry` are unchanged:
-  they search what the test asks for, which names no send.
+  again. The `send_and_await_*` helpers and `send_and_assert_event`, `send_and_assert_telemetry` do not count:
+  they search what the test asks for, which names no send. All five search from the newest record of the GDS
+  when the send is asked, so an answer numbered before its send is found, and a record of before that point
+  that reaches the test after the send is no longer taken for an answer.
 - `fprime_groundkit`, `TestApi`: `await_file_downlink` called again for a name waits for a second downlink and
   returns its content (it returned the first file at once). A subhistory filter that raises is written to the
   test log and the item still reaches the other histories. After `teardown()` a search raises `RuntimeError`

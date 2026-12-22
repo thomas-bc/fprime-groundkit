@@ -192,6 +192,61 @@ def test_send_and_assert_command_leaves_a_late_completion_to_the_earlier_send(gd
     assert len(api.send_and_assert_command("a.b.RUN")) == 2
 
 
+def test_an_answer_numbered_before_its_send_is_the_one_of_that_send(gds, api):
+    """The GDS numbers a send once it is written to the link: a flight side that answers at once is numbered first."""
+    ended = lambda name: gds.event(f"a.cmdDisp.{name}", {"opcode": 0x11, **({"port": 1} if name == "OpCodeDispatched" else {})})
+
+    def at_once(_name, _args):
+        ended("OpCodeDispatched")
+        gds.event("a.b.Done", {"code": 3})
+        ended("OpCodeCompleted")
+
+    gds.before_command = at_once
+    assert len(api.send_and_assert_command("a.b.RUN", [1])) == 2
+    assert api.send_and_await_event("a.b.RUN", [2], "a.b.Done", timeout=1) is not None
+    assert len(api.send_and_assert_event("a.b.RUN", [3], ["a.cmdDisp.OpCodeDispatched", "a.b.Done"], timeout=1)) == 2
+    # With an earlier send that waits, the first answers after the send was asked are still the earlier one's.
+    gds.before_command = lambda name, args: None
+    api.send_command("a.b.RUN", [4])
+
+    def both(_name, _args):
+        for name in ("OpCodeDispatched", "OpCodeCompleted", "OpCodeDispatched", "OpCodeError"):
+            ended(name)
+
+    gds.before_command = both
+    with pytest.raises(AssertionError):
+        api.send_and_assert_command("a.b.RUN", [5], timeout=0.3)
+
+
+def test_what_was_recorded_before_the_send_was_asked_is_not_its_answer(gds, api):
+    """The reader of the records can be behind: an event that the GDS numbered before the send was asked and
+    that reaches the test after it is not of this send."""
+    ended = lambda name: gds.event(f"a.cmdDisp.{name}", {"opcode": 0x11, **({"port": 1} if name == "OpCodeDispatched" else {})})
+    gds.held = []
+    gds.publish("fprime.command", "a.b.RUN", {"args": {}, "client": "another"})
+    ended("OpCodeDispatched")
+    gds.event("a.b.Done", {"code": 3})
+    ended("OpCodeCompleted")
+
+    def fails(_name, _args):
+        ended("OpCodeDispatched")
+        ended("OpCodeError")
+
+    gds.on_command, gds.after_records = fails, gds.release
+    with pytest.raises(AssertionError):
+        api.send_and_assert_command("a.b.RUN", [1], timeout=1)
+    gds.on_command = lambda name, args: None
+    for search in (api.send_and_await_event, api.send_and_assert_event):
+        gds.held = []
+        gds.event("a.b.Done", {"code": 3})
+        gds.after_records = gds.release
+        try:
+            assert search("a.b.RUN", [1], "a.b.Done", timeout=0.3) is None
+        except AssertionError:
+            assert search == api.send_and_assert_event
+        assert gds.held is None
+
+
 def test_outcomes_answer_the_sends_in_order():
     from fprime_groundkit.test_api import _unanswered
 

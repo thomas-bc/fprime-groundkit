@@ -50,12 +50,15 @@ IDS = {d["name"]: d.get("id", d.get("opcode")) for group in DEFINITIONS.values()
 
 class FakeGds:
     """Records are published by the test, by `on_command(name, args)` when a command arrives, or by
-    `after_records()` once the next `GET /records` is answered: while the client waits for more."""
+    `after_records()` once the next `GET /records` is answered: while the client waits for more.
+    `before_command(name, args)` publishes before the send is numbered, as a flight side that answers at once
+    has its answer numbered. While `held` is a list, records are stored and not streamed until `release()`."""
 
     def __init__(self):
         self.records, self.sockets, self.lock = [], [], threading.Lock()
         self.uploads, self.downlinked, self.products, self.cooldowns = {}, {}, {}, []
-        self.on_command = lambda name, args: None
+        self.on_command = self.before_command = lambda name, args: None
+        self.held = None
         self.protocol = "fprime"  # of the files plugin: "cfdp" when CfdpManager receives the files
         self.on_uplink = self.receive
         self.uplinks = 0
@@ -117,13 +120,26 @@ class FakeGds:
                       "flight_time": time, "body": {"name": name, **body}}
             self.records.append(record)
             frame = json.dumps({"type": "record", "record": record}).encode()
-            for kinds, connection in list(self.sockets):
-                if kind in kinds:
-                    try:
-                        connection.sendall(text_frame(frame))
-                    except OSError:
-                        self.sockets.remove((kinds, connection))
+            if self.held is not None:
+                self.held.append((kind, frame))
+            else:
+                self._stream(kind, frame)
         return record
+
+    def _stream(self, kind, frame):
+        for kinds, connection in list(self.sockets):
+            if kind in kinds:
+                try:
+                    connection.sendall(text_frame(frame))
+                except OSError:
+                    self.sockets.remove((kinds, connection))
+
+    def release(self):
+        """Stream what was held, and hold no more."""
+        with self.lock:
+            held, self.held = self.held or [], None
+            for kind, frame in held:
+                self._stream(kind, frame)
 
     def event(self, name, args=None, severity="ACTIVITY_HI", seconds=None):
         text = f"{name.rsplit('.', 1)[-1]} {' '.join(str(v) for v in (args or {}).values())}".strip()
@@ -163,6 +179,7 @@ class FakeGds:
             elif command["name"] not in IDS:
                 status, answer = 400, {"error": {"code": "unknown_command", "message": command["name"]}}
             else:
+                self.before_command(command["name"], command["args"])
                 sent = self.publish("fprime.command", command["name"], {"args": named(command["args"]), "client": request.headers["x-groundkit-client"]})
                 answer = {"seq": sent["seq"]}
                 self.on_command(command["name"], command["args"])

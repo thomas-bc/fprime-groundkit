@@ -293,6 +293,7 @@ class TestApi:
     # Set by `setup()`.
     _dictionaries: Dictionaries
     _last_seq: int
+    _filed_seq: int
     _case_seq: int
 
     def __init__(self, client: Union[Client, str, None] = None, logpath: Optional[Path] = None, dictionary_path: Optional[Path] = None, deployment_config: Optional[Path] = None) -> None:
@@ -323,7 +324,7 @@ class TestApi:
             name = datetime.datetime.now().strftime("test-%Y%m%d-%H%M%S-%f.log")
             self._log_file = open(os.path.join(self.logpath, name), "w", encoding="utf-8")
         self._dictionaries = Dictionaries(self.client, self._dictionary_path)
-        self._last_seq = self._case_seq = self.client.cursor()
+        self._last_seq = self._filed_seq = self._case_seq = self.client.cursor()
         self._downlinks: Dict[str, int] = {}
         self._stop, self._reader_error, self._stream = threading.Event(), None, None
         self.__log(f"Connected to {self.client.api}; reading records after {self._last_seq}")
@@ -388,6 +389,8 @@ class TestApi:
                                 history.add(item)
                             except Exception as error:  # noqa: BLE001 - of a filter of the test: the other histories still get the item
                                 self.__log(f"Error: the filter of a subhistory raised {error!r} for {item}; the item is not in that subhistory")
+                        self._filed_seq = seq  # `__from_now` waits for it
+                        self._changed.notify_all()
             except Lagged:
                 continue
             except Exception as error:  # noqa: BLE001 - reported to the test thread
@@ -597,10 +600,27 @@ class TestApi:
 
     def __send_then(self, history, for_list, for_one, command, args, items, timeout):
         items = [] if items is None else items
-        start = history.size()
+        deadline = time.monotonic() + timeout
+        start = self.__from_now(history, deadline)[0]
         self.send_command(command, args)
         search = for_list if isinstance(items, list) else for_one
-        return search(items, start=start, timeout=timeout)
+        return search(items, start=start, timeout=max(deadline - time.monotonic(), 0))
+
+    def __from_now(self, history, deadline):
+        """Where a search for what a send causes begins: the size of `history`, and the newest record of the GDS.
+
+        Taken before the send is asked, since the GDS numbers a send once it is written to the link and the
+        flight software can have answered by then: what is recorded from here on may be of the send. What was
+        recorded before is not, so this waits (until `deadline`) for the reader to have filed it."""
+        before = self.client.cursor()
+        with self._changed:
+            behind = self._filed_seq
+        newest = max((int(r["seq"]) for r in self.client.records(list(KINDS), after_seq=behind, before_seq=before + 1)), default=0)
+        with self._changed:
+            while self._filed_seq < newest and time.monotonic() < deadline:
+                self._alive()
+                self._changed.wait(min(max(deadline - time.monotonic(), 0), 0.05))
+            return history.size(), before
 
     def send_and_assert_command(self, command: Union[str, int], args: Optional[Sequence[Any]] = None, max_delay: Optional[float] = None, timeout: float = 5, events: Any = None, commander: str = "cmdDisp") -> List[EventData]:
         """Send a command and assert its dispatch, the given events, then its completion, in order.
@@ -612,7 +632,7 @@ class TestApi:
         dispatch = self.get_event_pred(f"{commander}.OpCodeDispatched", [opcode, None])
         complete = self.get_event_pred(f"{commander}.OpCodeCompleted", [opcode])
         deadline = time.monotonic() + timeout
-        start, before = self.event_history.size(), self.client.cursor()
+        start, before = self.__from_now(self.event_history, deadline)
         sent = int(self.send_command(command, args)["seq"])
         ahead = self.__sends_ahead(opcode, before, sent)
         if any(ahead):
