@@ -16,8 +16,11 @@ const POLL: Duration = Duration::from_millis(100);
 /// How long after the end packet the flight side is watched for its answer; the next file of the queue
 /// is sent meanwhile. `FileReceived` of `Svc.FileUplink` for the destination ends the wait as `finished`,
 /// a refusal as `failed`; without either the transfer ends as `sent`: nothing says the file arrived.
-/// With CFDP the events are `RxFileTransferCompleted` and `RxFileTransferFailed` of `CfdpManager`.
 const CONFIRM: Duration = Duration::from_secs(2);
+
+/// The same wait with CFDP, for `RxFileTransferCompleted` and `RxFileTransferFailed` of `CfdpManager`,
+/// which reports in its 1 Hz cycle, at times some cycles after the EOF PDU.
+const CFDP_CONFIRM: Duration = Duration::from_secs(5);
 
 /// CFDP: `CfdpManager` holds at most `MaxSimultaneousRx` (5) receptions, drops the PDUs of any further
 /// one, and holds one that ended for twice its `ack_timer` (2 s), counted in its 1 Hz cycles: a
@@ -187,7 +190,8 @@ impl Handler for UplinkHandler {
             }
             publish(&ctx, ended.record(KIND_UPLINK)).await;
             if !ended.ended() {
-                let until = tokio::time::Instant::now() + CONFIRM;
+                let wait = if self.options.cfdp.is_some() { CFDP_CONFIRM } else { CONFIRM };
+                let until = tokio::time::Instant::now() + wait;
                 self.unconfirmed.push(Unconfirmed { id: ended.id, destination: ended.destination, transaction, until });
             }
         }
@@ -244,9 +248,10 @@ impl UplinkHandler {
                     FilePacket::End { .. } => (eof(0), Vec::new()),
                     FilePacket::Cancel => (eof(pdu::CANCELED), Vec::new()),
                 };
-                let mut bytes = packet::encode(descriptor, 0, &FilePacket::Cancel);
-                bytes.truncate(descriptor);
-                bytes.extend(pdu::encode(&header, &pdu, &data).map_err(Stop::Failed)?);
+                // The packet type, in the bytes of the descriptor, then the PDU.
+                let kind = u64::from(groundkit_core::PacketType::FILE.0).to_be_bytes();
+                let mut bytes = kind[8 - descriptor.min(8)..].to_vec();
+                bytes.extend(pdu::encode(pdu::WIDTH, &header, &pdu, &data).map_err(Stop::Failed)?);
                 bytes
             }
         };
@@ -264,7 +269,7 @@ impl UplinkHandler {
     }
 
     /// After an end packet: finished on `FileReceived`; failed when the link goes away or the flight
-    /// software refuses the file; `sent` when `CONFIRM` has passed without either.
+    /// software refuses the file; `sent` when `CONFIRM` (`CFDP_CONFIRM`) has passed without either.
     async fn settle(&mut self, ctx: &Context, record: Option<&Record>) {
         let connected = ctx.status.link() == groundkit_core::LinkState::Connected;
         let now = tokio::time::Instant::now();

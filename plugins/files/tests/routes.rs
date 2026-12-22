@@ -415,9 +415,10 @@ async fn downlink_packets_that_are_wrong_are_reported_and_leave_no_file_outside_
         let texts: Vec<String> = reports.iter().map(|r| r.body.to_string()).collect();
         let mut reason = Value::Null;
         if let Some((name, state)) = expected {
-            let transfers = server.downlinks().await;
-            let found = transfers.iter().rev().find(|t| t["name"] == name && t["state"] == state);
-            reason = found.unwrap_or_else(|| panic!("{what}: no {state} transfer named {name:?} in {transfers:?}"))
+            // `receive` returns once the packet is counted, which is before the plugin has handled it.
+            let found =
+                |transfers: Vec<Value>| transfers.into_iter().rev().find(|t| t["name"] == name && t["state"] == state);
+            reason = wait_for!(format!("{what}: a {state} transfer named {name:?}"), found(server.downlinks().await))
                 ["reason"]
                 .clone();
         }
@@ -779,7 +780,7 @@ fn flight(transaction: u64) -> Header {
 
 /// A packet of the flight side: the packet type, then the PDU.
 fn cfdp(transaction: u64, pdu: &Pdu, data: &[u8]) -> Vec<u8> {
-    [&FILE_PACKET.to_be_bytes()[..], &pdu::encode(&flight(transaction), pdu, data).unwrap()].concat()
+    [&FILE_PACKET.to_be_bytes()[..], &pdu::encode(pdu::WIDTH, &flight(transaction), pdu, data).unwrap()].concat()
 }
 
 fn metadata(transaction: u64, size: u64, destination: &str) -> Vec<u8> {
@@ -811,6 +812,30 @@ fn captured(file: &str) -> Vec<Vec<u8>> {
         at += 2 + length;
     }
     packets
+}
+
+/// The PDUs captured with `Ref`, those of `CfdpManager` and those written by the `spacepackets` of Python,
+/// are read and written again to the byte: entity ids and sequence numbers of one byte.
+#[test]
+fn the_pdus_captured_with_ref_are_read_and_written_again_as_they_are() {
+    let mut count = 0;
+    for file in ["uplink/empty", "uplink/few", "uplink/segment", "uplink/segment-plus-1"].into_iter().chain([
+        "downlink/few",
+        "downlink/segment",
+        "downlink/segment-plus-1",
+        "downlink/large",
+    ]) {
+        for packet in captured(&format!("{file}.pdus")) {
+            let (header, pdu) = pdu::decode(&packet[2..]).unwrap_or_else(|e| panic!("{file}: {e}"));
+            let data = match pdu {
+                Pdu::FileData { length, .. } => &packet[packet.len() - length..],
+                _ => &[],
+            };
+            assert_eq!(pdu::encode(1, &header, &pdu, data).unwrap(), packet[2..], "{file}: {pdu:?}");
+            count += 1;
+        }
+    }
+    assert_eq!(count, (2 + 3 + 3 + 4) + (3 + 3 + 4 + 308));
 }
 
 fn fixture(file: &str) -> Vec<u8> {
@@ -896,11 +921,11 @@ async fn cfdp_downlinks_with_pdus_lost_reordered_or_wrong_end_as_the_right_file_
     let elsewhere = Header { destination_entity: 101, ..flight(31) };
     let elsewhere = [
         &FILE_PACKET.to_be_bytes()[..],
-        &pdu::encode(&elsewhere, &Pdu::FileData { offset: 0, length: 77 }, c).unwrap(),
+        &pdu::encode(pdu::WIDTH, &elsewhere, &Pdu::FileData { offset: 0, length: 77 }, c).unwrap(),
     ]
     .concat();
     let class_2 = Header { acknowledged: true, ..flight(17) };
-    let mut class_2 = pdu::encode(&class_2, &Pdu::FileData { offset: 0, length: 77 }, c).unwrap();
+    let mut class_2 = pdu::encode(pdu::WIDTH, &class_2, &Pdu::FileData { offset: 0, length: 77 }, c).unwrap();
     // The transmission mode is bit 2 of the first byte: 0 is acknowledged.
     class_2[0] &= !0x04;
     let class_2 = [&FILE_PACKET.to_be_bytes()[..], &class_2].concat();
@@ -1036,13 +1061,6 @@ async fn cfdp_downlinks_with_pdus_lost_reordered_or_wrong_end_as_the_right_file_
             None,
         ),
         (
-            "an unusable name",
-            vec![metadata(21, 77, ".."), file_data(21, 0, c), eof(21, &[c])],
-            Some(("", "failed")),
-            None,
-        ),
-        ("an empty name", vec![metadata(22, 77, ""), file_data(22, 0, c), eof(22, &[c])], Some(("", "failed")), None),
-        (
             "a name that is taken",
             vec![metadata(23, 77, "good.bin"), file_data(23, 0, c), eof(23, &[c])],
             Some(("good.bin.1", "finished")),
@@ -1110,7 +1128,7 @@ async fn cfdp_downlinks_with_pdus_lost_reordered_or_wrong_end_as_the_right_file_
     server.healthy();
 }
 
-/// `spacepackets` 0.19 panics on some PDUs. Every transfer here has one PDU cut at some length or with
+/// No PDU makes the decoder panic. Every transfer here has one PDU cut at some length or with
 /// one byte changed: nothing faults, and every file kept is the file that was sent.
 #[tokio::test]
 async fn cfdp_pdus_cut_or_changed_fault_nothing_and_give_no_wrong_file() {

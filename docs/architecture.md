@@ -252,7 +252,6 @@ dependencies are for:
 | Signals, terminal modes, file locks, serial ports | `rustix` |
 | Opening the page in a browser (`--open`) | `open` |
 | Compressed data products | `miniz_oxide` |
-| Encoding and decoding of CFDP PDUs (the transfers are in `plugins/files`) | `spacepackets`, no feature |
 | Streams, in the client | `futures-util` |
 
 `reqwest` is kept, without TLS and with its `json` feature only: the client of `hyper-util` would take its

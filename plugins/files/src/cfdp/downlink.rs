@@ -109,6 +109,8 @@ impl DownlinkHandler {
             return self.problem(ctx, key, format!("{directive} PDU ignored: only class 1 is supported")).await;
         }
         if !self.active.contains_key(&key) {
+            // A Metadata PDU starts a transfer even with a number that has ended: `CfdpManager` counts
+            // from 1 again each time the flight software starts.
             let restarted = matches!(pdu, Pdu::Metadata { .. });
             if self.ended.contains(&key) && !restarted {
                 return self.problem(ctx, key, "CFDP PDU of a transfer that has ended".into()).await;
