@@ -149,15 +149,19 @@ def test_a_tab_module_that_is_never_read_is_named_and_the_other_tabs_are_shown(b
 def test_a_tab_pressed_while_the_modules_are_read_is_shown_once_they_are(browser, gds):
     page = browser.new_context().new_page()
     try:
-        late = []
-        page.route("**/ui/plugins/*/*.js", late.append)
-        page.goto(gds.url)
+        late, pressed = [], []
+        # Held until the tab is pressed; what the modules import in turn after that is answered at once.
+        page.route("**/ui/plugins/*/*.js", lambda route: route.continue_() if pressed else late.append(route))
+        with page.expect_request("**/ui/plugins/events/*.js"):
+            page.goto(gds.url)
         page.click("#tabs button[data-tab=events]")
+        pressed.append(True)
         for route in late:
             route.continue_()
         page.wait_for_selector("body[data-ready=true]")
         expect(page.locator(ELEMENTS["events"])).to_be_visible()
         expect(page.locator("#tab .error-panel")).to_have_count(0)
         expect(page.locator("#tabs button[data-tab=events]")).to_have_attribute("aria-selected", "true")
+        expect(page.locator("#tabs button.failed")).to_have_count(0)  # every module was read
     finally:
         page.context.close()
