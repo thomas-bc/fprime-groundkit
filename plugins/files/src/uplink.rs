@@ -72,7 +72,7 @@ pub(crate) fn seen(record: &Record, destination: &str) -> Option<Seen> {
 const CUT: usize = 36;
 
 /// Whether the file name of an event is `destination`, whole or cut by the flight software.
-fn names(file: &str, destination: &str) -> bool {
+pub(crate) fn names(file: &str, destination: &str) -> bool {
     let kept = file.trim_end_matches('\u{fffd}');
     file == destination || (kept.len() >= CUT && destination.starts_with(kept))
 }
