@@ -234,8 +234,8 @@ meets in part:
   killed (a `gds.db-wal` remains) keeps a GDS from starting on it until the replay is stopped.
 - After a GDS that stopped properly, a start with `--database` does not compare the indexes with their tables:
   an index damaged since then is found by `--replay`, `--read-only` or the start after a kill. A GDS that
-  stops while a replay of its database is answering a query for more than 5 s leaves its last records in
-  `gds.db-wal`: the next start reads them and makes the longer check.
+  stops while a replay of its database is answering a query waits 1 s for it, then stops without an error
+  and leaves its last records in `gds.db-wal`: the next start reads them and makes the longer check.
 - The code blocks of [plugins.md](plugins.md) are compared with the code, not compiled: a block whose parts
   around a `// ...` are each in the file is accepted whatever they make together, and the TOML and shell
   blocks, like the blocks of the other documents, are not compared at all.

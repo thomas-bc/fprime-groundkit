@@ -1010,14 +1010,19 @@ impl Storage for SqliteStorage {
         tokio::task::spawn_blocking(move || {
             // No record may have come since the database left its path: its log is put aside before the
             // stop too, or it would stay there for the next program to apply to another database.
-            if let Some(Err(e)) = open.opened.as_ref().map(|opened| opened.check()) {
+            let left = open.opened.as_ref().and_then(|opened| opened.check().err());
+            if let Some(e) = &left {
                 if let Some(kept) = open.put_aside() {
                     tracing::error!(error = %format!("{e}; {kept}"), "storage failed at the stop");
                 }
             }
             // The write-ahead log is folded into the file, so the file alone is the database:
             // a replay of another process, or a query still running here, keeps the log open.
-            if let Ok(writer) = open.writer() {
+            // A replay in the middle of a query is waited for 1 s, less than a stop gives storage:
+            // past that the log keeps its content, which the next open reads.
+            // A log put aside keeps its content: it is all that is left of its records.
+            if let (None, Ok(writer)) = (&left, open.writer()) {
+                let _ = writer.busy_timeout(std::time::Duration::from_secs(1));
                 let _ = writer.execute_batch("PRAGMA wal_checkpoint(TRUNCATE)");
             }
             // The reader goes first: the last connection to close is then the writer, which
