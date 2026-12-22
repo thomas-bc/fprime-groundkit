@@ -51,13 +51,17 @@ impl DpDictionary {
         let list = |key: &str| json[key].as_array().map(Vec::as_slice).unwrap_or(&[]);
         let text = |v: &Value| v.as_str().map(str::to_string);
         let mut records = HashMap::new();
-        for record in list("records") {
+        // Resolved together, so that the records are bounded together.
+        let types = dict
+            .types_of(list("records").iter().map(|record| &record["type"]))
+            .map_err(|(i, e)| format!("record {}: {e}", list("records")[i]["name"]))?;
+        for (record, ty) in list("records").iter().zip(types) {
             let bad = |e: &str| format!("record {}: {e}", record["name"]);
             let id = record["id"].as_u64().ok_or_else(|| bad("no usable id"))?;
             let def = RecordDef {
                 id,
                 name: text(&record["name"]).ok_or_else(|| bad("no name"))?,
-                ty: dict.type_of(&record["type"]).map_err(|e| bad(&e))?,
+                ty,
                 is_array: record["array"].as_bool().unwrap_or(false),
                 description: text(&record["annotation"]),
             };

@@ -170,6 +170,9 @@ fn constant(json: &Value, name: &str, default: u8) -> Result<u8, String> {
 const MAX_DEPTH: usize = 64;
 /// Most type nodes one type may expand to.
 const MAX_NODES: usize = 100_000;
+/// Most type nodes all the types, arguments and channels of one dictionary may expand to together: each
+/// use of a type holds its own expansion, so that the bound of one type does not bound the dictionary.
+const MAX_TOTAL_NODES: usize = 1_000_000;
 /// Most members of a struct.
 const MAX_MEMBERS: usize = 10_000;
 /// Largest encoded size of one type, in bytes.
@@ -199,6 +202,17 @@ impl Dictionary {
     pub fn type_of(&self, reference: &Value) -> Result<Type, String> {
         Resolver::new(&self.json)?.resolve(reference, &mut Vec::new()).and_then(bounded)
     }
+
+    /// The types that references of this dictionary name, bounded together as the types of the
+    /// dictionary are; the error is the place of the first reference refused, and why.
+    pub fn types_of<'a>(
+        &'a self,
+        references: impl IntoIterator<Item = &'a Value>,
+    ) -> Result<Vec<Type>, (usize, String)> {
+        let resolver = Resolver::new(&self.json).map_err(|e| (0, e))?;
+        let resolve = |(i, r)| resolver.resolve(r, &mut Vec::new()).and_then(bounded).map_err(|e| (i, e));
+        references.into_iter().enumerate().map(resolve).collect()
+    }
 }
 
 /// Refuse a type too large to be a real one, before anything allocates for it.
@@ -215,6 +229,8 @@ struct Resolver<'a> {
     defs: HashMap<&'a str, &'a Value>,
     /// Type nodes made since the outermost `resolve` or `named` began.
     nodes: std::cell::Cell<usize>,
+    /// Type nodes made since the resolver was made.
+    total: std::cell::Cell<usize>,
 }
 
 impl<'a> Resolver<'a> {
@@ -226,7 +242,7 @@ impl<'a> Resolver<'a> {
                 return Err(format!("typeDefinitions[{i}]: duplicate type {name}"));
             }
         }
-        Ok(Resolver { defs, nodes: Default::default() })
+        Ok(Resolver { defs, nodes: Default::default(), total: Default::default() })
     }
 
     /// Resolve a type reference: `{"kind": "integer", ...}` and the like.
@@ -237,6 +253,10 @@ impl<'a> Resolver<'a> {
         self.nodes.set(self.nodes.get() + 1);
         if self.nodes.get() > MAX_NODES {
             return Err(format!("expands to more than {MAX_NODES} types"));
+        }
+        self.total.set(self.total.get() + 1);
+        if self.total.get() > MAX_TOTAL_NODES {
+            return Err(format!("the dictionary expands to more than {MAX_TOTAL_NODES} types in all"));
         }
         let bits = |allowed: &[u64]| -> Result<u8, String> {
             let size = u64_field(r, "size")?;

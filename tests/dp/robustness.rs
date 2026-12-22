@@ -187,3 +187,29 @@ fn the_index_never_panics_on_damaged_files() {
     assert!(records.iter().all(|record| record.body["valid"] == false && record.body["error"].is_string()));
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn records_that_together_expand_beyond_the_bound_of_a_dictionary_are_refused() {
+    // 99,100 types a record, under the bound of one type: 300 such records took 5.7 GB.
+    let byte = serde_json::json!({"kind": "integer", "size": 8, "signed": false, "name": "U8"});
+    let named = |name: &str| serde_json::json!({"kind": "qualifiedIdentifier", "name": name});
+    let members = |count: usize, ty: Value| -> serde_json::Map<String, Value> {
+        (0..count).map(|i| (format!("m{i}"), serde_json::json!({"type": ty, "index": i}))).collect()
+    };
+    let (bytes, rows) = (members(1000, byte), members(99, named("A")));
+    let dictionary = |records: usize| {
+        let records: Vec<Value> =
+            (0..records).map(|i| serde_json::json!({"name": format!("c.R{i}"), "id": i, "type": named("B")})).collect();
+        DpDictionary::from_json(&serde_json::json!({
+            "typeDefinitions": [
+                {"kind": "struct", "qualifiedName": "A", "members": bytes},
+                {"kind": "struct", "qualifiedName": "B", "members": rows},
+            ],
+            "records": records,
+        }))
+    };
+    assert!(dictionary(1).is_ok());
+    let problem = dictionary(12).err().unwrap();
+    assert!(problem.starts_with("record \"c.R10\": "), "{problem}");
+    assert!(problem.ends_with("the dictionary expands to more than 1000000 types in all"), "{problem}");
+}

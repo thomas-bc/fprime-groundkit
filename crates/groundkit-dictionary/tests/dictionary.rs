@@ -345,6 +345,35 @@ fn a_type_that_expands_without_bound_is_refused() {
     );
 }
 
+/// A dictionary of `channels` channels, each of a type that expands to 99,100 types: under the bound of one type.
+fn wide(channels: usize) -> Result<Dictionary, String> {
+    let bytes: serde_json::Map<String, Value> =
+        (0..1000).map(|i| (format!("m{i}"), json!({"type": u8_ref(), "index": i}))).collect();
+    let rows: serde_json::Map<String, Value> =
+        (0..99).map(|i| (format!("m{i}"), json!({"type": named("A"), "index": i}))).collect();
+    let types = json!([
+        {"kind": "struct", "qualifiedName": "A", "members": bytes},
+        {"kind": "struct", "qualifiedName": "B", "members": rows},
+    ]);
+    let channels: Vec<Value> =
+        (0..channels).map(|i| json!({"name": format!("c.C{i}"), "id": i, "type": named("B")})).collect();
+    let text = json!({"typeDefinitions": types, "commands": [], "events": [], "telemetryChannels": channels});
+    Dictionary::parse("wide.json", &text.to_string()).map_err(|e| e.problem)
+}
+
+#[test]
+fn types_that_together_expand_beyond_the_bound_of_a_dictionary_are_refused() {
+    // Each use of a type is expanded again: 3,000 such channels took tens of gigabytes.
+    assert_eq!(wide(1).unwrap().channels.len(), 1);
+    let problem = wide(12).err().unwrap();
+    assert!(problem.starts_with("telemetryChannels[9]: "), "{problem}");
+    assert!(problem.ends_with("the dictionary expands to more than 1000000 types in all"), "{problem}");
+    assert!(wide(3000).is_err());
+    // A real dictionary is far below the bound.
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../fixtures/dictionary/RefTopologyDictionary.json");
+    assert!(Dictionary::load(std::path::Path::new(path)).is_ok());
+}
+
 #[test]
 fn oversized_arrays_members_and_strings_are_refused() {
     let array = |size: u64, element: Value| json!([{"kind": "array", "qualifiedName": "A", "size": size, "elementType": element}]);
