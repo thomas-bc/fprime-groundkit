@@ -18,6 +18,7 @@ for (const sheet of ["codemirror/codemirror.css", "codemirror/show-hint.css", "s
 
 // As the name field of the Python GDS page (`pattern`).
 const NAME = /^[^;\\/]+\.seq$/;
+const NO_NAME = "Supply filename with .seq suffix"; // the answer of the Python GDS to a build without such a name
 
 // Colours only: a comment, the time tag that starts a statement, quoted text, numbers.
 CodeMirror.defineMode("fprime-sequence", () => ({
@@ -180,7 +181,7 @@ class SequencesTab extends LitElement {
     this.output = "";
     this.error = "";
     // The answer of the Python GDS to such a name; it takes the place of the message of the field.
-    if (!NAME.test(name)) this.error = "Supply filename with .seq suffix";
+    if (!NAME.test(name)) this.error = NO_NAME;
     return NAME.test(name) ? name : null;
   }
 
@@ -280,7 +281,11 @@ class SequencesTab extends LitElement {
       <h2>Command Sequencer</h2>
       <div class="toolbar">
         <span><input id="sequence-name" type="text" aria-label="Sequence name" placeholder="Sequence name ending in .seq" ?disabled=${this.active}
-          class=${this.named ? "" : "invalid"} @input=${(e) => { this.named = NAME.test(e.target.value); }}>
+          class=${this.named ? "" : "invalid"} @input=${(e) => {
+            this.named = NAME.test(e.target.value);
+            // The answer to a build without a name is about the name: it goes once a name is written.
+            if (this.named && this.error === NO_NAME) this.error = "";
+          }}>
           ${this.named ? "" : html`<div id="sequence-name-error" class="error-text">${this.error || "Supply filename ending with .seq"}</div>`}</span>
         <label>Uplink Directory <input id="sequence-directory" type="text" placeholder="/seq" value="/seq"
           title="Remote directory for sequence uplink" ?disabled=${this.active}></label>

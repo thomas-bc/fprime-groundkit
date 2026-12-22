@@ -114,6 +114,8 @@ First version.
 - Channels marks a sample older than a minute as stale; its checkbox `Show the last sample received`
   replaces the setting of Advanced.
 - Sequences editor with completion and errors as the text is written.
+- Sequences: the message of a build without a file name (`Supply filename with .seq suffix`) goes once a name
+  ending in `.seq` is written, instead of staying under the toolbar.
 - Dashboard from a JSON definition file; a project adds widget types.
 - Controls are labelled and reachable by keyboard; column titles sort with Enter.
 - Commanding: the error under the Command String goes when an argument is edited, the arguments are cleared
