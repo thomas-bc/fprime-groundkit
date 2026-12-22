@@ -108,8 +108,8 @@ when `next` is absent. A parameter that does not exist, or a value that does not
 ### The stream
 
 `GET /api/v1/stream?kind=&after_seq=` is upgraded to a WebSocket. The server sends text messages and reads
-none: a text or binary message of the client closes the stream (close code 1003), and one of more than 125
-bytes is not read. A ping is answered. The messages:
+none: a text or binary message of the client closes the stream with close code 1003. One of more than 125
+bytes is not read: the connection ends without a close frame. A ping is answered. The messages:
 
 | Message | When |
 |---|---|

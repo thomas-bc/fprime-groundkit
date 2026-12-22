@@ -497,7 +497,8 @@ async fn the_stream_is_closed_by_a_message_of_its_client_and_answers_a_ping() {
     let _ = socket.send(Message::Binary(vec![0u8; 8 * 1024 * 1024].into())).await;
     let ended = tokio::time::timeout(limit, answer(&mut socket)).await;
     let ended = ended.expect("8 MiB of input were read and the stream is still open");
-    assert!(matches!(ended, None | Some(Message::Close(_))), "{ended:?}");
+    // It is not read to be refused: the connection ends without the close frame a message that is read gets.
+    assert!(ended.is_none(), "{ended:?}");
 
     let (mut socket, _) = tokio_tungstenite::connect_async(&url).await.unwrap();
     socket.send(Message::Text("more".into())).await.unwrap();
@@ -535,6 +536,9 @@ async fn a_client_that_stops_reading_its_answer_is_closed_and_leaves_its_connect
     let answered = tokio::time::timeout(std::time::Duration::from_secs(20), next).await;
     assert_eq!(answered.expect("the stalled client holds the connection").unwrap().status(), 200);
     drop(stalled);
+    // A client that reads its answer has the whole of it.
+    let (status, whole) = server.get("/api/v1/records?limit=10000").await;
+    assert_eq!((status, whole["records"].as_array().map(Vec::len)), (200, Some(10_000)));
 }
 
 impl Server {

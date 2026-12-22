@@ -33,6 +33,7 @@ pub struct Limits {
     /// which stay open for as long as their clients want, always leave connections to requests.
     pub streams: usize,
     /// How long one message of the stream may take to be accepted by the client; then the stream is dropped.
+    /// `read` applies too when it is the shorter: it bounds every write of a connection.
     pub stream_send: Duration,
 }
 
