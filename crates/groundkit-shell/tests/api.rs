@@ -214,6 +214,21 @@ async fn the_stream_replays_from_a_sequence_number_then_continues_live() {
     assert_eq!((next_seq(&mut socket).await, next_seq(&mut socket).await), ("5".into(), "6".into()));
 }
 
+/// A client that kept a sequence number of another database must not wait in silence for the
+/// numbers to reach it.
+#[tokio::test]
+async fn a_stream_asked_to_start_after_a_record_not_yet_given_starts_at_the_last_one() {
+    let server = Server::start().await;
+    server.gds.receive(&[1]).await;
+    let url = format!("ws://{}/api/v1/stream?kind=t.sample&after_seq=1000000", server.address);
+    let (mut socket, _) = tokio_tungstenite::connect_async(url).await.unwrap();
+    let Message::Text(text) = socket.next().await.unwrap().unwrap() else { panic!("not text") };
+    assert_eq!(serde_json::from_str::<Value>(&text).unwrap(), json!({"type": "live", "seq": "2"}));
+    server.gds.receive(&[2]).await;
+    let next = tokio::time::timeout(std::time::Duration::from_secs(5), next_seq(&mut socket)).await;
+    assert_eq!(next.expect("no record on the stream"), "3");
+}
+
 /// The sequence number of the next record on the stream.
 async fn next_seq<S>(socket: &mut tokio_tungstenite::WebSocketStream<S>) -> String
 where

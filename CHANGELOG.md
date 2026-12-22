@@ -110,6 +110,8 @@ First version.
 - `THIRD_PARTY_RUST.txt` holds the licence texts of the crates compiled into the binaries.
 - The server speaks HTTP/1.1 only. At most 128 record streams are open at once (503 `too_many_streams`);
   a request whose header or body stops arriving for 30 s is ended.
+- A record stream asked to start after a sequence number not yet given (`after_seq` kept from another
+  database) starts at the last one given, which its `live` message carries; it sent nothing before.
 - `fprime-gk` and `fprime_groundkit` name the API versions (`GET /api`) of a GDS that does not serve theirs.
 - `fprime_groundkit`: an uplink without a destination raises `ValueError` before any request (the GDS answered 422).
 - A timeout or cooldown above 1e9 s is refused. A link address that is not of this machine is a warning of

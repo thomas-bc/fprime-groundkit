@@ -62,6 +62,12 @@ The kinds of the stock binary: `fprime.event`, `fprime.channel`, `fprime.command
 `raw.discarded`, `gds.status`, `gds.decode_error`, `gds.unknown_packet`, `gds.plugin_fault`, `gds.storage_gap`,
 `gds.storage_recovered`.
 
+`fprime.file.packet` is a transient kind (`"transient": true` in `GET /kinds`): one record per packet of a file
+transfer, sent to the streams and never stored. Its records take sequence numbers, so the stored history has
+gaps where they were; they are in no page of `/records`, a stream does not send them again after a
+reconnection, and their `stored` is `true` although they are not in storage. What a transfer became is in the
+stored `fprime.file.uplink` and `fprime.file.downlink` records.
+
 ## Core routes
 
 | Route | Answer |
@@ -70,12 +76,12 @@ The kinds of the stock binary: `fprime.event`, `fprime.channel`, `fprime.command
 | `GET /status` | Link (`state`, `peer`, `error`), storage (`state`, `gap`, `unstored`, `size_bytes`, `free_bytes`, `low_space`), `warnings`, `counters`, the state of each plugin, `run`, `cursor` |
 | `GET /dictionary?run=` | The dictionary of the run, as the file given to `--dictionary` |
 | `GET /runs` | The runs of the database: number, start, versions, plugins, first sequence number |
-| `GET /kinds` | The record kinds: `id`, `description`, `fields` (what `filter` accepts), `text_fields` (what `text` searches) |
+| `GET /kinds` | The record kinds: `id`, `description`, `schema`, `transient` (sent to the streams, never stored), `has_entities`, `fields` (what `filter` accepts), `text_fields` (what `text` searches) |
 | `GET /records` | A page of records in sequence order: `{"records": [...], "next": "<seq>"}` |
 | `GET /records/latest` | The newest record of each `id` of the kinds asked for (the current value of every channel) |
 | `GET /cursor` | The last sequence number given, and the run. Of a GDS that only serves a database (`--replay`, `--read-only`): the last one stored of that run |
 | `GET /stream` | WebSocket: stored records, then live ones |
-| `POST /raw` | Body `{"data": "<base64>"}`: send the bytes as one packet. Answers `{"sent": <bytes>, "seq": "<seq>"}` |
+| `POST /raw` | Body `{"data": "<base64>"}`: send the bytes as one packet. Answers `{"sent": <bytes>, "seq": "<seq>"}`. The framing layers must accept the packet: with CCSDS framing it starts with a packet type of the dictionary, or the answer is 422 `invalid`, `Value <n> out of range!` |
 | `POST /link` | Body `{"enabled": false}` closes the link and keeps it closed; `true` opens it again |
 
 ### Query parameters of `/records` and `/records/latest`
@@ -84,7 +90,7 @@ The kinds of the stock binary: `fprime.event`, `fprime.channel`, `fprime.command
 |---|---|
 | `kind` | One or several kinds, repeated or separated by commas |
 | `id` | One or several identifiers |
-| `run` | A run number, or `all`; the live run by default |
+| `run` | A run number, or `all`; the live run by default. A run that is not in the database is an empty page, not an error |
 | `after_seq`, `before_seq` | Records after, or before, this sequence number |
 | `from`, `to` | Ground time: the `ground_time` of a record (ISO 8601) or microseconds since 1970; `from` inclusive, `to` exclusive |
 | `text` | Records whose text fields contain this |
@@ -107,11 +113,14 @@ none:
 | Message | When |
 |---|---|
 | `{"type": "record", "record": {...}}` | Each record of the kinds asked for (all kinds without `kind`) |
-| `{"type": "live", "seq": "<seq>"}` | Once, when the stored records after `after_seq` have all been sent; every later record is new. `seq` is the last one sent, `"0"` for none |
+| `{"type": "live", "seq": "<seq>"}` | Once, when the stored records after `after_seq` have all been sent; every later record is new. `seq` is the last one sent; when none was sent, `after_seq`, and `"0"` without `after_seq` |
 | `{"type": "lagged", "last_seq": "<seq>"}` | The client read too slowly; the connection is then closed |
 
 Without `after_seq` only new records are sent. After `lagged`, or any cut, connect again with
-`after_seq=<the last seq received>`: nothing is lost and nothing comes twice. A request from a browser must
+`after_seq=<the last seq received>`: nothing is lost and nothing comes twice, except the records of a
+transient kind sent meanwhile. The stored records are those of every run of the database, where `/records`
+reads the live run by default; the stream takes no `run`. An `after_seq` beyond the last sequence number
+given (one kept from another database) is taken as that number, which `live` then carries. A request from a browser must
 come from the page of the same server. At most 128 streams are open at once: one more answers 503
 `too_many_streams`, so that streams never take the connections of the other requests. Each refusal is counted
 (`streams_refused`) and is a warning of the status; a page whose stream is refused says so.
@@ -126,15 +135,15 @@ request arrives too slowly`): the largest upload accepted by default, 64 MiB, ha
 | Route | Does |
 |---|---|
 | `POST /commands` | Body `{"name": "<component>.<command>", "args": [...]}`; `args` may be an object by argument name. Answers `{"seq", "entity"}` of the `fprime.command` record. With `?dry_run=true` nothing is sent and the answer is `{"dry_run": true, "packet": "<base64>", "command": {...}}` |
-| `GET /commands/definitions`, `/events/definitions`, `/channels/definitions` | Name, identifier and arguments of each definition |
+| `GET /commands/definitions`, `/events/definitions`, `/channels/definitions` | Name, identifier and argument names of each definition. The types are in `GET /dictionary` |
 | `GET /files/uplink` | The uplink queue: `paused`, `link`, `directory`, `cooldown` (the seconds between two packets of an upload that names none), `max_cooldown` (the most an upload may name: 60), `files` |
 | `POST /files/uplink?name=&destination=` | Queue a file; the body is its content. Also `directory`, `packets`, `chunk`, and `cooldown`: the seconds between two packets of this file, from 0 to 60, `--files-cooldown` of the GDS when absent. The answer is the transfer, with the `protocol` (`fprime` or `cfdp`) that carries it. 429 `queue_full` when 100 files or 1 GiB wait to be sent or are arriving, checked before the body is read (against its `Content-Length`) and while it arrives; the body is written to disk as it arrives |
-| `POST /files/uplink/pause`, `/resume`, `/cancel-packet`, `/<id>/cancel` | Act on the queue |
+| `POST /files/uplink/pause`, `/resume`, `/cancel-packet`, `/<id>/cancel` | Act on the queue. `pause` also cancels the file being sent (`canceled`; `resume` does not send it again). A link that is not connected pauses the queue and fails the file being sent; the queue stays paused after the link is back, until `resume` |
 | `GET /files/downlink` | The downlinks of the run and the files received whole, whatever their name. A file that is being received is not among them, and one that failed or was canceled is removed |
 | `GET /files/downlink/<name>` | A downlinked file |
 | `POST /sequences/check`, `/sequences/compile` | The errors of a sequence text; its binary |
 | `GET /logs` | The text logs there are |
-| `GET /logs/<name>?after_seq=&limit=&format=` | Lines of one log: `{"lines": [{"seq", "text"}], "next"}` |
+| `GET /logs/<name>?after_seq=&limit=&format=` | Lines of one log: `{"lines": [{"seq", "text"}], "next"}`. `limit` is 1,000 by default, from 1 to 10,000; `0` gives 1 line |
 | `GET /data-products` | The data products indexed in this run |
 | `GET /data-products/<hash>`, `/<hash>/export`, `/<hash>/raw` | One product: decoded, as the JSON of `fprime-gk dp decode`, as its file |
 

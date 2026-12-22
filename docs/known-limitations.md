@@ -28,6 +28,16 @@ What `fprime-gk` 0.1.0 does not do. Differences from the Python GDS that are del
 - Plugin code that blocks is not detected while the GDS runs: a decoder or a framing layer that does not return
   stalls the link and may stall the API ([plugins.md](plugins.md#a-handler)). Only the stop is bounded.
 - The log of the GDS itself goes to the terminal, not to a file.
+- A GDS that a script started with `&` ignores SIGINT, as any such process does: stop it with SIGTERM.
+
+## API
+
+- The stream cannot be limited to one run: it sends the stored records of every run after `after_seq`.
+- `GET /records?run=<n>` of a run that is not in the database answers an empty page, not 404.
+- `limit=0` is refused by `/records` (400) and is one line of `/logs/<name>`.
+- `POST /raw` refuses a packet whose type the framing does not know with the message of the Python GDS
+  (`Value <n> out of range!`), which does not name the packet type.
+- `GET /commands/definitions`, `/events/definitions` and `/channels/definitions` give no argument types.
 
 ## Command line
 
@@ -69,6 +79,12 @@ as failed, and the flight software has to be started again. Measured on `Ref`, o
 | 0.1 | 40.5 s | 0 | 0 | 2 | 0 | 0 | 1 |
 | 0.01, send buffer 4 kB, write timeout 0.1 s | 5.5 s | 1 | 2 | 1 | 0 | 1 | 3 |
 
+## Uplink queue
+
+- Pausing the queue cancels the file being sent; it is not continued on resume and must be queued again.
+- When the link drops, the file being sent fails and the queue stays paused after the link is back, until it
+  is resumed.
+
 ## Storage
 
 - Retention is by run (`--storage-sqlite-keep-runs`), applied at start. There is no size limit: a disk that
@@ -81,6 +97,8 @@ as failed, and the flight software has to be started again. Measured on `Ref`, o
 - Opening record streams is slow over a very large run when many are opened at once: 16 streams opened
   together over a run of 30 million records took 3 s for the first and 37 s for the last. At most 128 streams
   are open at a time; the next one is refused with status 503.
+- The packets of a file transfer (`fprime.file.packet`) are not stored: they cannot be read again, and their
+  sequence numbers are gaps in the history ([api.md](api.md#records)).
 
 ## The page
 
