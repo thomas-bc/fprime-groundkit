@@ -189,11 +189,13 @@ impl DownlinkHandler {
         let (offset, end) = (u64::from(offset), u64::from(offset) + data.len() as u64);
         let problem = if end > active.transfer.size {
             Some(format!("data at offset {offset} ends after the file size {}; not written", active.transfer.size))
-        } else if let Err(e) = write_at(file, offset, data, active.transfer.done, &mut active.checksum).await {
+        } else if let Err(e) = write_at(file, offset, data, &mut active.transfer.done, &mut active.checksum).await {
             Some(format!("write failed: {e}"))
         } else {
-            let seek = active.seek.replace(end).unwrap_or(offset);
-            active.transfer.done = active.transfer.done.max(end);
+            let seek = active.seek.unwrap_or(offset);
+            if !data.is_empty() {
+                active.seek = Some(end);
+            }
             (offset != seek).then(|| format!("data at offset {offset}, expected offset {seek}"))
         };
         if let Some(reason) = problem {
@@ -317,16 +319,19 @@ pub(crate) async fn close(
     publish(ctx, transfer.record(KIND_DOWNLINK)).await;
 }
 
-/// Write `data` at `offset` of a file of `length` bytes and keep `checksum` that of the file. The
-/// checksum is a sum: bytes that are replaced are read back and taken out of it, so a packet costs its
-/// own size wherever it is written (a hole reads as zeros, which add nothing).
+/// Write `data` at `offset` of a file of `length` bytes and keep `length` and `checksum` those of the file.
+/// The checksum is a sum: bytes that are replaced are read back and taken out of it, so a packet costs its
+/// own size wherever it is written (a hole reads as zeros, which add nothing). Empty `data` changes nothing.
 pub(crate) async fn write_at(
     file: &mut File,
     offset: u64,
     data: &[u8],
-    length: u64,
+    length: &mut u64,
     checksum: &mut Checksum,
 ) -> std::io::Result<()> {
+    if data.is_empty() {
+        return Ok(());
+    }
     file.seek(SeekFrom::Start(offset)).await?;
     let mut replaced = vec![0; length.saturating_sub(offset).min(data.len() as u64) as usize];
     if !replaced.is_empty() {
@@ -334,6 +339,7 @@ pub(crate) async fn write_at(
         file.seek(SeekFrom::Start(offset)).await?;
     }
     file.write_all(data).await?;
+    *length = (*length).max(offset + data.len() as u64);
     checksum.remove(&replaced, offset);
     checksum.update(data, offset);
     Ok(())

@@ -575,6 +575,93 @@ async fn a_downlink_that_lost_a_packet_fails_and_is_kept_as_incomplete() {
     server.healthy();
 }
 
+/// FIL-2: a data packet of no bytes writes nothing, so it changes neither the file nor its progress, wherever
+/// it comes. It has a sequence index as any other packet.
+#[tokio::test]
+async fn a_data_packet_of_no_bytes_changes_neither_the_file_nor_its_progress() {
+    let server = Server::start("no-bytes", &[]).await;
+    let (a, b, zeros) = (&[b'A'; 300][..], &[b'B'; 300][..], &[0; 77][..]);
+    let whole = [a, b, zeros];
+    let none = |seq: u32, offset: u32| data(seq, offset, &[]);
+    type Case<'a> = (&'a str, Vec<Vec<u8>>, &'a str, &'a [&'a [u8]], u32);
+    let cases: Vec<Case> = vec![
+        // (the file, the packets after its start packet, how it ends, its content, the problems reported)
+        (
+            "first",
+            vec![none(1, 0), data(2, 0, a), data(3, 300, b), data(4, 600, zeros), end(5, &whole)],
+            "finished",
+            &whole,
+            0,
+        ),
+        (
+            "ahead",
+            vec![none(1, 300), data(2, 0, a), data(3, 300, b), data(4, 600, zeros), end(5, &whole)],
+            "finished",
+            &whole,
+            0,
+        ),
+        (
+            "middle",
+            vec![data(1, 0, a), none(2, 300), data(3, 300, b), data(4, 600, zeros), end(5, &whole)],
+            "finished",
+            &whole,
+            0,
+        ),
+        // Reported for its own offset; the packet after it is where it should be.
+        (
+            "far",
+            vec![data(1, 0, a), none(2, 677), data(3, 300, b), data(4, 600, zeros), end(5, &whole)],
+            "finished",
+            &whole,
+            1,
+        ),
+        (
+            "last",
+            vec![data(1, 0, a), data(2, 300, b), data(3, 600, zeros), none(4, 677), end(5, &whole)],
+            "finished",
+            &whole,
+            0,
+        ),
+        (
+            "two",
+            vec![none(1, 300), none(2, 300), data(3, 0, a), data(4, 300, b), data(5, 600, zeros), end(6, &whole)],
+            "finished",
+            &whole,
+            0,
+        ),
+        // The same packet twice: a duplicate, as of a packet with data.
+        (
+            "twice",
+            vec![data(1, 0, a), none(2, 300), none(2, 300), data(3, 300, b), data(4, 600, zeros), end(5, &whole)],
+            "finished",
+            &whole,
+            1,
+        ),
+        // A part of a file (`SendPartial`): the progress is what was received.
+        ("part", vec![data(1, 0, a), none(2, 300), none(3, 677), end(4, &[a])], "finished", &whole[..1], 1),
+        // Beyond the size of the file, as a packet with data.
+        ("beyond", vec![none(1, 678), data(2, 0, a), end(3, &[a])], "finished", &whole[..1], 1),
+        // One that is lost is a gap as any other: what it held is not known.
+        ("lost", vec![data(1, 0, a), data(3, 300, b), data(4, 600, zeros), end(5, &whole)], "failed", &whole, 1),
+    ];
+    for (name, packets, state, content, problems) in cases {
+        server.gds.receive(&start(0, 677, b"s", name.as_bytes())).await;
+        for packet in &packets {
+            server.gds.receive(packet).await;
+        }
+        let ended = wait_for!(
+            format!("the end of {name}"),
+            server.downlinks().await.into_iter().find(|t| t["name"] == name && t["state"] != "transferring")
+        );
+        let content = content.concat();
+        assert_eq!((&ended["state"], &ended["done"]), (&json!(state), &json!(content.len())), "{name}: {ended}");
+        assert_eq!(ended["problems"], problems, "{name}: {:?}", server.reports().await);
+        let kept = if state == "failed" { format!("{name}.incomplete") } else { name.to_string() };
+        assert_eq!(std::fs::read(server.store.join("downlink").join(kept)).unwrap(), content, "{name}");
+    }
+    server.healthy();
+}
+
 /// FIL-11: a transfer in progress when the GDS stops ends as any other that fails.
 #[tokio::test]
 async fn a_downlink_in_progress_when_the_gds_stops_fails_and_leaves_no_partial_file() {
@@ -1376,6 +1463,39 @@ async fn cfdp_downlinks_with_pdus_lost_reordered_or_wrong_end_as_the_right_file_
     assert!(server.gds.records(&["fprime.file.packet"]).await.is_empty());
     let progress = server.gds.records(&["fprime.file.downlink"]).await;
     assert!(!progress.is_empty() && progress.iter().all(|r| r.entity.is_some()));
+    server.healthy();
+}
+
+/// FIL-8: a File Data PDU of no bytes writes nothing, so it changes neither the file nor its progress,
+/// wherever it comes.
+#[tokio::test]
+async fn cfdp_file_data_of_no_bytes_changes_neither_the_file_nor_its_progress() {
+    let server = Server::start("cfdp-no-bytes", &[("protocol", "cfdp"), ("timeout", "1.5")]).await;
+    let (a, b) = (&[b'A'; 300][..], &[b'B'; 300][..]);
+    let none = |transaction: u64, offset: u64| file_data(transaction, offset, &[]);
+    let cases = [
+        ("first", vec![metadata(1, 600, "first"), none(1, 0), file_data(1, 0, a), file_data(1, 300, b)]),
+        ("ahead", vec![metadata(2, 600, "ahead"), none(2, 300), file_data(2, 0, a), file_data(2, 300, b)]),
+        (
+            "middle",
+            vec![metadata(3, 600, "middle"), file_data(3, 0, a), none(3, 600), none(3, 600), file_data(3, 300, b)],
+        ),
+        ("last", vec![metadata(4, 600, "last"), file_data(4, 0, a), file_data(4, 300, b), none(4, 600)]),
+        // Before the Metadata PDU, when the size of the file is not known.
+        ("beyond", vec![none(5, 700), metadata(5, 600, "beyond"), file_data(5, 0, a), file_data(5, 300, b)]),
+    ];
+    for (transaction, (name, packets)) in (1..).zip(cases) {
+        for packet in packets.iter().chain([&eof(transaction, &[a, b])]) {
+            server.gds.receive(packet).await;
+        }
+        let ended = wait_for!(
+            format!("the end of {name}"),
+            server.downlinks().await.into_iter().find(|t| t["name"] == name && t["state"] != "transferring")
+        );
+        assert_eq!((&ended["state"], &ended["done"]), (&json!("finished"), &json!(600)), "{name}: {ended}");
+        assert_eq!(std::fs::read(server.store.join("downlink").join(name)).unwrap(), [a, b].concat(), "{name}");
+    }
+    assert_eq!(server.reports().await, Vec::<String>::new());
     server.healthy();
 }
 
