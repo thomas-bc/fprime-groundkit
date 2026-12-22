@@ -29,7 +29,7 @@ usage: cmd CdhCore.cmdDisp.CMD_NO_OP
 
 | Line | Does |
 |---|---|
-| `cmd <name> [argument ...]` | Sends a command. Arguments in order, as `fprime-gk command-send --arguments` takes them, or all of them as `<parameter>=<value>` in any order. Quote an argument that holds spaces: `cmd CdhCore.cmdDisp.CMD_NO_OP_STRING "hello there"` |
+| `cmd <name> [argument ...]` | Sends a command. Arguments in order, as `fprime-gk command-send --arguments` takes them, or all of them as `<parameter>=<value>` in any order; a parameter named twice is refused. A value that itself starts with `<parameter>=` is written by name: `cmd CdhCore.cmdDisp.CMD_NO_OP_STRING arg1=arg1=x` sends `arg1=x`. Quote an argument that holds spaces: `cmd CdhCore.cmdDisp.CMD_NO_OP_STRING "hello there"` |
 | `raw-uplink <hexadecimal bytes>` | Sends the bytes as one packet, unchecked: `raw-uplink 00000001 01000000` |
 | `cmds [pattern]`, `events [pattern]`, `channels [pattern]` | Lists the dictionary of the GDS. Also `dict commands\|events\|channels [pattern]` |
 | `help [name]` | The list of lines, or one command, event or channel with its parameters |

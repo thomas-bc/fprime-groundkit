@@ -94,6 +94,8 @@ def session(gds, scid):
         require("a refused command says why", terminal.expect(rf"not sent: {re.escape(NO_OP)} takes 0 arguments, 1 given", at), terminal.seen[at:])
         terminal.type("cmd Ref.typeDemo.CHOICE PURPLE\r")
         require("a refused value says why", terminal.expect(r"not sent: [^\r\n]*PURPLE", at), terminal.seen[at:])
+        terminal.type(f"cmd {NO_OP}_STRING arg1=a arg1=b\r")
+        require("a parameter named twice is refused", terminal.expect("not sent: argument arg1 is given twice", at), terminal.seen[at:])
         terminal.type("cmd Ref.nope.CMD\r")
         require("an unknown command is refused by the GDS", terminal.expect("not sent: unknown command Ref.nope.CMD", at), terminal.seen[at:])
         # A command that is sent, after them: it is the only packet since.

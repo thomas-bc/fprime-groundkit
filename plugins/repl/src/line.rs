@@ -142,15 +142,18 @@ pub fn parse(line: &str) -> Result<Line, String> {
 
 /// The `args` of a command request. When every argument is `<parameter>=<value>` they are given
 /// by name, in any order; otherwise they are the values in order, as `fprime-gk command-send` takes them.
-pub fn arguments(args: &[String], parameters: &[String]) -> Value {
+/// A parameter named twice is refused: an object keeps one value of a name, and the GDS would not see the other.
+pub fn arguments(args: &[String], parameters: &[String]) -> Result<Value, String> {
     let named: Option<Vec<(&str, &str)>> =
         args.iter().map(|arg| arg.split_once('=').filter(|(name, _)| parameters.iter().any(|p| p == name))).collect();
-    match named {
-        Some(named) if !named.is_empty() => {
-            Value::Object(named.into_iter().map(|(name, value)| (name.to_string(), json!(value))).collect())
+    let Some(named) = named.filter(|named| !named.is_empty()) else { return Ok(json!(args)) };
+    let mut object = groundkit_core::serde_json::Map::new();
+    for (name, value) in named {
+        if object.insert(name.to_string(), json!(value)).is_some() {
+            return Err(format!("argument {name} is given twice"));
         }
-        _ => json!(args),
     }
+    Ok(Value::Object(object))
 }
 
 #[cfg(test)]
@@ -217,10 +220,26 @@ mod tests {
     fn arguments_are_given_in_order_or_by_name() {
         let parameters = ["arg1".to_string(), "arg2".to_string()];
         let args = |texts: &[&str]| texts.iter().map(|t| t.to_string()).collect::<Vec<_>>();
-        assert_eq!(arguments(&args(&["1", "2"]), &parameters), json!(["1", "2"]));
-        assert_eq!(arguments(&args(&["arg2=2", "arg1=1"]), &parameters), json!({"arg2": "2", "arg1": "1"}));
+        let arguments = |texts: &[&str]| arguments(&args(texts), &parameters);
+        assert_eq!(arguments(&["1", "2"]), Ok(json!(["1", "2"])));
+        assert_eq!(arguments(&["arg2=2", "arg1=1"]), Ok(json!({"arg2": "2", "arg1": "1"})));
         // A value that only looks like a name stays a value.
-        assert_eq!(arguments(&args(&["x=1", "arg1=1"]), &parameters), json!(["x=1", "arg1=1"]));
-        assert_eq!(arguments(&[], &parameters), json!([]));
+        assert_eq!(arguments(&["x=1", "arg1=1"]), Ok(json!(["x=1", "arg1=1"])));
+        assert_eq!(arguments(&[]), Ok(json!([])));
+        // By name, a value that starts with the name of a parameter is written after the name.
+        assert_eq!(arguments(&["arg1=arg1=x", "arg2=2"]), Ok(json!({"arg1": "arg1=x", "arg2": "2"})));
+    }
+
+    #[test]
+    fn a_parameter_named_twice_is_refused() {
+        let parameters = ["arg1".to_string(), "arg2".to_string()];
+        let args = |texts: &[&str]| texts.iter().map(|t| t.to_string()).collect::<Vec<_>>();
+        assert_eq!(arguments(&args(&["arg1=a", "arg1=b"]), &parameters), Err("argument arg1 is given twice".into()));
+        assert_eq!(
+            arguments(&args(&["arg1=1", "arg2=2", "arg1=9"]), &parameters),
+            Err("argument arg1 is given twice".into())
+        );
+        // In order, nothing is a name: the values go as they are typed.
+        assert_eq!(arguments(&args(&["arg1=a", "arg1=b", "c"]), &parameters), Ok(json!(["arg1=a", "arg1=b", "c"])));
     }
 }
