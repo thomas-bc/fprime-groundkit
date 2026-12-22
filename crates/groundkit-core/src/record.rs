@@ -389,24 +389,27 @@ fn as_integer(value: &Value) -> Option<i128> {
 }
 
 impl FieldFilter {
-    /// Compare a field value with the filter value: as numbers when both are numeric, else as text.
-    fn accepts(&self, field: &Value) -> bool {
+    /// Compare a field value with the filter value: a field declared as text as text, any other as
+    /// numbers when both are numeric, else as text.
+    fn accepts(&self, field: &Value, ty: FieldType) -> bool {
         use std::cmp::Ordering::*;
         match self.op {
             Op::Contains => return as_text(field).contains(&as_text(&self.value)),
             Op::Prefix => return as_text(field).starts_with(&as_text(&self.value)),
             Op::In => {
                 let one = |value: &str| FieldFilter { op: Op::Eq, value: json!(value), field: String::new() };
-                return as_text(&self.value).split(',').any(|value| one(value.trim()).accepts(field));
+                return as_text(&self.value).split(',').any(|value| one(value.trim()).accepts(field, ty));
             }
             _ => {}
         }
+        let text = || Some(as_text(field).cmp(&as_text(&self.value)));
         let order = match (as_integer(field), as_integer(&self.value)) {
+            _ if ty == FieldType::Text => text(),
             // Integers are compared exactly: 64-bit values do not fit a float.
             (Some(a), Some(b)) => Some(a.cmp(&b)),
             _ => match (as_number(field), as_number(&self.value)) {
                 (Some(a), Some(b)) => a.partial_cmp(&b),
-                _ => Some(as_text(field).cmp(&as_text(&self.value))),
+                _ => text(),
             },
         };
         match self.op {
@@ -448,8 +451,7 @@ impl Query {
     pub fn matches(&self, record: &Record, spec: Option<&KindSpec>, current_run: u32) -> bool {
         let field_ok = |filter: &FieldFilter| {
             spec.and_then(|s| s.fields.iter().find(|f| f.name == filter.field))
-                .and_then(|f| record.body.pointer(f.pointer))
-                .is_some_and(|value| filter.accepts(value))
+                .is_some_and(|f| record.body.pointer(f.pointer).is_some_and(|value| filter.accepts(value, f.ty)))
         };
         let text_ok = |text: &String| {
             let needle = text.to_lowercase();

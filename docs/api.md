@@ -94,7 +94,7 @@ stored `fprime.file.uplink` and `fprime.file.downlink` records.
 | `after_seq`, `before_seq` | Records after, or before, this sequence number |
 | `from`, `to` | Ground time: the `ground_time` of a record (ISO 8601) or microseconds since 1970; `from` inclusive, `to` exclusive |
 | `text` | Records whose text fields contain this |
-| `filter` | `<field>:<op>:<value>` on a field the kind declares; `op` is `eq`, `ne`, `lt`, `le`, `gt`, `ge`, `contains`, `in` (one of a comma-separated list) or `prefix` (text that starts with the value). Repeatable |
+| `filter` | `<field>:<op>:<value>` on a field the kind declares; `op` is `eq`, `ne`, `lt`, `le`, `gt`, `ge`, `contains`, `in` (one of a comma-separated list) or `prefix` (text that starts with the value). A field of type `text` (`GET /kinds`) is compared as text (`007` is not `7`); any other as numbers when the field and the value are both numbers, else as text. Repeatable |
 | `limit` | Records in the page: 1 or more, 1,000 by default; above 10,000 gives 10,000 |
 
 ```
