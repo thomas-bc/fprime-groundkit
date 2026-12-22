@@ -9,6 +9,7 @@ import socket
 import struct
 import threading
 import time
+from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
@@ -58,13 +59,12 @@ class Fake:
 
             def answer(self, body, status=200):
                 data = json.dumps(body).encode()
-                self.send_response(status)
-                self.send_header("content-type", "application/json")
-                self.send_header("content-length", str(len(data)))
-                self.send_header("connection", "close")
-                self.end_headers()
-                try:
-                    self.wfile.write(data)
+                head = (
+                    f"HTTP/1.1 {status} {HTTPStatus(status).phrase}\r\ncontent-type: application/json\r\n"
+                    f"content-length: {len(data)}\r\nconnection: close\r\n\r\n"
+                )
+                try:  # in one write: a client that reads the head has the body, as from the GDS
+                    self.wfile.write(head.encode() + data)
                 except OSError:  # the client left without its answer
                     pass
                 self.close_connection = True
