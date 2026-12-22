@@ -507,14 +507,15 @@ fn a_commit_timeout_of_zero_is_refused_by_check_and_run() {
     let dir = scratch("commit-zero");
     std::fs::write(dir.join("fprime-gk.toml"), "commit_timeout_ms = 0\n").unwrap();
     for subcommand in ["check", "run"] {
-        let (output, _, stderr) = fprime_gk(&[subcommand, "--dictionary", DICTIONARY], &dir);
+        // On a free port: the default one is taken on a machine where a GDS runs.
+        let (output, _, stderr) = fprime_gk(&[subcommand, "--dictionary", DICTIONARY, "--bind", "127.0.0.1:0"], &dir);
         assert_eq!(output.status.code(), Some(1), "{subcommand}: {stderr}");
         let said = "error: configuration: commit_timeout_ms = 0: a time in milliseconds, 1 or more\n";
         assert!(stderr.ends_with(said), "{subcommand}: {stderr}");
         assert!(!dir.join("logs").exists(), "{subcommand} left a run directory");
     }
     std::fs::write(dir.join("fprime-gk.toml"), "commit_timeout_ms = 1\n").unwrap();
-    assert!(fprime_gk(&["check", "--dictionary", DICTIONARY], &dir).0.status.success());
+    assert!(fprime_gk(&["check", "--dictionary", DICTIONARY, "--bind", "127.0.0.1:0"], &dir).0.status.success());
 }
 
 #[test]
