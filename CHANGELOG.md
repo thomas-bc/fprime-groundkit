@@ -168,6 +168,9 @@ First version.
   the dictionary (`FW_PACKET_COMMAND`); "any" time base is the `TB_DONT_CARE` of the dictionary, so a
   dictionary with a time base field of 8 bits no longer has every sequence refused; the size printed is
   that of the records whatever the width of the field, and a sequence without a command no longer panics.
+- `seqgen`, `POST /sequences/check` and `/sequences/compile`: a point of a number is followed by a digit, as
+  for `fprime-seqgen` (`100.` and `5.e1` are a syntax error); a whole number beyond 64 bits is taken by a
+  float member of an array or struct argument (it was refused as text that cannot keep it).
 - `seqgen`, `prm-write` and `prm-decode` refuse an output that is the file they read (the default output of
   an input that has its extension already, the input named again, a link to it), as `dp decode` does; the
   input was replaced by the output.

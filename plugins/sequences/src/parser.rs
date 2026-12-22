@@ -243,6 +243,11 @@ impl Parser {
             false => input::integer(&text),
         };
         let decimal = !body.contains('x') && body.contains(['.', 'e']);
+        // As `fprime-seqgen`: a point is followed by a digit (`100.` and `5.e1` are not numbers).
+        let digits_after = |(at, _): (usize, &str)| body[at + 1..].starts_with(|c: char| c.is_ascii_digit());
+        if decimal && !body.match_indices('.').all(digits_after) {
+            return Err(SyntaxError { line, column, found: text.chars().next() });
+        }
         let value = match (integer, input::float(&text).filter(|_| decimal)) {
             (Some(i), _) => match (i64::try_from(i), u64::try_from(i)) {
                 (Ok(i), _) => json!(i),
