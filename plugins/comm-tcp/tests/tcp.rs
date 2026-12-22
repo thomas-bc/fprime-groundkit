@@ -130,14 +130,16 @@ fn the_default_address_is_local() {
 }
 
 #[tokio::test]
-async fn only_the_server_says_how_an_application_on_this_machine_reaches_it() {
+async fn both_adapters_say_how_an_application_on_this_machine_reaches_them() {
     let port = |server: &dyn Adapter| server.app_arguments().unwrap()[3].clone();
     let server = adapter("tcp-server", "127.0.0.1:0");
     assert_eq!(server.app_arguments().unwrap(), ["-a", "127.0.0.1", "-p", &port(&*server)]);
     assert_ne!(port(&*server), "0", "the port bound, not the one asked for");
     // Listening on every interface: the application is on this machine.
     assert_eq!(adapter("tcp-server", "0.0.0.0:0").app_arguments().unwrap()[..2], ["-a", "127.0.0.1"]);
-    assert_eq!(adapter("tcp-client", "127.0.0.1:50000").app_arguments(), None);
+    // The client connects where the application listens: the application is told that address.
+    assert_eq!(adapter("tcp-client", "127.0.0.1:50123").app_arguments().unwrap(), ["-a", "127.0.0.1", "-p", "50123"]);
+    assert_eq!(adapter("tcp-client", "[::1]:50123").app_arguments().unwrap(), ["-a", "::1", "-p", "50123"]);
 }
 
 #[tokio::test]
