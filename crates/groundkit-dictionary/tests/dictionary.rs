@@ -451,6 +451,37 @@ fn a_command_float_beyond_f32_is_rejected() {
     assert!(d.encode(&Type::Float { bits: 64 }, &json!(1e39), &mut Vec::new()).is_ok());
 }
 
+/// `small.json` with a length prefix of strings (`FwSizeStoreType`) of `bits` bits.
+fn with_size_store(bits: u8) -> Dictionary {
+    let mut json: Value = serde_json::from_str(DICT).unwrap();
+    let ty = json!({"name": format!("U{bits}"), "kind": "integer", "size": bits, "signed": false});
+    let types = json["typeDefinitions"].as_array_mut().unwrap();
+    let alias = types.iter_mut().find(|t| t["qualifiedName"] == "FwSizeStoreType").unwrap();
+    (alias["type"], alias["underlyingType"]) = (ty.clone(), ty);
+    Dictionary::parse("size.json", &json.to_string()).unwrap()
+}
+
+#[test]
+fn a_string_longer_than_its_length_prefix_counts_is_rejected() {
+    // F Prime refuses it too (`serializeSize`): the length would be sent without its high bits.
+    for (bits, longest) in [(8, 255), (16, 65535)] {
+        let d = with_size_store(bits);
+        let ty = Type::String { max: longest + 45 };
+        let encode = |length: usize| {
+            let mut out = Vec::new();
+            d.encode(&ty, &json!("A".repeat(length)), &mut out).map(|()| out).map_err(|e| e.0)
+        };
+        let prefix = &(longest as u64).to_be_bytes()[8 - usize::from(bits / 8)..];
+        assert_eq!(encode(longest).unwrap(), [prefix, "A".repeat(longest).as_bytes()].concat());
+        let expected = format!("string of {} bytes exceeds the {longest} its U{bits} length counts", longest + 1);
+        assert_eq!(encode(longest + 1).unwrap_err(), expected);
+    }
+    let d = with_size_store(64);
+    let mut out = Vec::new();
+    d.encode(&Type::String { max: 2 }, &json!("ab"), &mut out).unwrap();
+    assert_eq!(out, [0, 0, 0, 0, 0, 0, 0, 2, b'a', b'b']);
+}
+
 #[test]
 fn digits_of_another_script_are_not_a_number() {
     let d = dict();

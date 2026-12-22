@@ -282,6 +282,14 @@ impl Dictionary {
                     return fail(format!("string of {} bytes exceeds maximum {max}", s.len()));
                 }
                 let Type::Int { bits, .. } = self.size_store else { unreachable!("checked at load") };
+                // A longer string would be sent with the low bits of its length.
+                let longest = u64::MAX >> (64 - u32::from(bits));
+                if s.len() as u64 > longest {
+                    return fail(format!(
+                        "string of {} bytes exceeds the {longest} its U{bits} length counts",
+                        s.len()
+                    ));
+                }
                 put_uint(out, bits, s.len() as u64);
                 out.extend_from_slice(s.as_bytes());
             }
