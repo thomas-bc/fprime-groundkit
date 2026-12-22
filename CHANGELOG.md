@@ -319,6 +319,17 @@ First version.
 - `--search` selects the same items with and without `--json`: it reads the text line (it read the JSON
   with `--json`, where text that is not ASCII or holds a quote was never found and a key matched every item).
 - `events` and `channels` with `--history --no-follow --timeout` exit 1 when no stored item matched (was 0).
+- `events --history` and `channels --history` start with the stored items of the current run, as with
+  `--no-follow` and as the page (on a `--database` used before, they printed the earlier runs too).
+- A gap of storage is never printed as an event or a channel sample: `events` and `channels` say it on the
+  error output (`warning: storage failed: the records 47 to 115 were not stored, ...`), and no tab of
+  the page takes it for a record of its kind (it was a line without a name, an empty row of Events, a command
+  never sent in the history of Commanding, and the error panel in place of Data Products). The Advanced tab
+  lists the gap under Problems, as before.
+- A flight time whose microseconds are 1000000 or more is shown with them carried into the seconds, by the
+  command line, the page and the Python client alike (`00:01:41.000000`; the first two showed
+  `00:01:40.1000000`, and the Python client `100.1000000s` for a time base that is not a calendar time).
+  The raw time `(base(context)-seconds:microseconds)` and the record keep the two fields as received.
 - `send-raw --hex-string` decodes each group between spaces by itself and refuses a group with an odd number
   of digits (`"0x1 0x2"` sent the byte `12`). `send-raw --bin-path` reads a regular file of at most 256 MiB
   and refuses a pipe or a device (it waited on a pipe without end).

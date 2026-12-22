@@ -121,7 +121,9 @@ curl -s 'http://127.0.0.1:5000/api/v1/records?kind=fprime.event&after_seq=502&te
 (a file transfer, a sequence); one that came before it started is in `--history`. In Python, the test API waits
 by itself (below). `-s` reads the text line of an item, also with `--json`: search for what the line without
 `--json` shows, not for a JSON key. With `--history --no-follow`, `--timeout` waits for nothing and exits 1 when
-no stored item matched.
+no stored item matched. `--history` is the current run, also on a database of several runs. A line
+`warning: storage failed: the records <first> to <last> were not stored` on the error output is a gap: items
+of that range may be missing from what is printed.
 
 ## Over HTTP
 

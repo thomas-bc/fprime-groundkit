@@ -92,7 +92,9 @@ class Time:
         moment = self.get_datetime(time_zone)
         if moment:
             return moment.isoformat(timespec="microseconds")
-        return "%d: %d.%06ds, context=%d" % (self.base, self.seconds, self.useconds, self.context)
+        # Microseconds of a second or more are carried, as `get_datetime` does.
+        seconds, useconds = self.seconds + self.useconds // 1_000_000, self.useconds % 1_000_000
+        return "%d: %d.%06ds, context=%d" % (self.base, seconds, useconds, self.context)
 
     def __str__(self):
         return "(%d(%d)-%d:%d)" % (self.base, self.context, self.seconds, self.useconds)

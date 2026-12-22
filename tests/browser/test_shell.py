@@ -165,3 +165,12 @@ def test_a_tab_pressed_while_the_modules_are_read_is_shown_once_they_are(browser
         expect(page.locator("#tabs button.failed")).to_have_count(0)  # every module was read
     finally:
         page.context.close()
+
+
+def test_microseconds_of_a_second_or_more_are_carried_into_the_seconds_of_a_flight_time(page):
+    """As the command line and the Python client print them."""
+    shown = page.evaluate("""async () => {
+        const { gds } = await import('/ui/shell.js');
+        const time = (base, microseconds) => gds.format.flightTime({ base, context: 0, seconds: 100, microseconds });
+        return [time(2, 999999), time(2, 1000000), time(2, 4294967295), time(3, 2500000)]; }""")
+    assert shown == ["1970-01-01T00:01:40.999999Z", "1970-01-01T00:01:41.000000Z", "1970-01-01T01:13:14.967295Z", "102.500000"]

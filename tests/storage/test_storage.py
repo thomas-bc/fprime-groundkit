@@ -3,7 +3,8 @@
   1. the GDS is killed (SIGKILL) while records arrive: the database holds every record up to a last one,
      and what is missing after it was answered in the last 0.5 s (STO-11);
   2. restarted on the same database: a new run, no sequence number used twice; the history of both runs,
-     then the live stream, without a gap or a repeat (STO-4, STO-5);
+     then the live stream, without a gap or a repeat (STO-4, STO-5); `events --history` prints the events
+     of the new run only, followed or not;
   3. restarted with a changed dictionary: a warning, and the earlier runs keep their own dictionary and
      their records as decoded at the time (STO-12);
   4. `fprime-gk run --replay <database>`: the runs are served without a link and the file is not changed (STO-14).
@@ -13,6 +14,7 @@ Each stage needs the database the stage before left, so this is one test.
 import hashlib
 import json
 import os
+import subprocess
 import time
 
 import pytest
@@ -20,6 +22,7 @@ import pytest
 from fprime_groundkit import ApiError
 from lib.gds import EVENT, Gds, start_ref
 from lib.process import free_port, stop, wait_for
+from lib.terminal import read_until
 
 NO_OP = "CdhCore.cmdDisp.CMD_NO_OP"
 # Seconds after which a record answered is in the database whatever happens to the GDS: the 200 ms of STO-11
@@ -120,6 +123,19 @@ def test_kill_restart_changed_dictionary_and_replay(groundkit_bin, ref_bin, dict
         second = [int(r["seq"]) for r in gds.records()]
         assert second[0] >= first_seq and sent in second and not set(second) & set(numbers)
         assert second == list(range(second[0], second[0] + len(second))), "run 2 skips or repeats a number"
+
+        # The command line prints the events of this run, as the page does: with `--history` alone it
+        # follows, and what is stored is no more than `--no-follow` prints.
+        stored = [r["seq"] for r in gds.records(EVENT)]
+        command = [gds.binary, "events", "--url", gds.url, "--history", "--json"]
+        with subprocess.Popen(command, stdout=subprocess.PIPE, cwd=out) as followed:
+            try:
+                printed = read_until(followed.stdout, rf'"seq":"{stored[-1]}"[^\n]*\n')
+            finally:
+                followed.kill()
+        assert sorted((json.loads(line)["seq"] for line in printed.splitlines()), key=int) == stored, printed
+        unfollowed = gds.cli("events", "--history", "--no-follow", "--json").stdout.splitlines()
+        assert sorted((json.loads(line)["seq"] for line in unfollowed), key=int) == stored
 
         # History of both runs, then live from where the history ended.
         history = gds.records(run="all")

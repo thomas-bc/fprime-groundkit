@@ -1,4 +1,5 @@
 """Parts of `fprime_groundkit` that need no running GDS."""
+import datetime
 import json
 import pathlib
 import socket
@@ -93,6 +94,16 @@ def test_a_time_base_and_context_wider_than_the_defaults_are_kept():
     assert str(time) == "(65538(258)-1000:500)"
     assert time.to_readable() == "65538: 1000.000500s, context=258"
     assert Time(2, 0, 1000, 500) < time < Time(65539, 0, 0, 0)
+
+
+def test_microseconds_of_a_second_or_more_are_carried_into_the_seconds():
+    # As the command line and the page print them; the raw time keeps the two fields.
+    utc = datetime.timezone.utc
+    assert Time(2, 0, 100, 999_999).to_readable(utc) == "1970-01-01T00:01:40.999999+00:00"
+    assert Time(2, 0, 100, 1_000_000).to_readable(utc) == "1970-01-01T00:01:41.000000+00:00"
+    assert Time(2, 0, 100, 4_294_967_295).to_readable(utc) == "1970-01-01T01:13:14.967295+00:00"
+    assert Time(3, 0, 100, 2_500_000).to_readable() == "3: 102.500000s, context=0"
+    assert str(Time(3, 0, 100, 2_500_000)) == "(3(0)-100:2500000)"
 
 
 def test_predicates_run_locally():

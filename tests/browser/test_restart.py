@@ -2,14 +2,17 @@
 import os
 import re
 import signal
+import sqlite3
 
 import pytest
 from playwright.sync_api import expect
 
 from conftest import with_ref
-from lib.gds import Gds
+from lib.gds import EVENT, Gds
 from lib.process import wait_for
-from pages import NO_OP, choose, events_named, flown, open_page, show
+from pages import NO_OP, choose, events_named, flown, open_page, rows, run, show
+
+COMMAND, PRODUCT = "fprime.command", "fprime.data_product"
 
 
 @pytest.fixture(scope="module")
@@ -288,3 +291,52 @@ def test_the_restart_notice_names_the_run_that_is_over_by_the_time_it_started(pa
     expect(page.locator("#notice")).to_contain_text("The GDS was restarted: " + over, timeout=30000)
     page.wait_for_selector("body[data-ready=true]")
     assert gds.client.status()["started"] != was["started"]
+
+
+def test_a_gap_of_storage_is_no_row_of_a_tab(browser, groundkit_bin, ref_bin, dictionary, module_out):
+    """Another program holds the database longer than a commit waits, then lets go: a stream of one kind carries the gap
+    to who reads from before it (STO-9). No tab takes it for a record of the kind it asked."""
+    out = f"{module_out}/gap"
+    database = f"{out}/operator.db"
+    with with_ref(groundkit_bin, ref_bin, dictionary, out, "--database", database) as gds:
+        run(gds, NO_OP)
+        holder = sqlite3.connect(database, isolation_level=None)
+        holder.execute("BEGIN IMMEDIATE")
+        wait_for("storage reported as failed", lambda: gds.client.status()["storage"]["state"].startswith("failed"))
+        # Events that are delivered and not stored: the gap is about them.
+        with gds.client.stream(EVENT) as live:
+            gds.send(NO_OP)
+            lost = next(int(r["seq"]) for r in live if r["body"]["name"].endswith("OpCodeCompleted"))
+        holder.execute("ROLLBACK")
+        holder.close()
+        gap = wait_for("the gap stored", lambda: [
+            r for r in gds.records("gds.storage_gap") if int(r["body"]["last_seq"]) >= lost])[0]
+        # No stored event, command or product follows what was lost: the stream a tab opens after its
+        # history sends the gap.
+        first = int(gap["body"]["first_seq"])
+        assert all(int(r["seq"]) < first for kind in (EVENT, COMMAND, PRODUCT) for r in gds.records(kind))
+        problems = []
+        page = open_page(browser, gds.url, problems)
+        try:
+            show(page, "events")
+            page.wait_for_function("() => document.querySelector('events-tab').dataset.history === 'loaded'")
+            show(page, "commands")
+            page.wait_for_function("() => document.querySelector('commands-tab').dataset.history === 'loaded'")
+            show(page, "data-products")
+            # Records after the gap, live: when a tab shows one, it has received the gap before it.
+            gds.downlink_data_product()
+            event = run(gds, NO_OP)
+            command = gds.records(COMMAND)[-1]["seq"]
+            expect(page.locator("#products-table tbody tr")).to_have_count(1, timeout=30000)
+            show(page, "events")
+            page.wait_for_selector(f"#events-table tbody tr[data-row='{event}']")
+            shown = rows(page, "#events-table")
+            assert all(row["name"] for row in shown), [row for row in shown if not row["name"]]
+            show(page, "commands")
+            page.wait_for_selector(f"#command-history tbody tr[data-row='{command}']")
+            sent = page.eval_on_selector_all("#command-history tbody tr", "all => all.map((row) => row.dataset.row)")
+            assert sorted(sent, key=int) == [r["seq"] for r in gds.records(COMMAND)], "a row that is no command"
+            assert page.locator(".error-panel").count() == 0, page.locator(".error-panel").first.inner_text()
+            assert not problems, problems
+        finally:
+            page.context.close()

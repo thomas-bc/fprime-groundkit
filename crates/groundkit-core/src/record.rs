@@ -482,6 +482,8 @@ pub fn flight_time_text(flight: &serde_json::Value) -> (String, String) {
     let (base, context, seconds, microseconds) =
         (field("base"), field("context"), field("seconds"), field("microseconds"));
     let raw = format!("({base}({context})-{seconds}:{microseconds})");
+    // Microseconds of a second or more are carried into the seconds of the readable time.
+    let (seconds, microseconds) = (seconds.saturating_add(microseconds / 1_000_000), microseconds % 1_000_000);
     let date = (base == WORKSTATION).then(|| time::OffsetDateTime::from_unix_timestamp(seconds as i64).ok()).flatten();
     let readable = match date {
         Some(t) => format!(

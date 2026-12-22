@@ -373,7 +373,7 @@ redirects to, and nothing is sent again. Give `--url` the address of the GDS its
 
 | Subcommand | Does |
 |---|---|
-| `fprime-gk events`, `fprime-gk channels` | Print events or channel samples as they arrive. They wait for a slow reader (`\| less`) and Ctrl-C ends the command at once. `--history` starts with what is stored, `--timeout` waits for one item and exits 1 when none came (`--timeout 0` does not wait: it takes the item from what the GDS already holds, which `--history` includes; a negative value is refused), with `--history --no-follow` it waits for nothing and exits 1 when no stored item matched (without `--timeout`, `--history --no-follow` exits 0 whatever it printed); `--ids`, `--components` and `--search` filter (`--search` reads the text line, with `--json` too), `--json` prints records, `--list` prints the definitions. |
+| `fprime-gk events`, `fprime-gk channels` | Print events or channel samples as they arrive. They wait for a slow reader (`\| less`) and Ctrl-C ends the command at once. `--history` starts with what is stored of the current run, `--timeout` waits for one item and exits 1 when none came (`--timeout 0` does not wait: it takes the item from what the GDS already holds, which `--history` includes; a negative value is refused), with `--history --no-follow` it waits for nothing and exits 1 when no stored item matched (without `--timeout`, `--history --no-follow` exits 0 whatever it printed); `--ids`, `--components` and `--search` filter (`--search` reads the text line, with `--json` too), `--json` prints records, `--list` prints the definitions. |
 | `fprime-gk commands` | List the commands of the dictionary of the GDS; with `-d <dictionary>`, of that file, without a GDS. |
 | `fprime-gk command-send <name> --arguments ...` | Send a command. A refusal (unknown name, wrong argument, link down) prints the reason on the error output, followed for a known command by its arguments and description, and exits 1. `--dry-run` prints the packet and sends nothing. `--deadline <seconds>` (10 at most, the default) is how long the GDS may take to write the command to the link: past it the command is refused and not sent later. `--wait [seconds]` waits for the outcome, see below. |
 | `fprime-gk send-raw` | Send the bytes of `--hex-string` or `--bin-path` as one packet. Each group of `--hex-string` between spaces is a whole number of bytes (`"0x1 0x2"` is refused). `--bin-path` names a regular file of at most 256 MiB: a pipe or a device is refused, so is `/dev/stdin` unless it is redirected from a file. |
@@ -441,7 +441,10 @@ fprime-gk channels --timeout 10 --search CommandsDispatched
 
 `events` and `channels` print in the order of the flight times, as far as 1000 items reach: the stored history is
 printed while it is read, so an item that arrived after more than 1000 printable items of later flight times
-is printed after them. With `--json`, `seq` gives the order of arrival.
+is printed after them. With `--json`, `seq` gives the order of arrival. A flight time whose microseconds are
+1000000 or more is printed with them carried into the seconds, as the page and the Python client show it; the
+raw time and the record keep the two fields. When storage failed and lost records, `events` and `channels`
+say the gap on the error output and never print it as an item.
 
 ### On files
 

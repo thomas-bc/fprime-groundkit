@@ -118,7 +118,7 @@ impl Subcommand for Records {
                     .short('H')
                     .long("history")
                     .action(ArgAction::SetTrue)
-                    .help("Start with what the GDS already holds, then continue with what arrives"),
+                    .help("Start with what the GDS already holds of the current run, then continue with what arrives"),
             )
             .arg(
                 Arg::new("no-follow")
@@ -192,7 +192,12 @@ impl Subcommand for Records {
                 if shown.get() {
                     return Ok(ExitCode::SUCCESS);
                 }
+            } else if args.get_flag("history") {
+                api::history(&api, self.kind, &mut after, Some(now), &accepts, &mut on_record).await?;
             }
+            // What is stored was read from the records of this run. The stream sends every run after a
+            // sequence number: it is opened at the cursor or later, where only this run is.
+            after = after.max(now);
             let mut taken = |record: &Value| {
                 on_record(record);
                 true

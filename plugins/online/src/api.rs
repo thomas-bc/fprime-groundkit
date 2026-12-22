@@ -15,7 +15,8 @@ pub fn hex(packet: &str) -> Result<String> {
 }
 
 /// Stored records of `kind` after `*after` that `accepts` keeps, up to `until` when given, in the
-/// order of their flight times within a `Window`; `*after` moves along.
+/// order of their flight times within a `Window`; `*after` moves along. The gaps of storage among
+/// them (STO-9) are read too and said on the error output, as `follow` does.
 pub async fn history(
     api: &Client,
     kind: &str,
@@ -27,14 +28,17 @@ pub async fn history(
     let mut window = Window::default();
     'pages: loop {
         let from = after.to_string();
-        let mut page = api.get("/records", &[("kind", kind), ("after_seq", &from), ("limit", PAGE)]).await?;
+        let kinds = format!("{kind},{}", groundkit_core::KIND_STORAGE_GAP);
+        let mut page = api.get("/records", &[("kind", &kinds), ("after_seq", &from), ("limit", PAGE)]).await?;
         for record in page["records"].as_array_mut().into_iter().flatten() {
             let Some(at) = seq(&record["seq"]) else { continue };
             if until.is_some_and(|until| at > until) {
                 break 'pages;
             }
             *after = at;
-            if accepts(record) {
+            if let Some(lost) = gap(record) {
+                eprintln!("{lost}");
+            } else if accepts(record) {
                 if let Some(earliest) = window.push(record.take()) {
                     on_record(&earliest);
                 }
@@ -58,6 +62,8 @@ pub async fn history(
 /// Reconnects where it stopped when the GDS drops this client for being slow.
 /// `opened` is a stream of `kind` that was opened earlier, before the record that follows `*after` was
 /// made, to read first: it has the records that storage did not keep since, which no stream opened now gives.
+/// A stream of one kind also carries the gaps of storage (STO-9): each is said on the error output
+/// and never given as a record of `kind`.
 pub async fn follow(
     api: &Client,
     kind: &str,
@@ -90,7 +96,9 @@ pub async fn follow(
                     // A record seen before a reconnection is not printed twice.
                     if let Some(at) = seq(&record["seq"]).filter(|at| at > after) {
                         *after = at;
-                        if accepts(&record) {
+                        if let Some(lost) = gap(&record) {
+                            eprintln!("{lost}");
+                        } else if accepts(&record) {
                             due = due.or(Some(tokio::time::Instant::now() + HOLD));
                             earliest = window.push(record);
                         }
@@ -115,6 +123,17 @@ pub async fn follow(
             }
         }
     }
+}
+
+/// What is said of a `gds.storage_gap` record; nothing of a record of another kind.
+fn gap(record: &Value) -> Option<String> {
+    let lost = |name: &str| seq(&record["body"][name]);
+    (record["kind"] == groundkit_core::KIND_STORAGE_GAP).then(|| match (lost("first_seq"), lost("last_seq")) {
+        (Some(first), Some(last)) => {
+            format!("warning: storage failed: the records {first} to {last} were not stored, what follows may miss some of them")
+        }
+        _ => "warning: storage failed: records were not stored, what follows may miss some of them".to_string(),
+    })
 }
 
 /// How long `follow` holds a live record for others to put in order with it.
@@ -323,6 +342,44 @@ mod tests {
         following.abort();
         let expected: Vec<u64> = [2, 1].into_iter().chain(3..=2501).collect();
         assert_eq!(order, expected);
+    }
+
+    /// A stream of one kind carries the gaps of storage too (STO-9): a gap is no record of that kind.
+    #[tokio::test]
+    async fn a_storage_gap_in_the_stream_is_not_given_as_a_record_of_the_kind() {
+        // The gap as `Record::to_json` gives it: no flight time, no identifier.
+        let lost = json!({"seq": "5", "run": 1, "kind": "gds.storage_gap", "flight_time": null, "id": null,
+            "body": {"first_seq": "2", "last_seq": "4"}});
+        let event = |seq: u64| json!({"seq": seq.to_string(), "kind": "fprime.event", "flight_time": {"seconds": seq}});
+        let records = [event(1), lost.clone(), event(6)];
+        let stream = move |upgrade: WebSocketUpgrade| async move {
+            upgrade.on_upgrade(|mut socket| async move {
+                let text = |message: Value| Sent::Text(message.to_string().into());
+                for record in records {
+                    socket.send(text(json!({"type": "record", "record": record}))).await.unwrap();
+                }
+                socket.send(text(json!({"type": "live", "seq": "6"}))).await.unwrap();
+                std::future::pending::<()>().await;
+            })
+        };
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let api = Client::new(format!("http://{}/api/v1", listener.local_addr().unwrap()), "test".into());
+        let router = Router::new().route("/api/v1/stream", get(stream));
+        tokio::spawn(async move { groundkit_core::axum::serve(listener, router).await.unwrap() });
+
+        let (mut given, mut after) = (Vec::new(), 0);
+        let mut on_record = |record: &Value| {
+            given.push(seq(&record["seq"]).unwrap());
+            given.len() == 2
+        };
+        follow(&api, "fprime.event", None, &mut after, true, &|_| true, &mut on_record).await.unwrap();
+        assert_eq!((given, after), (vec![1, 6], 6));
+        // What the error output says of it, and of nothing else.
+        assert_eq!(
+            gap(&lost).as_deref(),
+            Some("warning: storage failed: the records 2 to 4 were not stored, what follows may miss some of them")
+        );
+        assert_eq!(gap(&event(1)), None);
     }
 
     #[tokio::test]

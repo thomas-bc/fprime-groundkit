@@ -187,7 +187,10 @@ const records = {
     const wanted = query.kinds.filter((kind) => kinds.has(kind));
     const deliver = (list) => {
       // The stream replays what is after a record whatever its run: only the run shown is delivered.
-      const fresh = list.filter((r) => (last === null || BigInt(r.seq) > last) && r.run === gds.run.number);
+      // It also carries the gaps of storage whatever the kinds asked: a gap is delivered to who asked the
+      // gaps only (the status and the Advanced tab show it).
+      const fresh = list.filter((r) => (last === null || BigInt(r.seq) > last) && r.run === gds.run.number
+        && (r.kind !== "gds.storage_gap" || wanted.includes(r.kind)));
       if (!fresh.length || stopped) return;
       last = BigInt(fresh[fresh.length - 1].seq);
       callback(fresh);
@@ -267,11 +270,13 @@ const format = {
   // the workstation clock (2), seconds otherwise.
   flightTime(time) {
     if (!time) return "";
-    const micros = String(time.microseconds).padStart(6, "0");
+    // Microseconds of a second or more are carried into the seconds.
+    const seconds = time.seconds + Math.floor(time.microseconds / 1000000);
+    const micros = String(time.microseconds % 1000000).padStart(6, "0");
     if (time.base === 2) {
-      return `${new Date(time.seconds * 1000).toISOString().slice(0, 19)}.${micros}Z`;
+      return `${new Date(seconds * 1000).toISOString().slice(0, 19)}.${micros}Z`;
     }
-    return `${time.seconds}.${micros}`;
+    return `${seconds}.${micros}`;
   },
   groundTime(iso) { return iso || ""; },
   hexId(id) { return id === null || id === undefined ? "" : "0x" + BigInt(id).toString(16); },

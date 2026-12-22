@@ -116,3 +116,15 @@ async fn an_identifier_above_32_bits_is_not_the_event_of_its_low_bits() {
     assert_eq!(errors.len(), 1);
     assert_eq!(errors[0].body["reason"], "event 4294967808 is not in the dictionary");
 }
+
+/// A time tag may hold a second or more in its microseconds: they are carried into the seconds of the
+/// readable time, as the Python client does; the raw time keeps the two fields.
+#[test]
+fn microseconds_of_a_second_or_more_are_carried_into_the_seconds() {
+    let time = |base: u64, microseconds: u64| json!({"base": base, "context": 0, "seconds": 100, "microseconds": microseconds});
+    let text = |base, microseconds| groundkit_core::flight_time_text(&time(base, microseconds));
+    assert_eq!(text(2, 999_999), ("1970-01-01T00:01:40.999999".to_string(), "(2(0)-100:999999)".to_string()));
+    assert_eq!(text(2, 1_000_000), ("1970-01-01T00:01:41.000000".to_string(), "(2(0)-100:1000000)".to_string()));
+    assert_eq!(text(2, 4_294_967_295).0, "1970-01-01T01:13:14.967295");
+    assert_eq!(text(3, 2_500_000).0, "TB_SC_TIME: 102.500000s, context=0");
+}
