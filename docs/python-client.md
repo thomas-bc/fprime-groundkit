@@ -50,6 +50,10 @@ with client.stream("fprime.event", after_seq=client.cursor()) as stream:
 twice. A GDS started again with a new database numbers its records from 1: when `client.cursor()` is below `last_seq`,
 start again from 0. `TestApi` connects again by itself, and its searches raise `ConnectionError` in that last case.
 
+`Client` follows no redirect, as the command line: a request or a stream answered by 301, 302, 303, 307 or 308 raises
+`ApiError` with the code `redirect`, which names where the address redirects to, and nothing is sent again. Give
+`Client` the address of the GDS itself.
+
 ## pytest
 
 Installing the package registers the plugin. A test asks for `groundkit_api`, or for `fprime_test_api`, which is the

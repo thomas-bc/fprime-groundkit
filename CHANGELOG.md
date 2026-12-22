@@ -211,6 +211,9 @@ First version.
 - `fprime_groundkit`: an uplink without a destination raises `ValueError` before any request (the GDS answered 422).
 - `fprime_groundkit`: a float argument that is not finite (`math.nan`, `math.inf`) is sent as `"NaN"`, `"Infinity"` or
   `"-Infinity"` (the request was not JSON and the GDS answered 400).
+- `fprime_groundkit` follows no redirect: behind an address that answers 301, 302 or 303, `Client.upload` returned
+  the list of the queue with nothing queued. A redirect is now an `ApiError` with the code `redirect` that names
+  where it leads, for a GET and a stream too.
 - A timeout or cooldown above 1e9 s is refused. A link address that is not of this machine is a warning of
   the status, for TCP and UDP.
 - Page: `gds.api.post(path, body, query)` sends bytes as they are; `gds.records.follow` leaves out kinds
