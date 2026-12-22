@@ -348,6 +348,7 @@ impl Downlink {
                             }
                         }
                     }
+                    self.publish(chain.end()).await;
                     *shared.writer.lock().await = None;
                     if shared.status.link() == LinkState::Connected {
                         self.link.set_state(LinkState::Disconnected, None, None);
@@ -434,6 +435,13 @@ impl<'a> Chain<'a> {
             out.push(Deframed::Discarded { bytes, reason: "incomplete frame in message".into() });
         }
         out
+    }
+
+    /// What the layers still hold of frames whose rest the connection will not deliver.
+    fn end(&mut self) -> Vec<Deframed> {
+        let waiting = self.inputs.iter_mut().filter(|input| !input.is_empty());
+        let reason = "connection ended before the rest of the frame";
+        waiting.map(|input| Deframed::Discarded { bytes: input.split().freeze(), reason: reason.into() }).collect()
     }
 
     fn level(&mut self, level: usize, outer: &PacketMeta, out: &mut Vec<Deframed>) {
