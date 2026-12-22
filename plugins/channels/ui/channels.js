@@ -53,7 +53,9 @@ class ChannelsTab extends LitElement {
     super.connectedCallback();
     const dictionary = this.gds.dictionary;
     this.definitions = (dictionary.telemetryChannels || []).slice().sort((a, b) => a.id - b.id);
-    this.view = this.gds.settings.get("channels.view", []);
+    // What the browser keeps is taken as a view only when it is a list of names.
+    const stored = this.gds.settings.get("channels.view", []);
+    this.view = Array.isArray(stored) && stored.every((name) => typeof name === "string") ? stored : [];
     const format = this.gds.format;
     // A row is a channel `d` with its latest sample `r`, if it has one.
     this.columns = [
