@@ -124,11 +124,16 @@ impl Dictionary {
         // Telemetry packets are optional; the first packet set is the one in use.
         let no_packets = Vec::new();
         let packets = json["telemetryPacketSets"][0]["members"].as_array().unwrap_or(&no_packets);
+        // Of two channels of one name, the first.
+        let mut channel_by_name = HashMap::new();
+        for (index, channel) in dict.channels.iter().enumerate().inspect(|_| read()) {
+            channel_by_name.entry(channel.name.as_str()).or_insert(index);
+        }
         for (i, item) in packets.iter().enumerate() {
             let at = |e: String| err(format!("telemetryPacketSets[0].members[{i}]: {e}"));
             let mut members = Vec::new();
             for name in list(item, "members").map_err(at)? {
-                let index = dict.channels.iter().position(|c| Some(c.name.as_str()) == name.as_str());
+                let index = name.as_str().and_then(|name| channel_by_name.get(name)).copied();
                 members.push(index.ok_or_else(|| at(format!("unknown channel {name}")))?);
             }
             if dict.packets.insert(id32(item, "id").map_err(at)?, members).is_some() {
@@ -149,6 +154,17 @@ fn description(item: &Value) -> String {
 /// The name a type reference gives its type; a reference without one has the name of the type.
 fn declared(reference: &Value, ty: &Type) -> String {
     reference["name"].as_str().map_or_else(|| ty.name(), str::to_string)
+}
+
+#[cfg(test)]
+thread_local! {
+    /// How many channels were read to find those of the telemetry packets.
+    static READ: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+fn read() {
+    #[cfg(test)]
+    READ.set(READ.get() + 1);
 }
 
 fn list<'a>(v: &'a Value, key: &str) -> Result<&'a Vec<Value>, String> {
@@ -362,5 +378,45 @@ impl<'a> Resolver<'a> {
             }
             other => Err(format!("unknown type definition kind \"{other}\"")),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    /// Each member of a packet was looked for from the first channel: 30,000 channels in packets added 2 s
+    /// to each start of a GDS and of a tool that reads the dictionary.
+    #[test]
+    fn the_channels_are_read_once_for_the_members_of_the_packets() {
+        const COUNT: usize = 2000;
+        let u8 = json!({"name": "U8", "kind": "integer", "size": 8, "signed": false});
+        let named = |i: usize| format!("a.b.N{i}");
+        // Two channels of one name: a packet holds the first.
+        let mut channels: Vec<Value> = (0..COUNT).map(|i| json!({"name": named(i), "id": i, "type": u8})).collect();
+        channels.push(json!({"name": named(7), "id": COUNT, "type": u8}));
+        let packets: Vec<Value> = (0..COUNT / 10)
+            .map(|p| {
+                json!({"name": format!("P{p}"), "id": p, "group": 1,
+                "members": (0..10).map(|m| named(COUNT - 1 - (p * 10 + m))).collect::<Vec<_>>()})
+            })
+            .collect();
+        let written = json!({"typeDefinitions": [], "commands": [], "events": [], "telemetryChannels": channels,
+            "telemetryPacketSets": [{"name": "All", "members": packets}]});
+        READ.set(0);
+        let dictionary = Dictionary::parse("test", &written.to_string()).unwrap();
+        assert_eq!(READ.get(), COUNT + 1);
+        for p in 0..COUNT / 10 {
+            let members: Vec<usize> = (0..10).map(|m| COUNT - 1 - (p * 10 + m)).collect();
+            assert_eq!(dictionary.packets[&(p as u32)], members);
+        }
+        let unknown = json!({"typeDefinitions": [], "commands": [], "events": [], "telemetryChannels": [],
+            "telemetryPacketSets": [{"name": "All", "members": [{"name": "P", "id": 1, "members": ["a.b.None"]}]}]});
+        let refused = Dictionary::parse("test", &unknown.to_string()).map(|_| ()).unwrap_err();
+        assert!(
+            refused.to_string().ends_with("telemetryPacketSets[0].members[0]: unknown channel \"a.b.None\""),
+            "{refused}"
+        );
     }
 }
