@@ -38,7 +38,24 @@ impl Subcommand for Files {
                     .about("Cancel the file being sent or remove a queued file")
                     .arg(Arg::new("id").required(true).help("Identifier shown by `queue`")),
             )
-            .subcommand(Command::new("list").about("List the downlinks of this run and the downlinked files"))
+            .subcommand(
+                Command::new("list")
+                    .about("List the downlinks of this run and the downlinked files")
+                    .arg(Arg::new("wait").long("wait").value_name("NAME").help(
+                        "Wait until the latest downlink of this name (or destination) has ended, and print its \
+                         line only: exit 0 when the file is whole on the ground, 1 when it failed or at --timeout",
+                    ))
+                    .arg(
+                        Arg::new("timeout")
+                            .short('t')
+                            .long("timeout")
+                            .value_name("SECONDS")
+                            .value_parser(groundkit_core::clap::value_parser!(f64))
+                            .default_value("60")
+                            .requires("wait")
+                            .help("Maximum time --wait waits"),
+                    ),
+            )
             .subcommand(
                 Command::new("download")
                     .about("Copy a downlinked file to this machine")
@@ -435,6 +452,9 @@ async fn run(args: &ArgMatches, api: &Client) -> Result<ExitCode> {
     if name == "upload" {
         return upload(sub, api).await;
     }
+    if let Some(waited) = (name == "list").then(|| sub.get_one::<String>("wait")).flatten() {
+        return wait_downlink(api, waited, sub.get_one::<f64>("timeout").copied().unwrap_or(60.0)).await;
+    }
     let none = Vec::new;
     let answer = match name {
         "queue" => api.get("/files/uplink", &[]).await,
@@ -454,21 +474,7 @@ async fn run(args: &ArgMatches, api: &Client) -> Result<ExitCode> {
             return Ok(ExitCode::FAILURE);
         }
     };
-    let rows = |list: &Value| {
-        for t in list.as_array().into_iter().flatten() {
-            let reason = t["reason"].as_str().map(|r| format!(" ({r})")).unwrap_or_default();
-            groundkit_core::out!(
-                "{}  {}  {}/{} bytes  {} -> {}  {}{reason}",
-                t["id"].as_str().unwrap_or("-"),
-                t["state"].as_str().unwrap_or("-"),
-                t["done"],
-                t["size"],
-                t["source"].as_str().unwrap_or("-"),
-                t["destination"].as_str().unwrap_or("-"),
-                t["name"].as_str().unwrap_or("-"),
-            );
-        }
-    };
+    let rows = |list: &Value| list.as_array().into_iter().flatten().for_each(row);
     match name {
         "list" => {
             rows(&json["transfers"]);
@@ -487,6 +493,78 @@ async fn run(args: &ArgMatches, api: &Client) -> Result<ExitCode> {
         }
     }
     Ok(ExitCode::SUCCESS)
+}
+
+/// The line of a transfer in `files queue` and `files list`.
+fn row(t: &Value) {
+    let reason = t["reason"].as_str().map(|r| format!(" ({r})")).unwrap_or_default();
+    groundkit_core::out!(
+        "{}  {}  {}/{} bytes  {} -> {}  {}{reason}",
+        t["id"].as_str().unwrap_or("-"),
+        t["state"].as_str().unwrap_or("-"),
+        t["done"],
+        t["size"],
+        t["source"].as_str().unwrap_or("-"),
+        t["destination"].as_str().unwrap_or("-"),
+        t["name"].as_str().unwrap_or("-"),
+    );
+}
+
+/// The latest downlink of `transfers` that `name` names, by the name of its file on the ground or by its
+/// destination as the flight software gave it.
+fn latest_downlink<'a>(transfers: &'a Value, name: &str) -> Option<&'a Value> {
+    let named = |t: &&Value| t["name"] == name || t["destination"] == name;
+    transfers.as_array().into_iter().flatten().rfind(named)
+}
+
+/// `files list --wait <name>`: follows the downlinks until the latest one of that name has ended, and prints
+/// its line. Success when it is `finished`, the file whole on the ground; failure when it ended otherwise or
+/// when `seconds` have passed, which is said.
+async fn wait_downlink(api: &Client, name: &str, seconds: f64) -> Result<ExitCode> {
+    let Ok(timeout) = Duration::try_from_secs_f64(seconds) else {
+        groundkit_core::err!("error: --timeout {seconds}: not a time that can be waited");
+        return Ok(ExitCode::FAILURE);
+    };
+    let Some(deadline) = tokio::time::Instant::now().checked_add(timeout) else {
+        groundkit_core::err!("error: --timeout {seconds}: not a time that can be waited");
+        return Ok(ExitCode::FAILURE);
+    };
+    loop {
+        let json = match api.get("/files/downlink", &[]).await {
+            Ok(json) => json,
+            Err(error) => {
+                groundkit_core::err!("error: {}", refusal(error)?);
+                return Ok(ExitCode::FAILURE);
+            }
+        };
+        let found = latest_downlink(&json["transfers"], name);
+        let state = found.and_then(|t| t["state"].as_str()?.parse::<TransferState>().ok());
+        match (found, state) {
+            (Some(transfer), Some(TransferState::Finished)) => {
+                row(transfer);
+                return Ok(ExitCode::SUCCESS);
+            }
+            (Some(transfer), Some(state)) if !matches!(state, TransferState::Queued | TransferState::Transferring) => {
+                row(transfer);
+                return Ok(ExitCode::FAILURE);
+            }
+            _ => {}
+        }
+        if tokio::time::Instant::now() >= deadline {
+            let seen = match found {
+                Some(t) => {
+                    format!("it is {} with {}/{} bytes", t["state"].as_str().unwrap_or("-"), t["done"], t["size"])
+                }
+                None => "no downlink of this name has started".to_string(),
+            };
+            groundkit_core::err!(
+                "Error: the downlink of '{}' did not end within {seconds} seconds: {seen}",
+                groundkit_core::visible(name)
+            );
+            return Ok(ExitCode::FAILURE);
+        }
+        tokio::time::sleep(Duration::from_millis(250)).await;
+    }
 }
 
 #[cfg(test)]
@@ -513,6 +591,20 @@ mod tests {
         // A percentage that did not change is not printed again, however long it lasts.
         let mut stalled = Printed::new(false);
         assert!(stalled.due(7, start) && !stalled.due(7, start + Duration::from_secs(5)));
+    }
+
+    #[test]
+    fn a_wait_takes_the_latest_downlink_of_the_name_or_of_the_destination() {
+        let transfers = groundkit_core::serde_json::json!([
+            {"id": "down-1", "name": "a.bin", "destination": "/ground/a.bin", "state": "failed"},
+            {"id": "down-2", "name": "b.bin", "destination": "b.bin", "state": "finished"},
+            {"id": "down-3", "name": "a.bin", "destination": "/ground/a.bin", "state": "transferring"},
+        ]);
+        let id = |name: &str| latest_downlink(&transfers, name).map(|t| t["id"].as_str().unwrap().to_string());
+        assert_eq!(id("a.bin").as_deref(), Some("down-3"));
+        assert_eq!(id("/ground/a.bin").as_deref(), Some("down-3"));
+        assert_eq!(id("b.bin").as_deref(), Some("down-2"));
+        assert_eq!(id("bin"), None);
     }
 
     #[test]
