@@ -86,6 +86,13 @@ Output that differs:
   leaves these lines without one).
 - `prm-write seq` writes the value of an array or structure parameter as a quoted JSON text, which `seqgen`
   takes (the Python tool writes it bare, and `fprime-seqgen` refuses the file).
+- `prm-write seq` writes a string parameter as the text itself between quotes, so the sequence sets the
+  string `prm-write dat` writes; a string no quoted text of a sequence gives (a line break, a `\` at its end,
+  both `"` and `'`) is refused with the name of the parameter. The Python tool writes the JSON escapes
+  (`\"`, `\\`, `\u00e9`), which a sequence keeps as those characters.
+- `prm-write --defaults` writes the default of an enum parameter, which the dictionary gives with the name
+  of the enum (`M.Mode.ON`); the Python tool stops on it.
+- `prm-decode` warns when a string of the file is not UTF-8: its JSON is not written back unchanged.
 - `seqgen` errors are `<file>:<line>:<column>: syntax error: unexpected ...`.
 
 ## The page

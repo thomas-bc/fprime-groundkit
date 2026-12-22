@@ -12,6 +12,7 @@ import argparse
 import json
 import math
 import random
+import re
 import subprocess
 import sys
 import zlib
@@ -146,14 +147,17 @@ TYPED = {
 
 
 def said(tool, output, done):
-    """What a tool prints is the same for both tools, the name of its output file apart."""
+    """What a tool prints is the same for both tools, the name of its output file apart, and the warning of
+    fprime-gk prm-decode for a value its JSON does not give back (a damaged database has some)."""
     key = str(output).replace(f".{tool}.", ".")
     text = (done.stdout + done.stderr).replace(str(output), key)
+    text = "".join(line for line in text.splitlines(keepends=True) if not (tool == "rs" and UNCHANGED.fullmatch(line.strip())))
     if done.returncode == 0 and printed.setdefault(key, text) != text:
         failures.append(f"printed for {key}:\n{printed[key]}and\n{text}")
 
 
 printed = {}
+UNCHANGED = re.compile(r"warning: \S+: .*prm-write would not write it back unchanged")
 
 
 def typed(args, dictionary):
