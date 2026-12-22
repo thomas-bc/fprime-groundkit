@@ -140,6 +140,9 @@ as failed, and the flight software has to be started again. Measured on `Ref`, o
 
 - In a stored run, Uplink, Downlink, Charts, Logs and Sequences are not available: they work on the live GDS.
 - Events keeps the last 200,000 events in the browser; older ones are reached through the API.
+- `Run` of Sequences is enabled as soon as the uplink is accepted, also while the file is still queued or in
+  transfer: the tab does not follow the transfer. Confirm the events of the uplink, listed under the editor,
+  before running.
 - The Dashboard reads its own JSON format. The XML dashboards of `fprime-gds` are not read.
 - A dashboard widget type of a project is found by the name of its custom element (`gds-widget-<name>`); there
   is no list of the widget types offered.
