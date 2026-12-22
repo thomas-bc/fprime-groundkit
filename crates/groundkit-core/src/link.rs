@@ -53,7 +53,34 @@ struct Shared {
 
 /// The raw log of the run (LNK-7): one line per chunk of bytes received or sent,
 /// `<ground time> <recv|sent> <bytes in hexadecimal>`.
-struct RawLog(std::sync::Mutex<std::fs::File>);
+struct RawLog(std::sync::Mutex<(std::fs::File, Unwritten)>);
+
+/// The lines the raw log did not take, said at most once per `Unwritten::EVERY`: a full disk
+/// fails every line, many times a second.
+#[derive(Default)]
+struct Unwritten {
+    said: Option<std::time::Instant>,
+    lines: u64,
+}
+
+impl Unwritten {
+    const EVERY: std::time::Duration = std::time::Duration::from_secs(10);
+
+    /// Counts a line not written; the number to report now, if it is time to.
+    fn line(&mut self, now: std::time::Instant) -> Option<u64> {
+        self.lines += 1;
+        if self.said.is_some_and(|said| now.duration_since(said) < Self::EVERY) {
+            return None;
+        }
+        self.said = Some(now);
+        Some(std::mem::take(&mut self.lines))
+    }
+
+    /// A line was written; the number of lines not written and not yet reported, if any line was lost.
+    fn written(&mut self) -> Option<u64> {
+        self.said.take().map(|_| std::mem::take(&mut self.lines))
+    }
+}
 
 impl RawLog {
     fn write(&self, direction: &str, data: &[u8]) {
@@ -63,9 +90,19 @@ impl RawLog {
             line.push_str(&format!("{byte:02x}"));
         }
         line.push('\n');
-        let mut file = self.0.lock().unwrap_or_else(|e| e.into_inner());
-        if let Err(e) = file.write_all(line.as_bytes()) {
-            tracing::warn!(error = %e, "raw log not written");
+        let mut log = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        let (file, unwritten) = &mut *log;
+        match file.write_all(line.as_bytes()) {
+            Err(e) => {
+                if let Some(lines) = unwritten.line(std::time::Instant::now()) {
+                    tracing::warn!(error = %e, lines, "raw log not written");
+                }
+            }
+            Ok(()) => {
+                if let Some(lines) = unwritten.written() {
+                    tracing::warn!(lines, "raw log written again");
+                }
+            }
         }
     }
 }
@@ -124,7 +161,7 @@ impl Link {
             writer: Mutex::new(None),
             enabled: watch::channel(true).0,
             status,
-            raw_log: raw_log.map(|file| RawLog(std::sync::Mutex::new(file))),
+            raw_log: raw_log.map(|file| RawLog(std::sync::Mutex::new((file, Unwritten::default())))),
             reset: watch::channel(0).0,
             records: OnceLock::new(),
             write_timeout_ms: AtomicU64::new(WRITE_TIMEOUT.as_millis() as u64),
@@ -430,5 +467,26 @@ impl<'a> Chain<'a> {
                 discarded => out.push(discarded),
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Unwritten;
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn lines_the_raw_log_did_not_take_are_said_once_per_period_with_their_number() {
+        let mut unwritten = Unwritten::default();
+        let start = Instant::now();
+        // 20 lines a second for 25 s, as on a full disk.
+        let said: Vec<(u64, u64)> = (0..500)
+            .filter_map(|n| unwritten.line(start + Duration::from_millis(50 * n)).map(|lines| (n, lines)))
+            .collect();
+        assert_eq!(said, [(0, 1), (200, 200), (400, 200)]);
+        // The first line written says the lines lost since the last warning, once.
+        assert_eq!(unwritten.written(), Some(99));
+        assert_eq!(unwritten.written(), None);
+        assert_eq!(unwritten.line(start + Duration::from_secs(26)), Some(1));
     }
 }

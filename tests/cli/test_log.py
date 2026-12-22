@@ -2,6 +2,7 @@
 import socket
 import struct
 import subprocess
+from pathlib import Path
 
 from fprime_groundkit import Client
 
@@ -39,3 +40,14 @@ def test_link_survives_a_log_that_cannot_be_written(groundkit_bin, dictionary, o
         assert status["link"]["error"] is None and gds.poll() is None, status["link"]
     finally:
         stop(gds)
+
+
+def test_a_log_directory_that_cannot_be_made_is_named(groundkit_bin, dictionary_kept, out):
+    """`--logs` under something that is not a directory: the error says which path, not only why."""
+    taken = Path(out) / "taken"
+    taken.write_text("")
+    for logs in (taken / "logs", taken):
+        command = [str(groundkit_bin), "run", "--bind", f"127.0.0.1:{free_port()}", "--dictionary", str(dictionary_kept),
+                   "--logs", str(logs), "--comm-tcp-address", f"127.0.0.1:{free_port()}"]
+        done = subprocess.run(command, capture_output=True, text=True, cwd=out, timeout=30)
+        assert done.returncode == 1 and str(taken) in done.stderr, done.stderr
