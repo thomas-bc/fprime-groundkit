@@ -99,6 +99,10 @@ First version.
   ([user-guide.md](docs/user-guide.md#file-transfer-over-cfdp)).
 - A CFDP Metadata PDU that comes within 2 s after its transfer has ended (the last PDU of a reordered
   transfer, or a second one) is reported as a problem and no longer adds a transfer that fails.
+- A CFDP downlink in progress when the GDS stops ends as `failed` with the reason `the GDS stopped`, as one
+  of file packets does. Its last record said `transferring`.
+- A CFDP downlink whose Metadata and EOF PDUs give two sizes is `failed` in either order. It was `finished`,
+  with the size of the EOF PDU, when the EOF PDU came first.
 - A dictionary with `cfdpManager` commands and the files protocol `fprime`, or with `fileDownlink` commands
   only and `cfdp`, gives one warning at start, in the log and in the status. The protocol stays as configured.
 - Bytes that wait for the rest of a frame when a connection ends, and with CCSDS framing the parts of a

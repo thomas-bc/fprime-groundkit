@@ -572,7 +572,7 @@ again each time the flight software starts. The 64 transfers that ended last are
 | `transferring` | PDUs are being sent | PDUs are being received |
 | `finished` | `CfdpManager` reported `RxFileTransferCompleted` for the transaction | EOF received, size and checksum agree |
 | `sent` | Every PDU is sent and no event about the transaction came within 5 s: nothing says the file arrived | |
-| `failed` | `CfdpManager` reported `RxFileTransferFailed` or `RxTransactionLimitReached` for the transaction, or a fatal event; the link dropped; no PDU could be sent for `timeout` | No PDU for `timeout` while EOF or file data is missing; wrong size or checksum type; class 2; the flight side ended the transfer with an error |
+| `failed` | `CfdpManager` reported `RxFileTransferFailed` or `RxTransactionLimitReached` for the transaction, or a fatal event; the link dropped; no PDU could be sent for `timeout` | No PDU for `timeout` while EOF or file data is missing; wrong size or checksum type; the Metadata and EOF PDUs give two sizes, in either order; class 2; the flight side ended the transfer with an error; the GDS stopped |
 | `canceled` | Canceled in the queue while it was sent | The flight side canceled the transfer |
 | `removed` | Taken out of the queue before it was sent | |
 
