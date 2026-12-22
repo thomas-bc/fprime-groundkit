@@ -60,6 +60,8 @@ pub(crate) struct Options {
     pub cooldown: Duration,
     pub timeout: Duration,
     pub max_upload: usize,
+    /// How long after the last packet of an uplink the answer of the flight software is waited for.
+    pub confirm: Duration,
     /// `protocol = cfdp`: the entity ids. `None`: F Prime file packets.
     pub cfdp: Option<cfdp::Entities>,
 }
@@ -107,8 +109,10 @@ impl Options {
             // Every transfer would fail at once.
             return Err(Error::Config("timeout: more than 0 seconds".into()));
         }
+        let confirm = seconds("confirm", if cfdp.is_some() { uplink::CFDP_CONFIRM } else { uplink::CONFIRM })?;
         Ok(Options {
             directory,
+            confirm,
             chunk: usize::from(chunk),
             cooldown: cooldown("cooldown", config.parse_optional("cooldown")?.unwrap_or(COOLDOWN))?,
             timeout,
@@ -558,6 +562,11 @@ impl Plugin for FilesPlugin {
                 ),
                 option("cooldown", "Seconds between two uplink packets, at most 60", Some("0.05")),
                 option("timeout", "Seconds without progress after which a transfer fails", Some("20")),
+                option(
+                    "confirm",
+                    "Seconds the answer of the flight software to an uplinked file is waited for after its last packet (default: 2; 5 with protocol cfdp)",
+                    None,
+                ),
                 option("max-upload-bytes", "Largest file accepted for uplink", Some("67108864")),
                 option("cfdp-ground-entity", "CFDP entity id of the ground", Some("100")),
                 option("cfdp-flight-entity", "CFDP entity id of the flight software", Some("42")),

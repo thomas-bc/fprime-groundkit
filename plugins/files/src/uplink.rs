@@ -13,19 +13,19 @@ use tokio::io::{AsyncReadExt, AsyncSeekExt};
 /// How often the link state is looked at when nothing else happens.
 const POLL: Duration = Duration::from_millis(100);
 
-/// How long after the end packet the flight side is watched for its answer; the next file of the queue
-/// waits meanwhile. `FileReceived` of `Svc.FileUplink` for the destination ends the wait as `finished`,
-/// a refusal as `failed`; without either the transfer ends as `sent`: nothing says the file arrived.
-const CONFIRM: Duration = Duration::from_secs(2);
-
-/// How long the queue waits for `UplinkCanceled` after the cancel packet of a file that did not end well.
-/// That event comes after every event about the packets sent before it, by the same path as the answer
-/// to an end packet, hence the same time; without it a flight side that reports nothing stops no queue.
-const SETTLE: Duration = CONFIRM;
+/// How long after the end packet the flight side is watched for its answer, in seconds, unless the option
+/// `confirm` names another time; the next file of the queue waits meanwhile. `FileReceived` of
+/// `Svc.FileUplink` for the destination ends the wait as `finished`, a refusal as `failed`; without either
+/// the transfer ends as `sent`: nothing says the file arrived.
+///
+/// The queue waits as long for `UplinkCanceled` after the cancel packet of a file that did not end well:
+/// that event comes after every event about the packets sent before it, by the same path as the answer
+/// to an end packet; without it a flight side that reports nothing stops no queue.
+pub(crate) const CONFIRM: f64 = 2.0;
 
 /// The same wait with CFDP, for `RxFileTransferCompleted` and `RxFileTransferFailed` of `CfdpManager`,
 /// which reports in its 1 Hz cycle, at times some cycles after the EOF PDU.
-const CFDP_CONFIRM: Duration = Duration::from_secs(5);
+pub(crate) const CFDP_CONFIRM: f64 = 5.0;
 
 /// CFDP: `CfdpManager` holds at most `MaxSimultaneousRx` (5) receptions, drops the PDUs of any further
 /// one, and holds one that ended for twice its `ack_timer` (2 s), counted in its 1 Hz cycles: a
@@ -278,8 +278,7 @@ impl Handler for UplinkHandler {
             }
             publish(&ctx, ended.record(KIND_UPLINK)).await;
             if !ended.ended() {
-                let wait = if self.options.cfdp.is_some() { CFDP_CONFIRM } else { CONFIRM };
-                let until = tokio::time::Instant::now() + wait;
+                let until = tokio::time::Instant::now() + self.options.confirm;
                 self.unconfirmed.push(Unconfirmed { id: ended.id, destination: ended.destination, transaction, until });
             }
         }
@@ -373,11 +372,11 @@ impl UplinkHandler {
         let mut sent = Progress { seq: self.seq, ..Progress::default() };
         let _ = self.send(ctx, &mut sent, FilePacket::Cancel).await;
         self.seq = sent.seq;
-        self.settling = Some(tokio::time::Instant::now() + SETTLE);
+        self.settling = Some(tokio::time::Instant::now() + self.options.confirm);
     }
 
     /// After an end packet: finished on `FileReceived`; failed when the link goes away or the flight
-    /// software refuses the file; `sent` when `CONFIRM` (`CFDP_CONFIRM`) has passed without either.
+    /// software refuses the file; `sent` when the time of the option `confirm` has passed without either.
     async fn settle(&mut self, ctx: &Context, record: Option<&Record>) {
         if record.is_some_and(canceled) {
             self.settling = None;
@@ -448,7 +447,7 @@ impl UplinkHandler {
             self.seq = sent.seq;
             match outcome {
                 Err(Stop::Failed(_)) if sent.open => self.cancel(ctx).await,
-                Err(Stop::Canceled) => self.settling = Some(tokio::time::Instant::now() + SETTLE),
+                Err(Stop::Canceled) => self.settling = Some(tokio::time::Instant::now() + self.options.confirm),
                 _ => {}
             }
         }
@@ -729,6 +728,74 @@ mod tests {
         let _ = std::fs::remove_dir_all(&store);
         assert_eq!(gds.core.status.snapshot()["counters"]["subscriber_lagged"], json!(1));
         assert_eq!(ended.state, TransferState::Sent, "{:?}", ended.reason);
+    }
+
+    /// FIL-1: with `confirm` above the two seconds of the default, a `FileReceived` that a slow downlink
+    /// brings later than that still ends the uplink as finished.
+    #[tokio::test(start_paused = true)]
+    async fn an_answer_later_than_two_seconds_confirms_the_uplink_when_the_option_allows_it() {
+        use crate::{Options, Shared, State, Transfer, TransferState};
+        use groundkit_core::testing::{empty_dictionary, FakeGds};
+        use groundkit_core::{Filter, Handler};
+        use std::time::Duration;
+
+        let store = std::env::temp_dir().join(format!("groundkit-files-confirm-{}", std::process::id()));
+        std::fs::create_dir_all(store.join("uplink")).unwrap();
+        let shared = std::sync::Arc::new(Shared {
+            state: std::sync::Mutex::new(State::default()),
+            wake: tokio::sync::Notify::new(),
+            default_directory: Some(store.clone()),
+            started: 0,
+        });
+        let id = shared.new_id("up");
+        std::fs::write(store.join("uplink").join(&id), b"").unwrap();
+        let mut transfer = Transfer::new(id, TransferState::Queued);
+        transfer.destination = "/dir/late.bin".into();
+        shared.state().uplinks.push(transfer);
+        let mut config = groundkit_core::PluginConfig::default();
+        config.set("confirm", "10");
+        let options = Options::read(&config, &Some(store.clone())).unwrap();
+        assert_eq!(options.confirm, Duration::from_secs(10));
+        /// The record kind of events, which the events plugin registers in a GDS.
+        struct EventKind;
+        impl groundkit_core::Plugin for EventKind {
+            fn manifest(&self) -> groundkit_core::Manifest {
+                groundkit_core::Manifest { name: "events", version: "1", ..Default::default() }
+            }
+            fn register(&self, reg: &mut groundkit_core::Registry) -> groundkit_core::Result<()> {
+                reg.add_kind(groundkit_core::KindSpec::new("fprime.event", "an event"))
+            }
+        }
+        let gds = FakeGds::start(&[&EventKind], empty_dictionary()).await.unwrap();
+        let ctx = gds.context("files");
+        let records = ctx.records.subscribe(Filter::kinds(&["fprime.event"]), None);
+        let queue = tokio::spawn(Box::new(super::UplinkHandler::new(shared.clone(), options)).run(ctx, records));
+
+        let state = || shared.state().uplinks[0].state;
+        tokio::time::sleep(Duration::from_secs(5)).await;
+        assert_eq!(state(), TransferState::Transferring, "the answer is still waited for after 5 s");
+        let body = json!({"name": "f.fileUplink.FileReceived", "severity": "ACTIVITY_HI",
+            "args": {"fileName": "/dir/late.bin"}, "display_text": ""});
+        gds.context("events").records.publish(groundkit_core::NewRecord::new("fprime.event", body)).await.unwrap();
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        assert_eq!(state(), TransferState::Finished);
+        queue.abort();
+        let _ = std::fs::remove_dir_all(&store);
+
+        // Without the option the times are those of before; a time that is no time is refused.
+        let read = |protocol: Option<&str>, confirm: Option<&str>| {
+            let mut config = groundkit_core::PluginConfig::default();
+            for (name, value) in [("protocol", protocol), ("confirm", confirm)] {
+                if let Some(value) = value {
+                    config.set(name, value);
+                }
+            }
+            Options::read(&config, &None).map(|o| o.confirm)
+        };
+        assert_eq!(read(None, None).unwrap(), Duration::from_secs(2));
+        assert_eq!(read(Some("cfdp"), None).unwrap(), Duration::from_secs(5));
+        assert_eq!(read(Some("cfdp"), Some("0.5")).unwrap(), Duration::from_millis(500));
+        assert!(read(None, Some("-1")).is_err() && read(None, Some("nan")).is_err());
     }
 
     #[test]

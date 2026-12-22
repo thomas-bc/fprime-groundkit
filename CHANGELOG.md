@@ -137,6 +137,9 @@ First version.
   with the size of the EOF PDU, when the EOF PDU came first.
 - A dictionary with `cfdpManager` commands and the files protocol `fprime`, or with `fileDownlink` commands
   only and `cfdp`, gives one warning at start, in the log and in the status. The protocol stays as configured.
+- File uplink: `--files-confirm <seconds>` (`confirm` under `[plugins.files]`) is how long the answer of the
+  flight software is waited for after the last packet, 2 s as before (5 s with CFDP) unless given: a downlink
+  that brings `FileReceived` later than that no longer ends a received file as `sent`, not confirmed.
 - Bytes that wait for the rest of a frame when a connection ends, and with CCSDS framing the parts of a
   packet that a lost or wrong TM frame leaves without its start or its end, are `raw.discarded` records
   with a reason and are in `bytes_discarded`; they were in no record.
