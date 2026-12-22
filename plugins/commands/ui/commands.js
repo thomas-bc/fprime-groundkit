@@ -36,6 +36,30 @@ function again(args) {
   return args;
 }
 
+const DECIMAL = /^[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i;
+// The texts a number input holds: the others (`+1.5`, `5.`, `inf`) it shows as nothing.
+const HELD = /^-?(\d+|\d*\.\d+)(e[+-]?\d+)?$/i;
+
+// The text of a float of a `Command String` or of a record as its number input shows it: a decimal number
+// the input does not hold as written (`+1.5`, `5.`) is written as the same value (`1.5`, `5`).
+function floatText(value) {
+  const text = String(value).trim();
+  return !HELD.test(text) && DECIMAL.test(text) && Number.isFinite(Number(text)) ? String(Number(text)) : String(value);
+}
+
+// The text of a float that the GDS takes and its number input cannot show (`inf`, `-Infinity`, `nan`), or
+// null. The field would be empty while the text is sent.
+function notShown(type, state) {
+  switch (type.kind) {
+    case "array": return state.map((item) => notShown(type.element, item)).find((text) => text !== null) ?? null;
+    case "struct":
+      return type.members.map((m) => (m.count === null ? notShown(m.type, state[m.name])
+        : notShown({ kind: "array", element: m.type }, state[m.name]))).find((text) => text !== null) ?? null;
+    case "float": return /^[+-]?(inf|infinity|nan)$/i.test(String(state ?? "").trim()) ? String(state).trim() : null;
+    default: return null;
+  }
+}
+
 // The input state for a value taken from a command record (resend).
 function fromRecord(type, value) {
   if (value === null || value === undefined) return initial(type);
@@ -49,6 +73,7 @@ function fromRecord(type, value) {
       }));
     // A text of the Command String stays as typed (`TRUE`, `yes`, `1`), as in the input of the Python page.
     case "bool": return String(value);
+    case "float": return value === FILL_NEEDED ? null : floatText(text(value));
     default: return value === FILL_NEEDED && type.kind !== "string" ? null : text(value);
   }
 }
@@ -138,8 +163,6 @@ function lineTokens(text) {
   if (typeof tokens[0] !== "string") fail();
   return tokens;
 }
-
-const DECIMAL = /^[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i;
 
 // An argument of a command record as the history of the Python GDS page writes it: an array in
 // brackets, a struct in braces with its member names, a string in double quotes.
@@ -299,7 +322,7 @@ class CommandsTab extends LitElement {
         <button class="action secondary" type="button" data-action="load" title="Put this command and its arguments in the form"
           @click=${() => this.loadRecord(r)}>Load</button>
         <button class="action secondary" type="button" data-action="resend" title="Send this command again as it was sent"
-          ?disabled=${!this.gds.run.live} @click=${() => this.send({ name: r.body.name, args: again(r.body.args || {}) })}>Resend</button>` },
+          ?disabled=${!this.gds.run.live || this.sending} @click=${() => this.send({ name: r.body.name, args: again(r.body.args || {}) })}>Resend</button>` },
     ];
     this.stop = this.gds.records.follow({ kinds: [KIND], afterSeq: 0 }, (records) => this.sent(records));
     this.stop.ready.then(() => { this.dataset.history = "loaded"; });
@@ -491,11 +514,20 @@ class CommandsTab extends LitElement {
   }
 
   // Send the form, or `resent`, the request of a history row, which does not depend on the Command String.
+  // One at a time: a second press while the first is not answered sends nothing.
   async send(resent = null) {
+    if (this.sending) return;
     const request = resent || (this.selected ? this.request() : null);
     if (!request && !this.selected) return;
     if (!resent && this.lineRefused) {
       this.message = { error: true, text: "Nothing was sent: the Command String is not a command with its arguments" };
+      return;
+    }
+    const hidden = resent ? null : this.selected.params.map((p) => notShown(p.type, this.values[p.name])).find((text) => text !== null);
+    if (hidden !== null && hidden !== undefined) {
+      // The field is marked: it is empty while the Command String holds the text.
+      this.message = { error: true, text: `${this.selected.name} was not sent: the page cannot send ${hidden} for a float, `
+        + "whose field does not show it; `fprime-gk command-send` can" };
       return;
     }
     if (!request) {
@@ -522,8 +554,8 @@ class CommandsTab extends LitElement {
   input(type, state, path, label, description = "") {
     const key = label;
     const scalar = type.kind !== "array" && type.kind !== "struct";
-    // Marked once a send was tried: an input that holds nothing.
-    const problem = scalar && this.was && missing(type, state);
+    // Marked once a send was tried: an input that holds nothing. Marked at once: a float it cannot show.
+    const problem = scalar && ((this.was && missing(type, state)) || notShown(type, state) !== null);
     const set = (e) => { this.lineRefused = false; this.lineError = ""; this.setAt(path, e.target.value); };
     // What the dictionary says of the argument: its type, then its description.
     const tip = [hint(type), description].filter(Boolean).join(": ");

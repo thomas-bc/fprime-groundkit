@@ -151,6 +151,9 @@ as failed, and the flight software has to be started again. Measured on `Ref`, o
   before the content.
 - A dashboard larger than what the browser keeps for a site (about 5 MB) is shown, with a message, and is not
   shown again at the next visit.
+- Commanding does not send `inf`, `-inf` or `nan` for a float: the number field cannot show them, so a
+  `Command String` or a history row that holds one marks the field and `Send Command` is refused.
+  `fprime-gk command-send` and the API send them.
 - The page has no build step and no automatic accessibility audit. Controls are labelled and reachable by
   keyboard; a chart is not described to a screen reader.
 

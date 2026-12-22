@@ -124,6 +124,11 @@ First version.
   longer ends the tab; `Resend` sends its row whatever the Command String holds; the Command String writes a
   `\` of a text as `\\`, and refuses a member the structure does not have, more elements than the array has
   and an array or a structure given for one value.
+- Commanding: `Resend` pressed twice sends the command once: it waits for the answer of the GDS, as
+  `Send Command` does.
+- Commanding: a float of the Command String or of a history row that its field cannot show is no longer sent
+  from an empty field: `+1.5` and `5.` are written `1.5` and `5`; `inf` and `nan` mark the field and are
+  refused ([known limitations](docs/known-limitations.md#the-page)).
 
 ### Tools
 
