@@ -150,7 +150,7 @@ Table 3.4-A, UI capabilities (parity list):
 | DP-3 | Selecting a product shall show its decoded header and records; selecting it again shall close them. | G7 | IT | Met: `tests/browser/test_data_products.py` |
 | DP-4 | The tab shall export a decoded product as JSON equal to the output of the command-line decoder (CLI-5) for the same file. | G7 | IT | Met: `tests/dp/test_dp_server.py` |
 | DP-5 | A product that fails validation (checksum, truncated, unknown container, over the size limit) shall be listed with the error. | G7 | UT, IT | Met: `tests/dp/index.rs`, `tests/dp/test_dp_server.py` |
-| DP-6 | A file in the watched directory shall be indexed only when it is a regular file (symbolic links are not followed) and its size has not changed for 2 s; a file that later changes shall be indexed again. | G7 | IT | Met: `tests/dp/index.rs` |
+| DP-6 | A file in the watched directory shall be indexed only when it is a regular file (symbolic links are not followed) and its size has not changed for 2 s; a file that later changes shall be indexed again. A downlink that is still being received (under `.partial/`) shall not be indexed. | G7 | IT | Met: `tests/dp/index.rs` |
 | DP-7 | The same product arriving from both sources (equal content hash) shall be listed once, with both sources. | G7 | IT | Met for equal content in the watched directory: `tests/dp/index.rs`. There is one source (DP-1) |
 | DP-8 | The index shall hold the file name relative to the storage or watched directory and the content hash, not the content; a product whose file is gone, or lies outside the directories configured for this run, shall be listed as missing and shall not be read. | G7 | IT | Met: `tests/dp/index.rs`, `tests/dp/test_dp_server.py` |
 

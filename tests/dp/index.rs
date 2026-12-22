@@ -248,6 +248,26 @@ fn symbolic_links_and_other_files_are_not_indexed() {
     assert_eq!(sources(&records[0]), ["real.fdp"]);
 }
 
+#[test]
+fn a_downlink_that_is_being_received_is_not_indexed() {
+    let mut watched = Watched::new("partial");
+    let content = product("DpDemoUncompressed.fdp");
+    std::fs::create_dir(watched.dir.join(".partial")).unwrap();
+    // The downlink stalls with half of the file for longer than the settle time, then ends.
+    watched.write(".partial/down.fdp", &content[..content.len() / 2]);
+    watched.scan_at(0.0);
+    assert!(watched.scan_at(2.0).is_empty(), "half of a downlink is indexed as a product");
+    watched.write(".partial/down.fdp", &content);
+    watched.scan_at(3.0);
+    assert!(watched.scan_at(5.0).is_empty(), "a downlink is indexed before it takes its name");
+    std::fs::rename(watched.dir.join(".partial/down.fdp"), watched.dir.join("down.fdp")).unwrap();
+    watched.scan_at(6.0);
+    let records = watched.scan_at(8.0);
+    assert_eq!(records.len(), 1);
+    assert_eq!(sources(&records[0]), ["down.fdp"]);
+    assert_eq!(records[0].body["valid"], true);
+}
+
 fn crc32(data: &[u8]) -> u32 {
     groundkit_core::crc32(data)
 }
