@@ -64,8 +64,10 @@ def test_stream_replays_history_then_follows_live(gds):
         while not replayed or int(replayed[-1]["seq"]) < cursor:
             replayed.append(next(records))
         live_command = gds.send("CdhCore.cmdDisp.CMD_TEST_CMD_1", 1, 2.5, 3)
+        # The record of a command is stored once the link took its bytes: its events may be stored before it.
         live = []
-        while not live or not (live[-1]["kind"] == EVENT and live[-1]["body"]["name"].endswith("OpCodeCompleted")):
+        while not (live_command["seq"] in [r["seq"] for r in live] and any(
+                r["kind"] == EVENT and r["body"]["name"].endswith("OpCodeCompleted") for r in live)):
             live.append(next(records))
     numbers = [int(r["seq"]) for r in replayed + live]
     assert numbers == list(range(start + 1, start + 1 + len(numbers))), "the stream repeats or skips a record"
