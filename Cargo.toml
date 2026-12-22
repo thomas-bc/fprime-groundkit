@@ -38,7 +38,7 @@ rustyline = { version = "17", default-features = false, features = ["custom-bind
 serde = { version = "1", features = ["derive"] }
 # float_roundtrip: a number read back from stored JSON is the number written.
 serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
-sha2 = "0.10"
+sha2 = "0.11"
 tempfile = "3"
 thiserror = "2"
 time = { version = "0.3", features = ["formatting", "parsing"] }

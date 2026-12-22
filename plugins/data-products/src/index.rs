@@ -410,7 +410,7 @@ fn content(options: &Options, body: &Value) -> ApiResult<Vec<u8>> {
             continue;
         }
         match std::fs::read(&path) {
-            Ok(data) if format!("{:x}", Sha256::digest(&data)) == hash => return Ok(data),
+            Ok(data) if groundkit_core::hex(&Sha256::digest(&data)) == hash => return Ok(data),
             _ => continue,
         }
     }

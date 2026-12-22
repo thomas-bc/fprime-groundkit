@@ -4196,9 +4196,15 @@ limitations under the License.
 ================================================================================
 Apache License 2.0 (Apache-2.0), used by:
   block-buffer (https://github.com/RustCrypto/utils)
+  block-buffer (https://github.com/RustCrypto/utils)
+  const-oid (https://github.com/RustCrypto/formats)
+  cpufeatures (https://github.com/RustCrypto/utils)
   cpufeatures (https://github.com/RustCrypto/utils)
   crypto-common (https://github.com/RustCrypto/traits)
+  crypto-common (https://github.com/RustCrypto/traits)
   digest (https://github.com/RustCrypto/traits)
+  digest (https://github.com/RustCrypto/traits)
+  hybrid-array (https://github.com/RustCrypto/hybrid-array)
   sha1 (https://github.com/RustCrypto/hashes)
   sha2 (https://github.com/RustCrypto/hashes)
                               Apache License
