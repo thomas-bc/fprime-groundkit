@@ -273,6 +273,25 @@ fn an_offline_tool_does_not_write_over_the_file_it_reads() {
     }
 }
 
+/// The help of `seqgen --timebase` names a default that the option takes: a number, and the file is the one
+/// written without the option.
+#[test]
+fn the_default_time_base_the_help_of_seqgen_names_is_one_it_takes() {
+    let dir = scratch("seqgen-timebase");
+    let dir = dir.as_path();
+    let (_, help, _) = fprime_gk(&["seqgen", "--help"], dir);
+    let line = help.lines().find(|line| line.contains("--timebase")).expect("the option is listed");
+    let named = line.split("[default: ").nth(1).expect("a default is named").split([',', ']']).next().unwrap();
+    std::fs::write(dir.join("one.seq"), "R00:00:00 T.c.NO_OP\n").unwrap();
+    let (output, stdout, stderr) = fprime_gk(&["seqgen", "one.seq", "named.bin", "-d", DICTIONARY, "-t", named], dir);
+    assert!(output.status.success(), "-t {named}: {stdout}{stderr}");
+    let (output, _, stderr) = fprime_gk(&["seqgen", "one.seq", "absent.bin", "-d", DICTIONARY], dir);
+    assert!(output.status.success(), "{stderr}");
+    assert_eq!(std::fs::read(dir.join("named.bin")).unwrap(), std::fs::read(dir.join("absent.bin")).unwrap());
+    let (output, stdout, _) = fprime_gk(&["seqgen", "one.seq", "-d", DICTIONARY, "-t", "any"], dir);
+    assert!(!output.status.success() && stdout.contains("Could not parse time base any"), "{stdout}");
+}
+
 /// A string parameter the tools cannot keep is named on the error output: a text no sequence holds is
 /// refused by `prm-write seq`, and `prm-decode` warns of bytes that are not UTF-8.
 #[test]
