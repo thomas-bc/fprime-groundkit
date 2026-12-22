@@ -104,6 +104,15 @@ as failed, and the flight software has to be started again. Measured on `Ref`, o
 | 0.1 | 40.5 s | 0 | 0 | 2 | 0 | 0 | 1 |
 | 0.01, send buffer 4 kB, write timeout 0.1 s | 5.5 s | 1 | 2 | 1 | 0 | 1 | 3 |
 
+## Events of a burst under CPU load
+
+Flight side. On a machine whose cores are all busy, `Ref` leaves events of a burst out of what it sends: of 10
+events it logged within 105 microseconds at the end of a sequence, the last 4 (`OpCodeCompleted` of `CS_RUN`
+among them) were in no byte the GDS received, with no gap in the frame counts and no decode error. A test that
+waits for the completion of a sequence then fails at its time-out, `test_seqgen_complex_args` of `Ref`'s own
+integration tests included (2 runs of 5 on 8 busy cores, 10 of 52 for a suite with two such tests). `Ref` logs
+no overflow, and where it drops them was not found.
+
 ## Uplink queue
 
 - Pausing the queue cancels the file being sent; it is not continued on resume and must be queued again.
