@@ -156,6 +156,9 @@ impl Deframe for SpaceDataLink {
                 };
                 out.push(Deframed::Discarded { bytes: step.discarded.into(), reason: reason.to_string() });
             }
+            for (bytes, reason) in self.incomplete.drain(..) {
+                out.push(Deframed::Discarded { bytes: bytes.into(), reason: reason.to_string() });
+            }
             let Some(packets) = step.packet else { return Ok(()) };
             let meta = PacketMeta::default()
                 .with(META_SCID, MetaValue::U64(self.scid.into()))
@@ -274,5 +277,103 @@ mod tests {
         // The TC frame carries at most 1016 bytes after its header; the space packet header takes 6.
         assert_eq!(groundkit_core::max_packet(&layers), Some(1010));
         assert!(counts.lock().unwrap().is_empty(), "a trial frame took a sequence count");
+    }
+
+    /// A TM frame of 32 bytes (24 of data) of spacecraft 0x44, virtual channel 1.
+    fn tm(vc_count: u8, first_header_pointer: u16, field: &[u8]) -> Vec<u8> {
+        assert_eq!(field.len(), 24);
+        let mut frame = vec![0x04, 0x42, 0, vc_count];
+        frame.extend_from_slice(&(0x1800 | first_header_pointer).to_be_bytes());
+        frame.extend_from_slice(field);
+        let crc = crc::Crc::<u16>::new(&crc::CRC_16_IBM_3740).checksum(&frame);
+        frame.extend_from_slice(&crc.to_be_bytes());
+        frame
+    }
+
+    /// A telemetry Space Packet of `length` bytes in all, filled with `fill`.
+    fn space_packet(apid: u16, length: usize, fill: u8) -> Vec<u8> {
+        let mut packet = apid.to_be_bytes().to_vec();
+        packet.extend_from_slice(&[0xC0, 0x00]);
+        packet.extend_from_slice(&((length - 7) as u16).to_be_bytes());
+        packet.resize(length, fill);
+        packet
+    }
+
+    /// What the TM layer gives for these frames: the packet bytes, and what it discarded with the reason.
+    fn deframed(frames: &[Vec<u8>]) -> (Vec<u8>, Vec<(Vec<u8>, String)>) {
+        let mut cfg = PluginConfig::default();
+        cfg.set("frame-size", "32");
+        let layer = SpaceDataLinkLayer::new(&cfg, &groundkit_core::testing::empty_dictionary()).unwrap();
+        let mut deframer = layer.deframer(&PeerInfo::default());
+        let (mut packets, mut discarded) = (Vec::new(), Vec::new());
+        for frame in frames {
+            let (mut buffer, mut out) = (BytesMut::from(&frame[..]), Vec::new());
+            deframer.deframe(&mut buffer, &mut out).unwrap();
+            assert!(buffer.is_empty());
+            for item in out {
+                match item {
+                    Deframed::Packet { bytes, .. } => packets.extend_from_slice(&bytes),
+                    Deframed::Discarded { bytes, reason } => discarded.push((bytes.to_vec(), reason)),
+                }
+            }
+        }
+        (packets, discarded)
+    }
+
+    const NO_END: &str = "start of a packet whose end was not received";
+    const NO_START: &str = "end of a packet whose start was not received";
+
+    #[test]
+    fn the_parts_of_a_packet_cut_by_a_lost_frame_are_discarded() {
+        // A packet over frames 0 to 2; frame 1 is lost.
+        let long = space_packet(1, 60, 0x5A);
+        let after = space_packet(2, 12, 0xB2);
+        let frames = [tm(0, 0, &long[..24]), tm(2, 12, &[&long[48..], &after[..]].concat())];
+        let (packets, discarded) = deframed(&frames);
+        assert_eq!(packets, after);
+        assert_eq!(discarded, [(long[..24].to_vec(), NO_END.to_string()), (long[48..].to_vec(), NO_START.to_string())]);
+    }
+
+    #[test]
+    fn the_end_of_a_packet_that_started_before_the_connection_is_discarded() {
+        let after = space_packet(2, 12, 0xB2);
+        let (packets, discarded) = deframed(&[tm(7, 12, &[&[0x5A; 12][..], &after[..]].concat())]);
+        assert_eq!(packets, after);
+        assert_eq!(discarded, [(vec![0x5A; 12], NO_START.to_string())]);
+        // The same for a frame that holds only the middle of such a packet.
+        let (packets, discarded) = deframed(&[tm(7, 0x7FF, &[0x5A; 24])]);
+        assert_eq!((packets, discarded), (vec![], vec![(vec![0x5A; 24], NO_START.to_string())]));
+    }
+
+    #[test]
+    fn a_frame_that_cannot_continue_the_pending_packet_discards_it() {
+        let long = space_packet(1, 60, 0x5A);
+        let start = tm(0, 0, &long[..24]);
+        let pending = long[..24].to_vec();
+        let idle = [0u8; 24];
+        // Idle data where the packet should continue: the idle data itself is not a loss.
+        let (_, discarded) = deframed(&[start.clone(), tm(1, 0x7FE, &idle)]);
+        assert_eq!(discarded, [(pending.clone(), NO_END.to_string())]);
+        // A first header pointer beyond the data field: the frame goes with the packet.
+        let (_, discarded) = deframed(&[start.clone(), tm(1, 24, &idle)]);
+        let reason = "first header pointer beyond the data field of the TM frame";
+        assert_eq!(discarded, [([&pending[..], &idle[..]].concat(), reason.to_string())]);
+        // The next packet starts where the pending one, by its length, does not end.
+        let after = space_packet(2, 20, 0xB2);
+        let (packets, discarded) = deframed(&[start, tm(1, 4, &[&long[24..28], &after[..]].concat())]);
+        let reason = "first header pointer does not match the length of the pending packet";
+        assert_eq!(packets, after);
+        assert_eq!(discarded, [(long[..28].to_vec(), reason.to_string())]);
+    }
+
+    #[test]
+    fn a_spanned_packet_above_the_maximum_size_is_discarded() {
+        // A packet that says 65,542 bytes, the most a Space Packet has, and never ends.
+        let mut frames = vec![tm(0, 0, &space_packet(1, 65_542, 0x5A)[..24])];
+        frames.extend((1..=2730u32).map(|n| tm(n as u8, 0x7FF, &[0x5A; 24])));
+        let (packets, discarded) = deframed(&frames);
+        assert!(packets.is_empty());
+        let lengths: Vec<(usize, &str)> = discarded.iter().map(|(bytes, reason)| (bytes.len(), &reason[..])).collect();
+        assert_eq!(lengths, [(2731 * 24, "spanned packet above the maximum packet size")]);
     }
 }
