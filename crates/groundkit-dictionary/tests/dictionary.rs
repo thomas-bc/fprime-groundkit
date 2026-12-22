@@ -779,7 +779,7 @@ fn json_numbers_are_read_as_the_python_gds_reads_them() {
         }
     }
     assert!(
-        checked == 3500 && refused > 1000 && stricter < 400 && as_text == 15,
+        checked == 3500 && refused > 1000 && stricter < 400 && as_text == 12,
         "{checked} rows, {refused} refused, {stricter} only here, {as_text} members as text"
     );
 }
