@@ -139,6 +139,10 @@ First version.
   1.7014118e38); a number beyond a double is refused for a string argument too; an integer beyond 64 bits in
   an array or object given to a string argument is refused (it was rounded). The routes compile off the
   threads of the runtime. `parser::Statement` has the fields `wide` and `beyond_double`, one entry for each argument.
+- `seqgen`, `POST /sequences/check` and `/sequences/compile`: a command of a sequence has the packet type of
+  the dictionary (`FW_PACKET_COMMAND`); "any" time base is the `TB_DONT_CARE` of the dictionary, so a
+  dictionary with a time base field of 8 bits no longer has every sequence refused; the size printed is
+  that of the records whatever the width of the field, and a sequence without a command no longer panics.
 - `seqgen`, `prm-write` and `prm-decode` refuse an output that is the file they read (the default output of
   an input that has its extension already, the input named again, a link to it), as `dp decode` does; the
   input was replaced by the output.

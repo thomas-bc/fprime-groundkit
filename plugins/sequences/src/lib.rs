@@ -20,14 +20,25 @@ use groundkit_core::dictionary::Type;
 use groundkit_core::serde_json::json;
 use groundkit_core::serde_json::Value;
 use groundkit_core::{
-    ApiError, CliEnv, Context, Dictionary, Manifest, Plugin, Registry, Result, Routes, Subcommand, UiBundle,
+    ApiError, CliEnv, Context, Dictionary, Manifest, PacketType, Plugin, Registry, Result, Routes, Subcommand, UiBundle,
 };
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::Arc;
 
-/// Time base written when none is given: any (`TB_DONT_CARE`).
+/// Time base written when none is given: any (`TB_DONT_CARE`), at the value the dictionary gives it.
 pub const TIMEBASE_ANY: u32 = 0xFFFF;
+
+/// The value `TIMEBASE_ANY` has in the file: `TB_DONT_CARE` of the enumeration `TimeBase` of the
+/// dictionary, which `Svc::CmdSequencer` compares the field with; 0xFFFF when the dictionary has none.
+fn any_time_base(dict: &Dictionary) -> u64 {
+    let Some(Type::Enum { constants, .. }) = dict.types.get("TimeBase") else {
+        return u64::from(TIMEBASE_ANY);
+    };
+    let any =
+        constants.iter().find(|(name, _)| name == "TB_DONT_CARE").and_then(|(_, value)| u64::try_from(*value).ok());
+    any.unwrap_or(u64::from(TIMEBASE_ANY))
+}
 
 fn put(dict: &Dictionary, name: &str, default: Type, value: u64, out: &mut Vec<u8>) -> std::result::Result<(), String> {
     let ty = match dict.config_type(name, default.clone()) {
@@ -49,7 +60,8 @@ fn record(
         return Err(format!("'{}' does not match any command in the command dictionary.", statement.mnemonic));
     };
     let mut packet = Vec::new();
-    put(dict, "FwPacketDescriptorType", Type::U16, 0, &mut packet)?;
+    let packet_type = PacketType::COMMAND.in_dictionary(dict).0;
+    put(dict, "FwPacketDescriptorType", Type::U16, u64::from(packet_type), &mut packet)?;
     put(dict, "FwOpcodeType", Type::U32, u64::from(command.opcode), &mut packet)?;
     // The Python tool ignores arguments beyond the command's and writes a packet without the missing ones;
     // here the count is checked as for a command that is sent (`Dictionary::encode_command`).
@@ -159,7 +171,8 @@ pub fn check(text: &str, dict: &Dictionary, timebase: u32, all_errors: bool) -> 
     let mut out = Vec::with_capacity(records.len() + 15);
     out.extend_from_slice(&size.to_be_bytes());
     out.extend_from_slice(&count.to_be_bytes());
-    put(dict, "FwTimeBaseStoreType", Type::U16, u64::from(timebase), &mut out)
+    let written = if timebase == TIMEBASE_ANY { any_time_base(dict) } else { u64::from(timebase) };
+    put(dict, "FwTimeBaseStoreType", Type::U16, written, &mut out)
         .map_err(|_| whole(format!("time base {timebase:#x} does not fit the time base field")))?;
     put(dict, "FwTimeContextStoreType", Type::U8, 0xFF, &mut out).map_err(whole)?;
     out.extend_from_slice(&records);
@@ -301,12 +314,13 @@ async fn check_route(State(ctx): State<Context>, Json(request): Json<Value>) -> 
     Ok(Json(json!({"diagnostics": diagnostics})))
 }
 
-/// What `fprime-seqgen` prints for a sequence it built: the size without the 11-byte header and the
-/// checksum, which ends the file.
+/// What `fprime-seqgen` prints for a sequence it built: the size of its records, which is the size the
+/// file starts with less the checksum, and the checksum, which ends the file.
 fn summary(binary: &[u8], timebase: u32) -> String {
     let shown = if timebase == TIMEBASE_ANY { "ANY".to_string() } else { format!("{timebase:#x}") };
-    let (records, crc) = (binary.len() - 15, &binary[binary.len() - 4..]);
-    let crc = u32::from_be_bytes(crc.try_into().expect("four bytes"));
+    let field = |at: &[u8]| at.try_into().map_or(0, u32::from_be_bytes);
+    let records = field(binary.get(..4).unwrap_or_default()).saturating_sub(4);
+    let crc = field(binary.get(binary.len().saturating_sub(4)..).unwrap_or_default());
     format!("Sequence is {records} bytes with timebase {shown}\nCRC: {crc} (0x{crc:04X})\n")
 }
 

@@ -303,3 +303,64 @@ fn brackets_nested_beyond_the_limit_are_a_syntax_error() {
     let errors = groundkit_sequences::check(&nested(129), &scalars(), 0xFFFF, true).unwrap_err();
     assert_eq!(errors[0].message, "syntax error: unexpected '['");
 }
+
+/// The dictionary of `Ref` with each type definition named changed by `change`.
+fn reference(change: impl Fn(&str, &mut Value)) -> groundkit_core::Dictionary {
+    let path = fixtures().join("../dictionary/RefTopologyDictionary.json");
+    let mut file: Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+    for definition in file["typeDefinitions"].as_array_mut().unwrap() {
+        let name = definition["qualifiedName"].as_str().unwrap().to_string();
+        change(&name, definition);
+    }
+    groundkit_core::Dictionary::parse("dictionary.json", &file.to_string()).unwrap()
+}
+
+fn constant(definition: &mut Value, name: &str, value: u32) {
+    let constants = definition["enumeratedConstants"].as_array_mut().unwrap();
+    constants.iter_mut().find(|c| c["name"] == name).unwrap()["value"] = value.into();
+}
+
+/// The command of a sequence is the packet a command sent is: its packet type is the value
+/// `FW_PACKET_COMMAND` has in the dictionary, as `fprime-seqgen` writes it and `Fw::CmdPacket` requires.
+#[test]
+fn the_packet_type_of_a_command_is_the_one_of_the_dictionary() {
+    let dict = reference(|name, definition| {
+        if name == "ComCfg.Apid" {
+            constant(definition, "FW_PACKET_COMMAND", 9);
+        }
+    });
+    let binary = groundkit_sequences::check("R00:00:00 CdhCore.cmdDisp.CMD_NO_OP\n", &dict, 2, false).unwrap();
+    // Header 11, record header 13; checksum 4. The packet of `fprime-seqgen` for this dictionary.
+    assert_eq!(binary[24..binary.len() - 4], [0, 9, 1, 0, 0, 0]);
+}
+
+/// A time base field of one byte (`FwTimeBaseStoreType`): the bytes of `fprime-seqgen` with `-t 2`, and
+/// "any" is the `TB_DONT_CARE` of the dictionary, which is what `Svc::CmdSequencer` compares with.
+#[test]
+fn the_time_base_field_has_the_width_and_the_any_of_the_dictionary() {
+    let dict = reference(|name, definition| {
+        let u8 = serde_json::json!({"name": "U8", "kind": "integer", "size": 8, "signed": false});
+        match name {
+            "FwTimeBaseStoreType" => {
+                definition["type"] = u8.clone();
+                definition["underlyingType"] = u8;
+            }
+            "TimeBase" => {
+                definition["representationType"] = u8;
+                constant(definition, "TB_DONT_CARE", 255);
+            }
+            _ => {}
+        }
+    });
+    let sequence = "R00:00:00 CdhCore.cmdDisp.CMD_NO_OP\n";
+    let hex = |binary: Vec<u8>| binary.iter().map(|b| format!("{b:02x}")).collect::<String>();
+    let two = groundkit_sequences::check(sequence, &dict, 2, false).unwrap();
+    assert_eq!(hex(two), "000000170000000102ff010000000000000000000000060000010000005e0b39f7");
+    let empty = groundkit_sequences::check("; nothing\n", &dict, 2, false).unwrap();
+    assert_eq!(hex(empty), "000000040000000002ff08f1c16a");
+    let any = groundkit_sequences::check(sequence, &dict, groundkit_sequences::TIMEBASE_ANY, false).unwrap();
+    assert_eq!(any[8..10], [0xFF, 0xFF], "the time base, then the context");
+    // The dictionary as distributed: 16 bits, and "any" is 0xFFFF.
+    let any = groundkit_sequences::check(sequence, &reference(|_, _| {}), groundkit_sequences::TIMEBASE_ANY, false);
+    assert_eq!(any.unwrap()[8..11], [0xFF, 0xFF, 0xFF]);
+}

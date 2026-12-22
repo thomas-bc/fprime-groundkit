@@ -89,6 +89,9 @@ Stricter than the Python tools:
   64 bits: its JSON text would hold the integer rounded (`fprime-seqgen` keeps the digits).
 - `dp decode` checks the data checksum before it reads the records, and refuses an output that is the
   product it reads, which `fprime-dp` replaces by its JSON.
+- `seqgen` without `--timebase` writes the `TB_DONT_CARE` of the dictionary, the value `Svc::CmdSequencer`
+  takes for any time base. `fprime-seqgen` writes 0xFFFF and fails when the time base field
+  (`FwTimeBaseStoreType`) is narrower than 16 bits.
 - `seqgen`, `prm-write` and `prm-decode` refuse an output that is the file they read, which the Python
   tools replace by their output.
 

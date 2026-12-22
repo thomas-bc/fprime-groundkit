@@ -727,3 +727,29 @@ fn a_timeout_without_a_match_fails_with_no_follow_too() {
     let nothing = |code| (Some(code), String::new(), String::new());
     assert_eq!(results, [nothing(1), nothing(1), nothing(0)]);
 }
+
+/// `seqgen` with a dictionary whose time base field is one byte (`FwTimeBaseStoreType`): what
+/// `fprime-seqgen` prints, for a sequence without a command too.
+#[test]
+fn seqgen_prints_the_size_of_the_records_whatever_the_width_of_the_time_base() {
+    let dir = scratch("seqgen-time-base");
+    let u8 = r#"{"name": "U8", "kind": "integer", "size": 8, "signed": false}"#;
+    let alias = format!(
+        r#"{{"kind": "alias", "qualifiedName": "FwTimeBaseStoreType", "type": {u8}, "underlyingType": {u8}}},"#
+    );
+    let dictionary = std::fs::read_to_string(DICTIONARY).unwrap();
+    std::fs::write(
+        dir.join("d.json"),
+        dictionary.replacen("\"typeDefinitions\": [", &format!("\"typeDefinitions\": [{alias}"), 1),
+    )
+    .unwrap();
+    std::fs::write(dir.join("empty.seq"), "; nothing\n").unwrap();
+    std::fs::write(dir.join("one.seq"), "R00:00:00 T.c.NO_OP\n").unwrap();
+    for (sequence, first) in
+        [("empty.seq", "Sequence is 0 bytes with timebase 0x2"), ("one.seq", "Sequence is 19 bytes with timebase 0x2")]
+    {
+        let (output, stdout, stderr) = fprime_gk(&["seqgen", sequence, "-d", "d.json", "-t", "2"], &dir);
+        assert!(output.status.success(), "{sequence}: {stderr}");
+        assert_eq!(stdout.lines().next(), Some(first), "{sequence}");
+    }
+}
