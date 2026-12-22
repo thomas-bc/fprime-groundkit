@@ -236,6 +236,27 @@ def test_markup_in_a_string_is_shown_as_text_and_a_history_row_loads_and_resends
     page.wait_for_function(f"() => document.querySelectorAll('#command-history tbody tr').length === {len(history) + 1}")
 
 
+def test_a_resent_minus_zero_keeps_its_sign(page, gds):
+    """`-0.0` was shown as `0` in the history and in the form, and Resend sent `+0.0`: JSON has no -0."""
+    line = "Ref.SG1.Settings, 1, -0.0, -0.0, SINE"
+    page.fill("#command-string", line)
+    page.press("#command-string", "Enter")
+    before = len(gds.records(COMMAND))
+    page.click("#command-send")
+    wait_for("the command", lambda: len(gds.records(COMMAND)) > before, 10)
+    first = last_command(gds)
+    assert base64.b64decode(first["raw"]).endswith(struct.pack(">IffI", 1, -0.0, -0.0, 2)), first
+    expect(page.locator("#command-history tbody tr:first-child td[data-col=string]")).to_have_text(
+        "Ref.SG1.Settings, 1, -0, -0, SINE")
+    page.click("#command-history tbody tr:first-child button[data-action=resend]")
+    wait_for("the command sent again", lambda: last_command(gds)["seq"] != first["seq"], 10)
+    assert last_command(gds)["raw"] == first["raw"], (first, last_command(gds))
+    page.click("#command-clear")
+    page.click("#command-history tbody tr:first-child button[data-action=load]")
+    expect(page.locator('[data-arg="Amplitude"]')).to_have_value("-0")
+    expect(page.locator('[data-arg="Phase"]')).to_have_value("-0")
+
+
 def test_a_command_the_gds_refuses_has_a_history_row(page, gds):
     """A float beyond F32: a row with its name and its arguments, as the Python page."""
     refused = TEST_CMD
