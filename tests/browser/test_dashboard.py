@@ -37,6 +37,27 @@ def test_a_file_that_is_not_a_definition_is_refused_with_the_reason(tab):
         assert tab.locator("#dashboard-widgets").count() == 0
 
 
+def nested(levels):
+    """A definition whose widgets are `levels` deep: boxes around one text."""
+    widget = {"type": "text", "text": "leaf"}
+    for _ in range(levels - 1):
+        widget = {"type": "box", "widgets": [widget]}
+    return json.dumps({"widgets": [widget]})
+
+
+def test_widgets_nested_too_deep_are_refused_and_the_dashboard_shown_stays(page, tab):
+    load(tab, "deep.json", nested(32))
+    expect(tab.locator("#dashboard-name")).to_have_text("deep.json")
+    assert tab.locator("#dashboard-widgets gds-widget-text").inner_text() == "leaf"
+    # Deeper than that crashed the browser, and again at every visit: the file was kept before it was drawn.
+    for text in (nested(33), nested(1000),
+                 json.dumps({"widgets": [{"type": "tabs", "tabs": [{"widgets": json.loads(nested(32))["widgets"]}]}]})):
+        load(tab, "deeper.json", text)
+        expect(tab.locator("#dashboard-error")).to_have_text("deeper.json was not loaded: the file nests widgets more than 32 deep")
+        expect(tab.locator("#dashboard-name")).to_have_text("deep.json")
+    page.wait_for_function("JSON.parse(localStorage.getItem('gds.dashboard.definition')).name === 'deep.json'")
+
+
 def test_the_ref_example_shows_live_values_events_commands_tabs_and_charts(page, tab, gds):
     """The example for Ref, as committed. Text of the flight side is shown as text."""
     settled(gds)

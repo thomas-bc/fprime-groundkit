@@ -10,6 +10,22 @@ sheet.href = new URL("dashboard.css", import.meta.url).pathname;
 document.head.append(sheet);
 
 const KEPT = "dashboard.definition"; // {name, text}: the file last loaded
+const DEPTH = 32; // widgets inside widgets: a browser cannot draw elements nested without limit
+
+// How deep the widgets of a list are nested, counted up to one more than `limit`.
+function depth(list, limit) {
+  if (!Array.isArray(list)) return 0;
+  if (limit === 0) return 1;
+  let deepest = 0;
+  for (const options of list) {
+    if (options === null || typeof options !== "object") continue;
+    deepest = Math.max(deepest, depth(options.widgets, limit - 1));
+    for (const tab of Array.isArray(options.tabs) ? options.tabs : []) {
+      if (tab !== null && typeof tab === "object") deepest = Math.max(deepest, depth(tab.widgets, limit - 1));
+    }
+  }
+  return 1 + deepest;
+}
 
 // The definition a text holds; throws an error that says what is wrong with it.
 export function parse(text) {
@@ -21,6 +37,9 @@ export function parse(text) {
   }
   if (definition === null || typeof definition !== "object" || !Array.isArray(definition.widgets)) {
     throw new Error('the file must hold an object with a list "widgets"');
+  }
+  if (depth(definition.widgets, DEPTH) > DEPTH) {
+    throw new Error(`the file nests widgets more than ${DEPTH} deep`);
   }
   return definition;
 }
@@ -44,9 +63,13 @@ class DashboardTab extends LitElement {
 
   show(name, text) {
     try {
-      this.loaded = { name, text, definition: parse(text) };
+      const loaded = { name, text, definition: parse(text) };
+      this.loaded = loaded;
       this.error = "";
-      this.gds.settings.set(KEPT, { name, text });
+      // Kept once it was drawn: a definition the browser cannot draw is not shown again at the next visit.
+      this.updateComplete.then(() => requestAnimationFrame(() => setTimeout(() => {
+        if (this.loaded === loaded) this.gds.settings.set(KEPT, { name, text });
+      })));
     } catch (error) {
       // The dashboard shown before stays.
       this.error = `${name} was not loaded: ${error.message}`;
