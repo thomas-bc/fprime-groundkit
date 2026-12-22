@@ -438,12 +438,14 @@ class TestApi:
             return command
         raise KeyError(f"The command id, {command}, wasn't in the dictionary")
 
-    def send_command(self, command: Union[str, int], args: Optional[Sequence[Any]] = None, dry_run: bool = False) -> Dict[str, Any]:
-        """Send a command. With `dry_run` it is only validated and encoded; the answer holds the packet."""
+    def send_command(self, command: Union[str, int], args: Optional[Sequence[Any]] = None, dry_run: bool = False,
+                     deadline: Optional[float] = None) -> Dict[str, Any]:
+        """Send a command. With `dry_run` it is only validated and encoded; the answer holds the packet.
+        `deadline` is the seconds within which the GDS writes it to the link or drops it (10 at most)."""
         args = [] if args is None else list(args)
         self.__log(f"Sending Command: {command} {args}" + (" (dry run)" if dry_run else ""))
         opcode = self.translate_command_name(command)
-        answer = self.client.send_command(self._dictionaries.command_id[opcode]["name"], args, dry_run=dry_run)
+        answer = self.client.send_command(self._dictionaries.command_id[opcode]["name"], args, dry_run=dry_run, deadline=deadline)
         self.__log(f"Command answer: {answer}")
         return answer
 

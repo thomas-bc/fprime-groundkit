@@ -9,7 +9,7 @@ use serde_json::json;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tokio::sync::{watch, Mutex};
 
 /// Wait between connection attempts (LNK-6).
@@ -30,6 +30,9 @@ pub enum LinkError {
     Invalid(String),
     #[error("{0}")]
     Failed(String),
+    /// The write could not start within the time given (`write_packet_within`): nothing was written.
+    #[error("not written to the link within {} s of the request", .0.as_secs_f64())]
+    Late(Duration),
 }
 
 /// One framing layer of the active profile, built from its options.
@@ -212,7 +215,39 @@ impl Link {
 
     /// Frame a packet and write it. Returns the bytes written to the link.
     pub async fn write_packet(&self, packet: &[u8], meta: &PacketMeta) -> Result<Bytes, LinkError> {
-        let mut slot = self.0.writer.lock().await;
+        self.write(packet, meta, None).await
+    }
+
+    /// As `write_packet`, for a packet that must not go out late: when the write cannot start within
+    /// `within` of `since` (another write holds the link, the process was stopped meanwhile), nothing is
+    /// written and the error is `LinkError::Late`. A write that started is bounded as any other.
+    pub async fn write_packet_within(
+        &self,
+        packet: &[u8],
+        meta: &PacketMeta,
+        since: Instant,
+        within: Duration,
+    ) -> Result<Bytes, LinkError> {
+        self.write(packet, meta, Some((since + within, within))).await
+    }
+
+    async fn write(
+        &self,
+        packet: &[u8],
+        meta: &PacketMeta,
+        deadline: Option<(Instant, Duration)>,
+    ) -> Result<Bytes, LinkError> {
+        let mut slot = match deadline {
+            None => self.0.writer.lock().await,
+            Some((at, within)) => {
+                let slot = tokio::time::timeout_at(at.into(), self.0.writer.lock()).await;
+                // Asked again: a process stopped while it waited finds the link free and the time over.
+                match slot {
+                    Ok(slot) if Instant::now() < at => slot,
+                    _ => return Err(LinkError::Late(within)),
+                }
+            }
+        };
         let Some(writer) = slot.as_mut() else {
             return Err(LinkError::Down);
         };

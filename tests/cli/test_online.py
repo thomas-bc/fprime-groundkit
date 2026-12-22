@@ -8,6 +8,8 @@ from pathlib import Path
 
 import pytest
 
+from fprime_groundkit import ApiError
+
 from lib.gds import COMMAND, EVENT, Gds, flight
 from lib.process import wait_for
 
@@ -40,6 +42,22 @@ def test_command_send_sends_or_refuses(gds):
     wait_for("the commands at Ref", lambda: len(dispatched()) == 2)
     wait_for("the completions", lambda: len([r for r in gds.records(EVENT, after_seq=start) if "OpCodeCompleted" in r["body"]["name"]]) == 2)
     assert len(dispatched()) == 2
+
+
+def test_a_command_takes_a_deadline_of_at_most_ten_seconds(gds):
+    """The GDS drops a command it could not write to the link within the deadline; the terminal and the
+    Python client give one, and one the GDS does not take is refused with nothing sent."""
+    start = gds.client.cursor()
+    assert gds.cli("command-send", NO_OP, "--deadline", "2.5").stderr == ""
+    assert gds.client.send_command(NO_OP, deadline=5)["entity"]
+    wait_for("the two commands", lambda: len(gds.records(COMMAND, after_seq=start)) == 2)
+    done = gds.cli("command-send", NO_OP, "--deadline", "11", check=False)
+    assert done.returncode == 1 and done.stdout == "" and "deadline is a number of seconds above 0 and at most 10" in done.stderr
+    with pytest.raises(ApiError) as refused:
+        gds.client.send_command(NO_OP, deadline=0)
+    assert refused.value.code == "bad_request"
+    assert gds.cli("command-send", NO_OP, "--deadline", "1", "--dry-run", check=False).returncode == 2
+    assert len(gds.records(COMMAND, after_seq=start)) == 2
 
 
 def test_command_send_waits_for_what_ref_says_of_the_command(gds):

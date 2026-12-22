@@ -231,14 +231,19 @@ class Client:
 
     # Commands (SCR-1).
 
-    def send_command(self, name: str, args: Union[Sequence[Any], Dict[str, Any], None] = None, dry_run: bool = False) -> Json:
+    def send_command(self, name: str, args: Union[Sequence[Any], Dict[str, Any], None] = None, dry_run: bool = False,
+                     deadline: Optional[float] = None) -> Json:
         """Send a command by name with positional (list) or named (dict) arguments.
 
         Returns `{"seq", "entity"}` of the command record; with `dry_run`, nothing
         is sent and `{"dry_run", "packet" (bytes), "command"}` is returned.
+
+        The GDS drops a command it could not write to the link within `deadline` seconds
+        of receiving it (10 when not given, which is also the most): `ApiError` with the
+        code `not_sent_in_time` is raised, and the command is not sent later.
         """
         body = {"name": name, "args": [] if args is None else args}
-        answer = self.post("commands", body, dry_run=True if dry_run else None)
+        answer = self.post("commands", body, dry_run=True if dry_run else None, deadline=deadline)
         if dry_run:
             answer["packet"] = base64.b64decode(answer["packet"])
         return answer

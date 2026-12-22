@@ -290,6 +290,17 @@ impl Subcommand for CommandSend {
                     ),
             )
             .arg(
+                Arg::new("deadline")
+                    .long("deadline")
+                    .value_name("SECONDS")
+                    .value_parser(groundkit_core::clap::value_parser!(f64))
+                    .conflicts_with_all(["dry-run", "list"])
+                    .help(
+                        "Drop the command when the GDS could not write it to the link within this long of \
+                         receiving it, at most 10 [default: 10]: it is refused and nothing is sent later",
+                    ),
+            )
+            .arg(
                 Arg::new("list")
                     .long("list")
                     .action(ArgAction::SetTrue)
@@ -328,7 +339,12 @@ impl Subcommand for CommandSend {
             };
             api.check_version().await?;
             let body = json!({"name": name, "args": arguments});
-            let query: &[(&str, &str)] = if dry_run { &[("dry_run", "true")] } else { &[] };
+            let deadline = args.get_one::<f64>("deadline").map(f64::to_string);
+            let query: &[(&str, &str)] = match &deadline {
+                _ if dry_run => &[("dry_run", "true")],
+                Some(seconds) => &[("deadline", seconds)],
+                None => &[],
+            };
             match api.post("/commands", query, &body).await {
                 Ok(answer) if json && dry_run => groundkit_core::print_line(&answer.to_string()),
                 Ok(answer) if dry_run => {

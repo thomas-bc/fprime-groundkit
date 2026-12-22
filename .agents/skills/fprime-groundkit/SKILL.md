@@ -123,7 +123,8 @@ curl -s http://127.0.0.1:5000/api/v1/kinds                            # record k
 - `GET /records` answers `{"records": [...], "next": "<seq>"}`; pass `next` as `after_seq` for the following
   page. Other parameters: `id`, `text`, `filter=<field>:<op>:<value>`, `run`, `limit`.
 - An error is `{"error": {"code", "message"}}`; read `code`. 422 `invalid`: the dictionary refuses the command.
-  503 `link_down`: no flight software is connected. 409 `run_changed`: the GDS was restarted, read `/status`
+  503 `link_down`: no flight software is connected. 504 `not_sent_in_time`: the command waited for the link
+  longer than its deadline (10 s, `?deadline=` for less) and was dropped, it is not sent later. 409 `run_changed`: the GDS was restarted, read `/status`
   again.
 - Python client (standard library only; in the package `fprime-groundkit`, with `fprime-gk`):
 

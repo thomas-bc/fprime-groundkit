@@ -449,7 +449,8 @@ class CommandsTab extends LitElement {
     this.message = null;
     this.sending = true;
     try {
-      const sent = await this.gds.api.post("/commands", request);
+      // The GDS drops the command when it could not write it within the time this page waits for the answer.
+      const sent = await this.gds.api.post("/commands", request, { deadline: 5 });
       this.message = { error: false, text: `${request.name} sent (record ${sent.seq})` };
       if (this.selected && this.selected.name === request.name) this.was = false;
     } catch (error) {

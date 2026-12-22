@@ -26,6 +26,11 @@ First version.
   its run, so `fprime-gk events --history --no-follow` prints the run.
 - A database whose tables are not those a GDS writes (a table or a column missing, added or declared
   otherwise) is refused when it is opened, with what differs; a missing table is no longer made again.
+- A command is written to the link within 10 s of the request or dropped: `POST /api/v1/commands` then
+  answers the new error 504 `not_sent_in_time`, the record has `outcome: "rejected"` with the reason, and
+  nothing is sent later. `?deadline=<seconds>` gives a shorter one (`fprime-gk command-send --deadline`,
+  `send_command(deadline=)` in Python; the page gives 5 s). For plugins: `Uplink::send_within`,
+  `Link::write_packet_within`, `SEND_WITHIN`, and the variants `SendError::NotInTime` and `LinkError::Late`.
 - A request body sent slower than 8 KiB a second, however regularly, is refused: slow senders no longer
   hold the connections of the API.
 - Configuration file `fprime-gk.toml`; `fprime-gk check` prints what would start, and takes `--deployment`,
