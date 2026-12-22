@@ -15,6 +15,10 @@ What `fprime-gk` 0.1.0 does not do. Differences from the Python GDS that are del
 - `fprime-gk run --deployment` starts one application. It does not read `settings.ini` and has no `--root`.
 - `disabled_plugins`, `framing_layers` and `[tab_order]` can be set in the configuration file only.
 - The `tcp-server` adapter keeps listening while the link is disabled.
+- The size of a dictionary is bounded by two constants, not options: one type expands to at most 100,000
+  types and the whole dictionary to at most 1,000,000
+  ([user guide](user-guide.md#starting-the-gds)). A dictionary beyond them is refused, also when it is the one
+  stored in a database given to `--replay`.
 - A second Ctrl-C does not shorten the stop.
 - The log of the GDS itself goes to the terminal, not to a file.
 

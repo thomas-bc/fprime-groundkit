@@ -54,6 +54,19 @@ options, record kinds, plugin routes, tabs, subcommands) and starts nothing.
 
 `-d` is the short form of `--dictionary` on every subcommand that takes a dictionary.
 
+A dictionary is refused, with a message naming the file and the place, when its types are larger than what
+is accepted. A type that contains other types counts each of them, down to the integers, at each use:
+
+| Limit | Message |
+|---|---|
+| One type expands to at most 100,000 types | `expands to more than 100000 types` |
+| All the types, command and event arguments and channels of the dictionary expand to at most 1,000,000 types together (the dictionary of `Ref`: 1,857); so do its data product records, counted apart | `the dictionary expands to more than 1000000 types in all` |
+
+For instance `error: configuration: dictionary Big.json: telemetryChannels[9]: member m7: in A: member m992:
+the dictionary expands to more than 1000000 types in all`. The limits are not options. They hold for every
+subcommand that reads a dictionary, and for the dictionary stored in a database: `--replay` of a database
+whose dictionary is beyond them does not start.
+
 When an address cannot be listened on because another program holds its port, often a GDS that is still
 running, the message says so and names the option that gives another address: `--bind` for the page and the
 API, `--comm-tcp-address` or `--comm-udp-recv-port` for the link.
