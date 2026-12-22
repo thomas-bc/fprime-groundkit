@@ -148,6 +148,36 @@ pub async fn storage_conformance_with(make: impl Fn() -> Arc<dyn Storage>, base:
     let q = Query { filters: filter("name", Op::Contains, json!("a")).filters, ..all.clone() };
     assert_eq!(seqs(&storage.latest(&q).await.expect("latest")), [2, 4]);
 
+    // A field declared as text compares as text, whatever it looks like.
+    let texts = [
+        record(7, "t.sample", Some(12), None, json!({"level": 7, "name": "007"})),
+        record(8, "t.sample", Some(12), None, json!({"level": 8, "name": "nan"})),
+        record(9, "t.sample", Some(12), None, json!({"level": 9, "name": "1e3"})),
+        record(10, "t.sample", Some(12), None, json!({"level": 10, "name": "inf"})),
+    ];
+    let texts: Vec<Record> = texts.into_iter().map(|r| Record { run: run.run, ..r }).collect();
+    storage.append(&texts).await.expect("append");
+    let named = |op, value: &str| Query { after_seq: Some(6), ..filter("name", op, json!(value)) };
+    assert_eq!(seqs(&query(named(Op::Eq, "007")).await), [7]);
+    assert_eq!(seqs(&query(named(Op::Eq, "7")).await), [] as [u64; 0]);
+    assert_eq!(seqs(&query(named(Op::Eq, "nan")).await), [8]);
+    assert_eq!(seqs(&query(named(Op::Ne, "nan")).await), [7, 9, 10]);
+    assert_eq!(seqs(&query(named(Op::Eq, "1000")).await), [] as [u64; 0]);
+    assert_eq!(seqs(&query(named(Op::Eq, "infinity")).await), [] as [u64; 0]);
+    assert_eq!(seqs(&query(named(Op::In, "nan, inf")).await), [8, 10]);
+    assert_eq!(seqs(&query(named(Op::Lt, "1")).await), [7]);
+
+    // latest: an empty entity is an entity of its own, and so is no entity.
+    let entities = [
+        record(11, "t.state", None, Some(""), json!({"step": 3})),
+        record(12, "t.state", None, None, json!({"step": 3})),
+        record(13, "t.state", None, Some(""), json!({"step": 4})),
+    ];
+    let entities: Vec<Record> = entities.into_iter().map(|r| Record { run: run.run, ..r }).collect();
+    storage.append(&entities).await.expect("append");
+    let q = Query { kinds: vec!["t.state".into()], ..all.clone() };
+    assert_eq!(seqs(&storage.latest(&q).await.expect("latest")), [5, 6, 12, 13]);
+
     storage.close().await.expect("close");
 }
 

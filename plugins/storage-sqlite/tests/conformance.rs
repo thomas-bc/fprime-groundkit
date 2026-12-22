@@ -522,6 +522,53 @@ async fn a_database_whose_log_was_put_aside_takes_no_record_when_it_has_its_name
     assert_eq!(storage.append(std::slice::from_ref(&next)).await.unwrap_err().to_string(), said);
 }
 
+/// A query with a text reads at most 100,000 rows for a page. The page that is full when it stops there
+/// names the next one as any other does: rows remain unread.
+#[tokio::test]
+async fn a_page_filled_as_the_row_limit_is_reached_names_the_next_page() {
+    let dir = tempfile::tempdir().unwrap();
+    let storage = make();
+    let kinds = vec![KindSpec { text_fields: &["/text"], ..KindSpec::new("t.sample", "") }];
+    let run = storage.open(&StorageConfig { kinds, ..config(&dir) }).await.unwrap();
+    // Two matches: the 5th row, and the last one, beyond the rows the first page reads.
+    let total: u64 = 100_050;
+    let text = |n: u64| if n == 4 || n + 1 == total { "needle" } else { "hay" };
+    let records: Vec<Record> = (0..total)
+        .map(|n| Record { body: serde_json::json!({"text": text(n)}), ..record(run.first_seq + n, run.run) })
+        .collect();
+    for batch in records.chunks(10_000) {
+        storage.append(batch).await.unwrap();
+    }
+    let (mut found, mut after_seq) = (Vec::new(), None);
+    loop {
+        let q = Query { text: Some("needle".into()), limit: 1, after_seq, ..Default::default() };
+        let page = storage.query(&q).await.unwrap();
+        found.extend(page.records.iter().map(|r| r.seq - run.first_seq));
+        match page.next {
+            Some(next) => after_seq = Some(next),
+            None => break,
+        }
+    }
+    assert_eq!(found, [4, total - 1]);
+}
+
+/// SQLite takes 32,766 variables in a statement: a longer list of identifiers is answered all the same.
+#[tokio::test]
+async fn a_query_with_more_identifiers_than_a_statement_binds_is_answered() {
+    let dir = tempfile::tempdir().unwrap();
+    let storage = make();
+    let run = storage.open(&config(&dir)).await.unwrap();
+    let records: Vec<Record> = [7, 40_000, 7]
+        .iter()
+        .zip(run.first_seq..)
+        .map(|(id, seq)| Record { id: Some(*id), ..record(seq, run.run) })
+        .collect();
+    storage.append(&records).await.unwrap();
+    let q = Query { ids: (0..40_000).collect(), limit: 10, ..Default::default() };
+    assert_eq!(storage.query(&q).await.unwrap().records, [records[0].clone(), records[2].clone()]);
+    assert_eq!(storage.latest(&q).await.unwrap().records, [records[2].clone()]);
+}
+
 #[tokio::test]
 async fn the_status_of_the_store_is_its_size_and_the_room_left() {
     let dir = tempfile::tempdir().unwrap();

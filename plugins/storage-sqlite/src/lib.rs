@@ -30,6 +30,9 @@ const READERS: usize = 4;
 /// such a filter is decided row by row, so this bounds the time and memory of one request.
 const SCAN_LIMIT: usize = 100_000;
 
+/// A longer list of identifiers is bound as one JSON value: SQLite takes 32,766 variables in a statement.
+const MAX_LISTED_IDS: usize = 1000;
+
 const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value INTEGER NOT NULL) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS dictionaries (hash TEXT PRIMARY KEY, json BLOB NOT NULL) WITHOUT ROWID;
@@ -688,10 +691,10 @@ impl Open {
             }
         };
         list("kind", q.kinds.iter().map(|k| Sql::Text(k.clone())).collect());
-        list("id", q.ids.iter().map(|id| Sql::Integer(*id as i64)).collect());
+        let (ids, id_values) = among_ids(&q.ids);
         let (rest, more) = self.bounds(q);
-        clauses.push(rest);
-        values.extend(more);
+        clauses.extend([ids, rest]);
+        values.extend(id_values.into_iter().chain(more));
         (clauses.join(" AND "), values)
     }
 
@@ -764,8 +767,8 @@ impl Open {
         }
         let (records, stopped_at) = self.select(q, &text, values, limit + 1)?;
         let mut page = page(records, limit);
-        // The page is not full, but not every row was read: the next page starts after the last one read.
-        page.next = page.next.or(stopped_at.filter(|_| page.records.len() < limit));
+        // Not every row was read: the next page starts after the last one read.
+        page.next = page.next.or(stopped_at);
         Ok(page)
     }
 
@@ -830,11 +833,8 @@ impl Open {
         let (range, range_values) = self.seq_range(q)?;
         let within = format!("{bounds} AND {range}");
         let within_values = || bound_values.iter().chain(&range_values).cloned();
-        let ids = match q.ids.is_empty() {
-            true => "1".to_string(),
-            false => format!("id IN ({})", vec!["?"; q.ids.len()].join(", ")),
-        };
-        let id_values = || q.ids.iter().map(|id| Sql::Integer(*id as i64));
+        let (ids, id_values) = among_ids(&q.ids);
+        let id_values = || id_values.iter().cloned();
         let unfiltered = Query { all_runs: true, limit: q.limit, ..Query::default() };
         // A database of another tool, replayed, may lack the index: its kinds are grouped instead.
         let columns =
@@ -848,7 +848,7 @@ impl Open {
             let (text, values): (String, Vec<Sql>) = if by_entity || !indexed {
                 let text = format!(
                     "SELECT {COLUMNS} FROM records WHERE seq IN (SELECT max(seq) FROM records \
-                     WHERE kind = ? AND {ids} AND {within} GROUP BY ifnull({key}, '')) ORDER BY seq",
+                     WHERE kind = ? AND {ids} AND {within} GROUP BY {key}) ORDER BY seq",
                     key = if by_entity { "entity" } else { "id" },
                 );
                 (text, std::iter::once(of_kind).chain(id_values()).chain(within_values()).collect())
@@ -905,6 +905,21 @@ impl Open {
         let mut records: Vec<Record> = latest.into_values().collect();
         records.sort_by_key(|r| r.seq);
         Ok(page(records, limit))
+    }
+}
+
+/// The condition that `id` is one of `ids`, and the values it binds. No identifier is no condition.
+fn among_ids(ids: &[u32]) -> (String, Vec<Sql>) {
+    match ids.len() {
+        0 => ("1".to_string(), Vec::new()),
+        1..=MAX_LISTED_IDS => (
+            format!("id IN ({})", vec!["?"; ids.len()].join(", ")),
+            ids.iter().map(|id| Sql::Integer(i64::from(*id))).collect(),
+        ),
+        _ => {
+            let list = ids.iter().map(u32::to_string).collect::<Vec<_>>().join(",");
+            ("id IN (SELECT value FROM json_each(?))".to_string(), vec![Sql::Text(format!("[{list}]"))])
+        }
     }
 }
 
