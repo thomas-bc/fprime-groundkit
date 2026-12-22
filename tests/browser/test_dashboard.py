@@ -114,6 +114,16 @@ def test_the_ref_example_shows_live_values_events_commands_tabs_and_charts(page,
         counts.push(Number(widget.querySelector("canvas").dataset.points));
         return counts; }""", COUNTER)
     assert kept == [60, 200000], kept
+    # A flight clock that steps back by more than the window (flight software started again with an earlier
+    # time): the chart held the samples of before, which are after the new ones, and drew nothing of these.
+    values = page.evaluate("""(name) => {
+        const widget = document.querySelectorAll("gds-widget-chart")[1];
+        const sample = (n) => ({ flight_time: { seconds: 3999990000 + n, microseconds: 0 }, body: { name, value: n } });
+        widget.accept(Array.from({ length: 5 }, (_, n) => sample(n)));
+        widget.draw();
+        const canvas = widget.querySelector("canvas");
+        return [Number(canvas.dataset.points), Chart.getChart(canvas).data.datasets[0].data.map((p) => p.y)]; }""", COUNTER)
+    assert values == [5, [0, 1, 2, 3, 4]], values
 
 
 def test_a_channels_widget_whose_read_of_the_latest_values_failed_says_so_and_shows_later_samples(page, tab, gds):

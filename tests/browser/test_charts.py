@@ -144,6 +144,45 @@ def test_a_flight_time_that_is_not_the_time_of_day_is_plotted_up_to_its_newest_s
     expect(note).to_have_count(0)
 
 
+def test_a_flight_clock_that_steps_back_starts_the_series_again(page, charts, gds):
+    """Flight software that starts again with an earlier clock: the chart kept the samples of before, which are
+    in the future of the new ones, drew them in their place and hid the current ones."""
+    charts.locator(".chart-channel").first.select_option(COUNTER)
+    canvas = charts.locator("canvas")
+    expect(canvas).to_have_count(1)
+    # The chart gets the samples given here alone.
+    page.evaluate('() => { const tab = document.querySelector("charts-tab"); tab.stop(); tab.stop = () => {}; }')
+    accept = """([name, seconds, value]) => {
+        document.querySelector("charts-tab").accept({
+            kind: "fprime.channel", seq: "1", ground_time: new Date(gds.clock.now()).toISOString(),
+            flight_time: { base: 1, context: 0, seconds, microseconds: 0 }, body: { name, value } });
+        const chart = Chart.getChart(document.querySelector("charts-tab canvas"));
+        return { ...document.querySelector("charts-tab canvas").dataset, values: chart.data.datasets[0].data.map((p) => p.y) }; }"""
+    for n in range(10):
+        drawn = page.evaluate(accept, [COUNTER, 5000 + 60 * n, 460 + n])
+    assert drawn["values"] == list(range(460, 470)) and float(drawn["to"]) == 5540000, drawn
+    # The clock steps back by more than the axis shows, into the time of the samples above.
+    drawn = page.evaluate(accept, [COUNTER, 5010, 0])
+    assert drawn["values"] == [0] and float(drawn["to"]) == 5010000, drawn
+    drawn = page.evaluate(accept, [COUNTER, 5016, 1])
+    assert drawn["values"] == [0, 1] and (float(drawn["from"]), float(drawn["to"])) == (4956000, 5016000), drawn
+    # What is exported is what is shown.
+    with page.expect_download() as download:
+        charts.locator(".chart-export-data").first.click()
+    assert [line.split(",")[1] for line in open(download.value.path()).read().splitlines()[1:]] == ["0", "1"]
+    # An earlier sample within what the axis shows (two that arrive out of order) joins the others.
+    drawn = page.evaluate(accept, [COUNTER, 4990, 2])
+    assert drawn["values"] == [0, 1, 2] and float(drawn["to"]) == 5016000, drawn
+    # A step forward keeps the samples of before, behind what is shown.
+    drawn = page.evaluate(accept, [COUNTER, 6000, 3])
+    assert drawn["values"] == [0, 1, 2, 3] and float(drawn["to"]) == 6000000, drawn
+    # By the time of arrival nothing steps back: the samples of before stay where they arrived.
+    charts.locator(".chart-mode").first.select_option("ert")
+    page.evaluate(accept, [COUNTER, 5000, 7])
+    drawn = page.evaluate(accept, [COUNTER, 1000, 8])
+    assert drawn["values"] == [7, 8], drawn
+
+
 @pytest.fixture
 def two_charts(page, charts, gds):
     """The command counter in the first chart and an element of an array in the second, each with a point."""
