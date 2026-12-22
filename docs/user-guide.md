@@ -133,6 +133,9 @@ One page, by default `http://127.0.0.1:5000`. Each tab is a plugin.
   so in place of its content.
 - **GDS** and **Link** badges: whether the page reaches the GDS, and the state of the flight link (`connected`,
   `disconnected`, `disabled`) with its last error as a tooltip. The round light is green while records arrive.
+  A GDS that runs but gives no answer within 3 s (frozen, or its machine overloaded) is shown `not answering`
+  and the link `unknown`. A command pressed meanwhile says after 5 s that the GDS did not answer: whether it
+  was sent is not known until the GDS answers again and the history lists it or not.
 - **Counters** of the warning and fatal events received.
 - **Status bar**, at the foot: the peer of the link, the storage state, the run, the number of records, the bytes
   and packets received, the decode problems, and the versions of the dictionary.

@@ -42,10 +42,26 @@ const clock = {
   },
 };
 
+// How long an answer is waited for: the state of the GDS, asked every second, and what is sent as JSON (a
+// command among them). A GDS that is running but frozen accepts the request and answers nothing; without
+// a limit the header kept its last state and a send showed nothing. A file and a read have no limit.
+const STATUS_WAIT = 3000;
+const SEND_WAIT = 5000;
+
 async function request(path, options = {}) {
   const headers = liveRun === null ? options.headers : { ...options.headers, "x-groundkit-run": liveRun };
+  const wait = path === "/status" ? STATUS_WAIT : typeof options.body === "string" ? SEND_WAIT : null;
   const sent = Date.now();
-  const response = await fetch("/api/v1" + path, { ...options, headers });
+  let response;
+  try {
+    response = await fetch("/api/v1" + path, { ...options, headers, signal: wait === null ? undefined : AbortSignal.timeout(wait) });
+  } catch (cause) {
+    if (cause.name !== "TimeoutError") throw cause;
+    // The request may have reached the GDS, which may act on it when it goes on.
+    const error = new Error(`the GDS did not answer within ${wait / 1000} s`);
+    error.code = "no_answer";
+    throw error;
+  }
   if (path === "/status" && response.ok) clock.measure(sent, Date.now(), response.headers.get("date"));
   let body = null;
   try { body = await response.json(); } catch { /* an answer without JSON */ }
@@ -292,7 +308,8 @@ const status = {
 function renderStatus() {
   const s = status.current;
   const counters = (s && s.counters) || {};
-  const link = status.error ? "unreachable" : s ? s.link.state : "…";
+  const silent = status.error && status.error.code === "no_answer";
+  const link = silent ? "unknown" : status.error ? "unreachable" : s ? s.link.state : "…";
   const badge = (text, good) => html`<span class="badge ${good ? "good" : "bad"}">${text}</span>`;
   const item = (label, value) => html`<span><span class="label">${label}</span> ${value}</span>`;
   const errors = (counters["kind.gds.decode_error"] || 0) + (counters["kind.gds.unknown_packet"] || 0)
@@ -301,7 +318,7 @@ function renderStatus() {
   const metadata = (gds.dictionary && gds.dictionary.metadata) || {};
   // In the header, always in sight: is the GDS answering, and is the flight software connected to it.
   render(html`
-    <span id="gds-state" title="The GDS answers this page">GDS ${badge(status.error ? "unreachable" : "running", !status.error)}</span>
+    <span id="gds-state" title=${silent ? "The GDS is running but does not answer: what is shown is not current" : "The GDS answers this page"}>GDS ${badge(silent ? "not answering" : status.error ? "unreachable" : "running", !status.error)}</span>
     <span id="link-state" title=${(s && (s.link.error || s.link.peer)) || ""}>Link ${badge(link, link === "connected")}</span>
   `, document.querySelector("#health"));
   render(html`

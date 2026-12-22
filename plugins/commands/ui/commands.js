@@ -448,7 +448,10 @@ class CommandsTab extends LitElement {
       this.message = { error: false, text: `${request.name} sent (record ${sent.seq})` };
       if (this.selected && this.selected.name === request.name) this.was = false;
     } catch (error) {
-      this.message = { error: true, text: `${request.name} was not sent: ${error.message}` };
+      // A GDS that did not answer may have the request, and act on it when it goes on.
+      this.message = { error: true, text: error.code === "no_answer"
+        ? `${request.name}: ${error.message}; whether it was sent is not known (see the history when the GDS answers again)`
+        : `${request.name} was not sent: ${error.message}` };
     } finally {
       this.sending = false;
     }
