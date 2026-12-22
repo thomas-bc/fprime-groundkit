@@ -61,6 +61,23 @@ async fn a_parameter_that_does_not_exist_is_refused_and_sends_nothing() {
     assert!(gds.link.sent().is_empty() && gds.records(&["fprime.command"]).await.is_empty());
 }
 
+/// Nor must a `dry_run` or a misspelt `args` in the body: neither is ignored.
+#[tokio::test]
+async fn a_member_of_the_body_that_does_not_exist_is_refused_by_name_and_sends_nothing() {
+    let (gds, api) = serve().await;
+    let (status, answer) =
+        post(&api, None, json!({"name": "T.c.SET", "args": ["ON", 16, "hi"], "dry_run": true})).await;
+    assert_eq!((status, &answer["error"]["code"]), (400, &json!("bad_request")), "{answer}");
+    let message = answer["error"]["message"].as_str().unwrap();
+    assert!(message.contains("\"dry_run\"") && message.contains("?dry_run=true"), "{message}");
+    let (status, answer) = post(&api, None, json!({"name": "T.c.NO_OP", "arguments": [1]})).await;
+    assert_eq!((status, &answer["error"]["code"]), (400, &json!("bad_request")), "{answer}");
+    assert!(answer["error"]["message"].as_str().unwrap().contains("\"arguments\""), "{answer}");
+    let (status, answer) = post(&format!("{api}?dry_run=true"), None, json!({"name": "T.c.NO_OP", "arg": []})).await;
+    assert_eq!((status, &answer["error"]["code"]), (400, &json!("bad_request")), "{answer}");
+    assert!(gds.link.sent().is_empty() && gds.records(&["fprime.command"]).await.is_empty());
+}
+
 #[tokio::test]
 async fn a_command_that_is_wrong_is_refused_with_its_reason_and_recorded() {
     let (gds, api) = serve().await;
