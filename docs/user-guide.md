@@ -13,7 +13,8 @@ what is missing; [migrating-from-fprime-gds.md](migrating-from-fprime-gds.md) ma
 
 A [release](https://github.com/thomas-bc/fprime-groundkit/releases) has one wheel per platform, with `fprime-gk`, the
 Python client and the pytest fixture. It needs Python 3.12 or newer, and glibc 2.17 or newer on Linux, macOS 11 or
-newer on a Mac. Install the one of your platform by its address, in a virtual environment:
+newer on a Mac. Install the one of your platform by its address, in a virtual environment. The address answers
+404 while the page of the releases does not list that version: install [from source](#from-source) then.
 
 ```sh
 pip install https://github.com/thomas-bc/fprime-groundkit/releases/download/v0.1.0/fprime_groundkit-0.1.0-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.whl
@@ -60,7 +61,9 @@ fprime-gk run --deployment <directory> --open
 
 starts the GDS, then the flight application, then the page in the browser. `<directory>` is the build artefact
 directory of a deployment (`build-artifacts/<platform>/<name>`, holding `dict/` and `bin/`), or a directory
-whose `build-artifacts` holds exactly one deployment. The dictionary is the `*Dictionary.json` of `dict/`, the
+whose `build-artifacts` holds exactly one deployment. `<name>` is the name F Prime gives the build, which for a
+deployment in a namespace is not the name of its source directory: `HiNamespace_FirstDeployment` for
+`HiNamespace/FirstDeployment`. The dictionary is the `*Dictionary.json` of `dict/`, the
 application the one file of `bin/`.
 
 In a directory of an F Prime project whose deployment was built, `fprime-gk run` alone does the same, as
