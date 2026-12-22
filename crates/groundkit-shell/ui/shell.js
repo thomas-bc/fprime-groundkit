@@ -166,7 +166,9 @@ const records = {
   // With `afterSeq` the stored records after it are read first, page by page through the record API
   // (a stored run ends there); without it only what arrives from now on is delivered. The stream is
   // then opened after the last record read, so the server replays whatever arrived in between; a
-  // dropped or lagging stream is opened again after the last record delivered.
+  // dropped or lagging stream is opened again after the last record delivered. One that delivered none
+  // and was asked for what is new only is opened again for what is new only: the `seq` of `live` is "0"
+  // on such a stream, not a record to continue after.
   // Returns the function that ends it; its `ready` resolves when the stored records have been delivered.
   // With `keep` and `afterSeq: 0`, the followers of the same kinds share one reading of the run: the page
   // holds the last `keep` records of it, and a follower that starts later receives those, then what follows.
@@ -196,8 +198,6 @@ const records = {
       socket.onmessage = (message) => {
         const data = JSON.parse(message.data);
         if (data.type === "record") deliver([data.record]);
-        // From here every record is live: a stream opened again continues after this one.
-        if (data.type === "live" && last === null) last = BigInt(data.seq);
       };
       let opened = false;
       socket.onopen = () => {
@@ -349,13 +349,18 @@ const status = {
     if (this.current) callback(this.current);
     return () => this.listeners.delete(callback);
   },
+  asked: 0,
+  shown: 0,
   async refresh() {
-    try {
-      this.current = await api.get("/status");
-      this.error = null;
-    } catch (error) {
-      this.error = error;
-    }
+    // A request waits longer than the time to the next one: an answer, or the lack of one, that comes
+    // after that of a later request is not shown.
+    const order = ++this.asked;
+    let current = null, failure = null;
+    try { current = await api.get("/status"); } catch (error) { failure = error; }
+    if (order < this.shown) return;
+    this.shown = order;
+    if (current) this.current = current;
+    this.error = failure;
     renderStatus();
     if (!this.current || this.error) return;
     for (const listener of this.listeners) {
