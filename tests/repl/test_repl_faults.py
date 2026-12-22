@@ -35,9 +35,10 @@ def obeyed(seen):
 
 
 def prompt(groundkit_bin, fake):
+    opened = fake.opened  # not `streams`: the one of a prompt that just left may still be listed
     terminal = Terminal([groundkit_bin, "repl", "--url", fake.url])
     require("the prompt is drawn", terminal.expect(re.escape(PROMPT)), terminal.seen)
-    wait_for("the stream of the prompt", lambda: fake.streams)
+    wait_for("the stream of the prompt", lambda: fake.opened > opened)
     return terminal
 
 
@@ -76,7 +77,7 @@ def test_flight_text_with_escape_sequences_is_shown_as_visible_text(groundkit_bi
     piped = subprocess.Popen([groundkit_bin, "repl", "--url", fake.url], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                              start_new_session=True, preexec_fn=lambda: signal.signal(signal.SIGINT, signal.SIG_DFL))
     process.adopt(piped)
-    wait_for("the stream of the piped prompt", lambda: fake.streams)
+    wait_for("the stream of the piped prompt", lambda: fake.opened == 3)
     fake.emit(fake_gds.event(f"A.b.{HOSTILE}", HOSTILE))
     fake.emit(fake_gds.channel(f"A.b.{HOSTILE}", HOSTILE))
     printed = read_until(piped.stdout, r"CHAN [^\n]*\n")
