@@ -14,6 +14,7 @@ DEFINITIONS = {
     "events": [
         {"name": "a.cmdDisp.OpCodeDispatched", "id": 0x20},
         {"name": "a.cmdDisp.OpCodeCompleted", "id": 0x21},
+        {"name": "a.cmdDisp.OpCodeError", "id": 0x22},
         {"name": "a.b.Done", "id": 0x101},
         {"name": "a.fileUplink.FileReceived", "id": 0x102},
         {"name": "a.b.Stored", "id": 0x103},
@@ -149,7 +150,9 @@ class FakeGds:
             answer = DEFINITIONS[path.split("/")[0]]
         elif path == "records":
             kinds, after = query["kind"].split(","), int(query.get("after_seq", 0))
-            answer = {"records": [r for r in self.records if r["kind"] in kinds and int(r["seq"]) > after], "next": None}
+            before, only = int(query.get("before_seq", len(self.records) + 1)), query.get("id")
+            answer = {"records": [r for r in self.records if r["kind"] in kinds and after < int(r["seq"]) < before
+                                  and only in (None, str(r["id"]))], "next": None}
         elif path == "commands":
             try:
                 command = json.loads(body, parse_constant=refuse_constant)

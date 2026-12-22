@@ -30,6 +30,80 @@ Predicate = Callable[[Any], bool]
 Start = Union[int, Time, Predicate, str, None]
 
 
+_ENDED = (".OpCodeCompleted", ".OpCodeError", ".InvalidCommand")
+# `InvalidCommand`: the dispatcher knows no such opcode, and says nothing else of it.
+_BEGUN = (".OpCodeDispatched", ".InvalidCommand")
+# An event answers the send recorded after it within this long, in microseconds: the GDS records a send once
+# it is written to the link, and the flight software can have answered by then. Such an event is at most
+# `_RECORDS_BEFORE` records before its send.
+_RECORDED_AFTER, _RECORDS_BEFORE = 1_000_000, 1_000
+
+
+def _ground(record):
+    """The ground time of a record in microseconds, or `None`."""
+    try:
+        at = datetime.datetime.strptime(record["ground_time"], "%Y-%m-%dT%H:%M:%S.%fZ").replace(tzinfo=datetime.timezone.utc)
+    except (KeyError, TypeError, ValueError):
+        return None
+    return (at - datetime.datetime(1970, 1, 1, tzinfo=datetime.timezone.utc)) // datetime.timedelta(microseconds=1)
+
+
+def _opcode(record):
+    """The opcode an event of the command dispatcher names, or `None`. The argument was `Opcode` before F Prime 4."""
+    args = (record.get("body") or {}).get("args")
+    args = args if isinstance(args, dict) else {}
+    try:
+        return int(args.get("opcode", args.get("Opcode")))
+    except (TypeError, ValueError):
+        return None
+
+
+def _unanswered(sends, answers):
+    """How many of `sends` none of `answers` answered: each is (sequence number, ground time), in order.
+
+    An answer is of the oldest send that waits. One that finds none is of the next send when that one was
+    recorded within `_RECORDED_AFTER` of it, and of no send otherwise (something else sent the command)."""
+    waiting, early, answers = 0, None, list(answers)
+    for seq, sent in sends:
+        while answers and answers[0][0] < seq:
+            at = answers.pop(0)[1]
+            if waiting:
+                waiting -= 1
+            else:
+                early = at
+        if early is None or sent is None or sent - early > _RECORDED_AFTER:
+            waiting += 1
+        early = None
+    return max(waiting - len(answers), 0)
+
+
+class _answers(predicates.predicate):
+    """An event numbered after `after` whose name ends with one of `endings` and that names `opcode`."""
+
+    def __init__(self, opcode, endings, after):
+        self.opcode, self.endings, self.after = opcode, endings, after
+
+    def __call__(self, event):
+        return event.seq > self.after and str(event.name).endswith(self.endings) and _opcode(event.record) == self.opcode
+
+    def __str__(self):
+        return f"an event {' or '.join(self.endings)} of the opcode {self.opcode:#x} after the record {self.after}"
+
+
+class _is(predicates.event_predicate):
+    """The event `event`, when it satisfies `pred`."""
+
+    def __init__(self, event, pred):
+        super().__init__()
+        self.event, self.pred = event, pred
+
+    def __call__(self, event):
+        return event.seq == self.event.seq and self.pred(event)
+
+    def __str__(self):
+        return f"the record {self.event.seq}, and {self.pred}"
+
+
 class History:
     """Items of one type received by this client, ordered by flight time.
 
@@ -231,6 +305,7 @@ class TestApi:
         self.event_history = History(self._changed)
         self.telemetry_history = History(self._changed)
         self.command_history = History(self._changed, by_time=False)
+        self._answered: Dict[int, int] = {}  # by opcode: the record up to which every send of it is answered
         self._histories = {EventData: [self.event_history], ChData: [self.telemetry_history], CmdData: [self.command_history]}
         self.event_log_filter = self.get_event_pred()
         self.pipeline = Pipeline(self)
@@ -528,15 +603,55 @@ class TestApi:
         return search(items, start=start, timeout=timeout)
 
     def send_and_assert_command(self, command: Union[str, int], args: Optional[Sequence[Any]] = None, max_delay: Optional[float] = None, timeout: float = 5, events: Any = None, commander: str = "cmdDisp") -> List[EventData]:
-        """Send a command and assert its dispatch, the given events, then its completion, in order."""
+        """Send a command and assert its dispatch, the given events, then its completion, in order.
+
+        The events of the dispatcher name the opcode and not the send. The earlier sends of the command in
+        this run of the GDS that are not dispatched, or not ended, yet take the next of these events, in
+        order, and this send takes those after: a completion that comes late is the one of the earlier send."""
         opcode = self.translate_command_name(command)
-        dispatch = [self.get_event_pred(f"{commander}.OpCodeDispatched", [opcode, None])]
-        complete = [self.get_event_pred(f"{commander}.OpCodeCompleted", [opcode])]
-        results = self.send_and_assert_event(command, args, dispatch + list(events or []) + complete, timeout=timeout)
+        dispatch = self.get_event_pred(f"{commander}.OpCodeDispatched", [opcode, None])
+        complete = self.get_event_pred(f"{commander}.OpCodeCompleted", [opcode])
+        deadline = time.monotonic() + timeout
+        start, before = self.event_history.size(), self.client.cursor()
+        sent = int(self.send_command(command, args)["seq"])
+        ahead = self.__sends_ahead(opcode, before, sent)
+        if any(ahead):
+            # Of the events numbered since the send was asked: those of the earlier sends come first.
+            mine = []
+            for count, ending in zip(ahead, (_BEGUN, _ENDED)):
+                found = self.find_history_count(predicates.greater_than_or_equal_to(count + 1), self.event_history, _answers(opcode, ending, before), start, max(deadline - time.monotonic(), 0))
+                mine.append(sorted(found, key=History.time_key)[count:count + 1])
+            self.__assert_pred("Command outcome", predicates.equal_to(2), sum(map(len, mine)), f"checks if the events of this send came after those of {max(ahead)} earlier send(s) of the command")
+            dispatch, complete = _is(mine[0][0], dispatch), _is(mine[1][0], complete)
+        results = self.assert_event_sequence([dispatch] + list(events or []) + [complete], start=start, timeout=max(deadline - time.monotonic(), 0))
         if max_delay is not None:
             delay = results[-1].get_time() - results[0].get_time()
             assert delay < max_delay, f"The delay, {delay}, between the two events should be < {max_delay}"
         return results
+
+    def __sends_ahead(self, opcode, before, sent):
+        """How many sends of `opcode` before the one numbered `sent` are not dispatched, and not ended, yet.
+
+        `before` is the last record made before that send was asked: the events after it are in the history
+        of this search, those up to it are counted here from what the GDS stored."""
+        after = self._answered.get(opcode, 0)
+        sends = [r for r in self.client.records("fprime.command", after_seq=after, id=opcode, before_seq=sent + 1)
+                 if (r.get("body") or {}).get("outcome", "sent") == "sent"]
+        this = next((_ground(r) for r in sends if int(r["seq"]) == sent), None)
+        # One recorded with a later time, by a clock that was put back since, is not earlier.
+        sends = [(int(r["seq"]), _ground(r)) for r in sends
+                 if int(r["seq"]) < sent and (this is None or _ground(r) is None or _ground(r) <= this)]
+        if not sends:
+            self._answered[opcode] = max(after, before)
+            return 0, 0
+        stored = [r for r in self.client.records("fprime.event", after_seq=max(after, sends[0][0] - _RECORDS_BEFORE), before_seq=before + 1)
+                  if _opcode(r) == opcode]
+        ahead = tuple(_unanswered(sends, [(int(r["seq"]), _ground(r)) for r in stored if r["body"]["name"].endswith(ending)])
+                      for ending in (_BEGUN, _ENDED))
+        if not any(ahead):
+            # Every send up to `before` is answered: the next count begins there.
+            self._answered[opcode] = max(after, before)
+        return ahead
 
     # Telemetry.
 

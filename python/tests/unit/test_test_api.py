@@ -153,6 +153,59 @@ def test_a_failed_sequence_names_what_was_searched_and_what_was_found(gds, api):
     assert lines(failed)[2].startswith("not found: a.b.Mode (True IFF: x is a ChData object")
 
 
+def test_send_and_assert_command_leaves_a_late_completion_to_the_earlier_send(gds, api):
+    """The events name the opcode only: those of a send that was not answered yet are not those of the next."""
+    ended = lambda name, opcode=0x11: gds.event(f"a.cmdDisp.{name}", {"opcode": opcode, **({"port": 1} if name == "OpCodeDispatched" else {})})
+    api.send_command("a.b.RUN", [1])  # held on the way: nothing of it yet
+
+    def both(name, _args):
+        # What was held comes now: the first send completed, this one failed.
+        for event in ("OpCodeDispatched", "OpCodeCompleted", "OpCodeDispatched", "OpCodeError"):
+            ended(event)
+
+    gds.on_command = both
+    with pytest.raises(AssertionError):
+        api.send_and_assert_command("a.b.RUN", [2], timeout=0.3)
+    # Both are answered now: the next one is alone, and so is a send of another command.
+    completes(gds)
+    assert len(api.send_and_assert_command("a.b.RUN", [3])) == 2
+    # Two that wait, the first one dispatched already: this send has the second dispatch and the third outcome.
+    gds.on_command = lambda name, args: None
+    api.send_command("a.b.RUN", [4])
+    ended("OpCodeDispatched")
+    api.send_command("a.b.RUN", [5])
+    last = []
+
+    def all_three(name, _args):
+        ended("OpCodeCompleted")
+        ended("OpCodeDispatched")
+        ended("OpCodeDispatched")
+        ended("OpCodeCompleted", 0x10)
+        ended("OpCodeError")
+        last.append(ended("OpCodeCompleted"))
+
+    gds.on_command = all_three
+    results = api.send_and_assert_command("a.b.RUN", [6])
+    assert [item.seq for item in results] == [int(last[0]["seq"]) - 3, int(last[0]["seq"])]
+    completes(gds)
+    assert len(api.send_and_assert_command("a.cmdDisp.CMD_NO_OP")) == 2
+    assert len(api.send_and_assert_command("a.b.RUN")) == 2
+
+
+def test_outcomes_answer_the_sends_in_order():
+    from fprime_groundkit.test_api import _unanswered
+
+    second, hour = 1_000_000, 3_600_000_000
+    assert _unanswered([], [(1, 0)]) == 0
+    assert _unanswered([(1, 0), (2, second), (3, 2 * second)], []) == 3
+    assert _unanswered([(1, 0), (2, second), (3, 2 * second)], [(4, hour), (5, hour)]) == 1
+    # An answer with no send to answer is not kept for a later one, unless that one is recorded just after it.
+    assert _unanswered([(1, 0), (5, hour)], [(2, second), (3, 2 * second), (4, 3 * second)]) == 1
+    assert _unanswered([(3, second)], [(1, 0), (2, 0)]) == 0
+    assert _unanswered([(2, 1), (4, 3)], [(1, 0), (3, 2)]) == 0
+    assert _unanswered([(2, None)], [(1, None)]) == 1
+
+
 def test_send_and_await_event_and_telemetry(gds, api):
     gds.on_command = lambda name, args: (gds.channel("a.b.Count", 5), gds.event("a.b.Done", {"code": 1}))
     assert api.send_and_await_event("a.b.RUN", events="a.b.Done").get_args() == [1]

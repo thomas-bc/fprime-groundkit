@@ -464,6 +464,12 @@ First version.
   wait for `RxFileTransferCompleted` when the GDS transfers files by CFDP (they raised `KeyError` for `FileReceived`).
   They follow their own uplink, and return `False` as soon as it ends without being `finished` (they returned
   `True` at the receipt of any file, and waited the whole time for one that had failed).
+- `fprime_groundkit`: `TestApi.send_and_assert_command` no longer passes on the late `OpCodeDispatched` and
+  `OpCodeCompleted` of an earlier send of the command when its own send fails. The earlier sends of the command in
+  the run that are not dispatched, or not ended, yet take the next of these events, in order, as
+  `command-send --wait` counts; a send that is never answered holds back the later ones until the GDS is started
+  again. The `send_and_await_*` helpers and `send_and_assert_event`, `send_and_assert_telemetry` are unchanged:
+  they search what the test asks for, which names no send.
 - `fprime_groundkit`, `TestApi`: `await_file_downlink` called again for a name waits for a second downlink and
   returns its content (it returned the first file at once). A subhistory filter that raises is written to the
   test log and the item still reaches the other histories. After `teardown()` a search raises `RuntimeError`
