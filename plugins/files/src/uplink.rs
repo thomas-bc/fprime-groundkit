@@ -77,6 +77,12 @@ pub(crate) fn names(file: &str, destination: &str) -> bool {
     file == destination || (kept.len() >= CUT && destination.starts_with(kept))
 }
 
+/// Whether the events of the flight software cannot tell the two destinations apart.
+fn same_in_events(one: &str, other: &str) -> bool {
+    let cut = |name: &str| name.as_bytes()[..name.len().min(CUT)].to_vec();
+    one == other || (one.len() >= CUT && cut(one) == cut(other))
+}
+
 pub(crate) struct UplinkHandler {
     pub shared: Arc<Shared>,
     pub options: Options,
@@ -141,7 +147,14 @@ impl Handler for UplinkHandler {
                 // CFDP: the flight software has no room yet for one more transaction; the queue waits.
                 let held = self.ended.len() == CFDP_HELD && self.ended[CFDP_HELD - 1].elapsed() < CFDP_HOLD;
                 let paused = state.paused || !connected || held;
-                state.uplinks.iter_mut().find(|t| t.state == TransferState::Queued && !paused).map(|t| {
+                // File packets: the events name the destination only, so the next file waits while the outcome
+                // of one for the same destination is awaited (`CONFIRM` at most); the order of the queue is kept.
+                let awaited = |t: &Transfer| {
+                    self.options.cfdp.is_none()
+                        && self.unconfirmed.iter().any(|u| same_in_events(&u.destination, &t.destination))
+                };
+                let next = state.uplinks.iter_mut().find(|t| t.state == TransferState::Queued && !paused);
+                next.filter(|t| !awaited(t)).map(|t| {
                     t.state = TransferState::Transferring;
                     t.started = Transfer::now();
                     t.clone()
@@ -443,6 +456,8 @@ mod tests {
         assert!(super::names(&format!("n9-ab{}\u{fffd}", "\u{e9}".repeat(17)), &long));
         assert!(!super::names("n9", &long));
         assert!(!super::names("other.bin", "a.bin") && super::names("a.bin", "a.bin"));
+        assert!(super::same_in_events("a.bin", "a.bin") && !super::same_in_events("a.bin", "a.bin2"));
+        assert!(super::same_in_events(&long, &format!("{long}2")) && !super::same_in_events(&long, "a.bin"));
         let to = "/dir/up.bin";
         let received = event("f.fileUplink.FileReceived", "ACTIVITY_HI", json!({"fileName": to}));
         assert_eq!(seen(&received, to), Some(Seen::Received));
