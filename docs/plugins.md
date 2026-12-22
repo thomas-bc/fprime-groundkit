@@ -27,7 +27,8 @@ tokio = { version = "1", features = ["net", "io-util", "macros", "rt-multi-threa
 
 The second line is for a project that names something of a stock plugin, as the decoder below does. The crates are
 not on crates.io; a tag is a [release](https://github.com/thomas-bc/fprime-groundkit/releases), and
-`rev = "<commit>"` in its place takes any commit. Until the first release there is no tag `v0.1.0` and Cargo
+`rev = "<commit>"` in its place takes any commit, and `path = "<checkout>/crates/groundkit"` a checkout on this
+machine. Until the first release there is no tag `v0.1.0` and Cargo
 refuses these lines (`failed to find tag`): write `rev = "<commit>"` with a commit of `main`. Every `groundkit` and
 `groundkit-*` line has the same tag: with two, Cargo builds two versions of
 `groundkit-core`, and a plugin of one is not a plugin of the other. The Python client of the same version is in the
@@ -207,6 +208,20 @@ still runs, kills the flight application when it still runs and says how many re
 A handler that reads slower than records arrive is given the stored records it missed again. Records of a
 transient kind are not stored: those it missed are lost to it, which the status says (a warning and the
 counter `subscriber_lagged`).
+
+A handler may publish a record of a stock kind. A channel computed on the ground from another one (what a
+data handler plugin of the Python GDS does) is a handler that subscribes to `fprime.channel`, keeps the records
+whose `body["name"]` is the source channel, and publishes an `fprime.channel` record of its own:
+
+- `id`: the identifier of the derived channel. The Channels tab shows under a channel the latest record with
+  its identifier.
+- `body`: `name` (the qualified name of the derived channel, which the Charts tab and `fprime-gk channels` read),
+  `value` (the value as JSON) and `display_text` (the text shown when the channel has a format).
+- `flight_time`: the one of the source record, so that both have the same time.
+
+The page lists the channels of the dictionary: give the derived channel a definition in a dictionary of its
+own and merge it into the one of the flight software with `fprime-gk merge-dictionary --permissive`, then run with
+the merged dictionary. `fprime-gk channels --json` prints the records of the stock channels to compare with.
 
 ## A route
 
@@ -401,6 +416,8 @@ impl Frame for StationFramer {
   `Deframed::Packet { bytes, meta }` for each unit and `Deframed::Discarded { bytes, reason }` for what it
   skips; discarded bytes are recorded as `raw.discarded`.
 - `meta` is how a layer tells decoders what it knows (a station number, an application identifier).
+- For a frame that ends with the CRC-32 of the F Prime frame, `groundkit::core::crc32(bytes)` computes it (the
+  one of zlib). It is outside the prelude ([What is stable](#what-is-stable)).
 - A profile is a name and a list of layer names. A project that wraps the stock framing registers its layer and
   a profile naming the stock layers beside it; it re-implements nothing. `--framing station-fprime` selects it.
 

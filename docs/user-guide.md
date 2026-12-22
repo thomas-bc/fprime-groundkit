@@ -714,7 +714,7 @@ plugins, minus those it does not want, plus its own. Nothing is loaded at run ti
 ```toml
 # Cargo.toml of the project
 [dependencies]
-fprime-gk = { path = "../fprime-gds/crates/groundkit" }
+groundkit = { path = "../fprime-groundkit/crates/groundkit" }
 ```
 
 ```rust
