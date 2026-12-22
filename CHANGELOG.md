@@ -238,6 +238,9 @@ First version.
   when the GDS does not answer the opening of the stream within 30 s (they waited for ever), and say what the
   GDS answered when it refuses the stream: the `--allow-host` to give, or that too many streams are open
   (was `HTTP error: 403 Forbidden`).
+- The reason of a refused stream is printed also when the answer comes in two parts, the head and then the
+  body, as behind a proxy: `repl`, `tui` and the tools that follow records printed `404 Not Found: no message`.
+  The rest of the body is read for 2 s and 64 KiB at most.
 - `files upload` and `file-uplink` give the GDS, besides the 30 s of any request, the time it gives the body:
   30 s and then 8 KiB a second (the request was cut after 30 s in all).
 - An error answer with no message of the API (a proxy, a server that is no GDS) is reported by its status:

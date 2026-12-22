@@ -223,14 +223,115 @@ impl Client {
         let from = after.map(|seq| format!("&after_seq={seq}")).unwrap_or_default();
         let url = format!("{}/stream?kind={kinds}{from}", self.base.replacen("http", "ws", 1));
         let no_stream = format!("no stream at {url}");
-        match tokio::time::timeout(self.wait, tokio_tungstenite::connect_async(&url)).await {
-            Ok(Ok((socket, _))) => Ok(Stream(socket)),
-            Ok(Err(Error::Http(refused))) => {
-                Err(refusal(refused.status(), refused.body().as_deref().unwrap_or_default()))
-            }
-            Ok(Err(e)) => Err(protocol(&no_stream, e)),
+        match tokio::time::timeout(self.wait, async { open(&url, connected(&url).await?).await }).await {
+            Ok(Ok(socket)) => Ok(Stream(socket)),
+            Ok(Err(Refused::Answer(error))) => Err(error),
+            Ok(Err(Refused::Stream(e))) => Err(protocol(&no_stream, e)),
             Err(_) => Err(protocol(&no_stream, format!("the GDS did not answer within {:?}", self.wait))),
         }
+    }
+}
+
+/// Why a stream did not open: the error answer of the GDS, or no answer of a stream.
+enum Refused {
+    Answer(ClientError),
+    Stream(Error),
+}
+
+/// The most that is read of the body of a refusal, and how long the part that came after the head is waited for.
+const REFUSAL_BYTES: usize = 64 * 1024;
+const REFUSAL_WAIT: Duration = Duration::from_secs(2);
+
+/// The connection a stream at `url` is asked on.
+async fn connected(url: &str) -> Result<tokio::net::TcpStream, Refused> {
+    use tokio_tungstenite::tungstenite::{client::IntoClientRequest, error::UrlError};
+    let request = url.into_client_request().map_err(Refused::Stream)?;
+    let uri = request.uri();
+    let port = match uri.scheme_str() {
+        Some("ws") => uri.port_u16().unwrap_or(80),
+        Some("wss") => return Err(Refused::Stream(Error::Url(UrlError::TlsFeatureNotEnabled))),
+        _ => return Err(Refused::Stream(Error::Url(UrlError::UnsupportedUrlScheme))),
+    };
+    let host = uri.host().ok_or(Refused::Stream(Error::Url(UrlError::NoHostName)))?;
+    let host = host.strip_prefix('[').and_then(|host| host.strip_suffix(']')).unwrap_or(host);
+    tokio::net::TcpStream::connect((host, port)).await.map_err(|e| Refused::Stream(Error::Io(e)))
+}
+
+/// Asks for the stream at `url` on `io`. A refusal is read whole: the handshake keeps of its body the bytes
+/// that came with the head, and a proxy, or a server that writes twice, sends the rest after. What is read
+/// of it is bounded in size and in time; a body that stays short is the answer without a message.
+async fn open<S>(url: &str, io: S) -> Result<tokio_tungstenite::WebSocketStream<Shared<S>>, Refused>
+where
+    S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin,
+{
+    use tokio::io::AsyncReadExt;
+    let io = Shared(std::sync::Arc::new(std::sync::Mutex::new(io)));
+    let mut rest = Shared(io.0.clone());
+    let refused = match tokio_tungstenite::client_async(url, io).await {
+        Ok((socket, _)) => return Ok(socket),
+        Err(Error::Http(refused)) => refused,
+        Err(e) => return Err(Refused::Stream(e)),
+    };
+    let mut body = refused.body().clone().unwrap_or_default();
+    let length = refused.headers().get("content-length").and_then(|length| length.to_str().ok()?.parse::<usize>().ok());
+    let whole = |body: &[u8]| match length {
+        Some(length) => body.len() >= length.min(REFUSAL_BYTES),
+        // No length: until the body is the JSON of an answer, the connection ends, or the limit.
+        None => body.len() >= REFUSAL_BYTES || serde_json::from_slice::<Value>(body).is_ok(),
+    };
+    let read = async {
+        let mut part = [0u8; 4096];
+        while !whole(&body) {
+            match rest.read(&mut part).await {
+                Ok(0) | Err(_) => break,
+                Ok(count) => body.extend_from_slice(&part[..count]),
+            }
+        }
+    };
+    let _ = tokio::time::timeout(REFUSAL_WAIT, read).await;
+    Err(Refused::Answer(refusal(refused.status(), &body)))
+}
+
+/// A connection that two hold: the stream, and `open`, which reads from it what a refusal left unread.
+struct Shared<S>(std::sync::Arc<std::sync::Mutex<S>>);
+
+impl<S: Unpin> Shared<S> {
+    fn with<T>(&self, poll: impl FnOnce(std::pin::Pin<&mut S>) -> T) -> T {
+        poll(std::pin::Pin::new(&mut *self.0.lock().unwrap_or_else(|e| e.into_inner())))
+    }
+}
+
+impl<S: tokio::io::AsyncRead + Unpin> tokio::io::AsyncRead for Shared<S> {
+    fn poll_read(
+        self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+        buf: &mut tokio::io::ReadBuf<'_>,
+    ) -> std::task::Poll<std::io::Result<()>> {
+        self.with(|io| io.poll_read(cx, buf))
+    }
+}
+
+impl<S: tokio::io::AsyncWrite + Unpin> tokio::io::AsyncWrite for Shared<S> {
+    fn poll_write(
+        self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+        buf: &[u8],
+    ) -> std::task::Poll<std::io::Result<usize>> {
+        self.with(|io| io.poll_write(cx, buf))
+    }
+
+    fn poll_flush(
+        self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<std::io::Result<()>> {
+        self.with(|io| io.poll_flush(cx))
+    }
+
+    fn poll_shutdown(
+        self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<std::io::Result<()>> {
+        self.with(|io| io.poll_shutdown(cx))
     }
 }
 
@@ -248,7 +349,7 @@ pub enum StreamMessage {
     Lagged(Option<u64>),
 }
 
-pub struct Stream(tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>);
+pub struct Stream(tokio_tungstenite::WebSocketStream<Shared<tokio::net::TcpStream>>);
 
 impl Stream {
     /// The next message; an error when the stream ended.
@@ -410,6 +511,67 @@ mod tests {
         let Err(stream) = api.stream("fprime.event", None).await else { panic!("the stream opened") };
         assert_eq!(stream.to_string(), format!("503 Service Unavailable: {full}"));
         assert!(matches!(groundkit_core::Error::from(stream), groundkit_core::Error::Server(_)));
+    }
+
+    /// The answer of a refusal as a proxy passes it on, or a server that writes twice: the head, then the body.
+    /// The client is polled between the two, so it has read the head and nothing of the body.
+    #[tokio::test]
+    async fn a_refused_stream_whose_body_comes_after_the_head_says_what_the_gds_answered() {
+        use std::future::Future;
+        use tokio::io::AsyncWriteExt;
+        let body = r#"{"error": {"code": "not_found", "message": "no stream here"}}"#;
+        let head = |length: &str| format!("HTTP/1.1 404 Not Found\r\ncontent-type: application/json\r\n{length}\r\n");
+        let reason = |refused: Result<_, Refused>| match refused {
+            Err(Refused::Answer(error)) => error.to_string(),
+            Err(Refused::Stream(error)) => panic!("no answer was read: {error}"),
+            Ok(_) => panic!("the stream opened"),
+        };
+        // With the length of the body, and without it (the body ends as its JSON does; the connection stays).
+        for length in [format!("content-length: {}\r\n", body.len()), String::new()] {
+            let (ours, mut theirs) = tokio::io::duplex(4096);
+            theirs.write_all(head(&length).as_bytes()).await.unwrap();
+            let mut asking = std::pin::pin!(open("ws://gds/api/v1/stream", ours));
+            let mut context = std::task::Context::from_waker(std::task::Waker::noop());
+            if let std::task::Poll::Ready(early) = asking.as_mut().poll(&mut context) {
+                panic!("the body was not waited for: {}", reason(early));
+            }
+            let (first, second) = body.split_at(20);
+            theirs.write_all(first.as_bytes()).await.unwrap();
+            assert!(asking.as_mut().poll(&mut context).is_pending(), "half of the body was taken for the whole");
+            theirs.write_all(second.as_bytes()).await.unwrap();
+            assert_eq!(reason(asking.await), "no stream here");
+        }
+    }
+
+    /// The wait for the rest of a refusal is bounded: in size, and in time (the clock of the test is advanced).
+    #[tokio::test(start_paused = true)]
+    async fn the_body_of_a_refused_stream_is_read_within_a_size_and_a_time() {
+        use tokio::io::AsyncWriteExt;
+        let status = |refused: Result<_, Refused>| match refused {
+            Err(Refused::Answer(error)) => error.to_string(),
+            _ => panic!("no answer was read"),
+        };
+        // A body that never comes: the answer is the status, once the time is over.
+        let (ours, mut theirs) = tokio::io::duplex(4096);
+        theirs.write_all(b"HTTP/1.1 404 Not Found\r\ncontent-length: 61\r\n\r\n").await.unwrap();
+        let before = tokio::time::Instant::now();
+        assert_eq!(status(open("ws://gds/api/v1/stream", ours).await), "404 Not Found: no message");
+        assert_eq!(before.elapsed(), REFUSAL_WAIT);
+        // A body without end: no more than the limit is read of it.
+        let (ours, mut theirs) = tokio::io::duplex(4096);
+        theirs.write_all(b"HTTP/1.1 502 Bad Gateway\r\n\r\n").await.unwrap();
+        let written = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let count = written.clone();
+        tokio::spawn(async move {
+            while theirs.write_all(&[b'x'; 1024]).await.is_ok() {
+                count.fetch_add(1024, std::sync::atomic::Ordering::SeqCst);
+            }
+        });
+        let before = tokio::time::Instant::now();
+        assert_eq!(status(open("ws://gds/api/v1/stream", ours).await), "502 Bad Gateway: no message");
+        assert!(before.elapsed() < REFUSAL_WAIT, "the limit of size did not end the read");
+        let written = written.load(std::sync::atomic::Ordering::SeqCst);
+        assert!(written <= REFUSAL_BYTES + 2 * 4096, "{written} bytes were taken");
     }
 
     #[tokio::test]
