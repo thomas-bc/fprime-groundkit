@@ -481,6 +481,63 @@ def test_a_stream_the_server_ends_is_opened_again_after_the_last_record_delivere
     assert page.evaluate("window.opened")[2] == "kind=fprime.file.downlink&after_seq=9"
 
 
+def test_a_stream_of_new_records_cut_before_its_first_record_is_opened_again_for_new_records(page, gds):
+    """`follow` without `afterSeq` is for what arrives from now on, as the light of the header. The GDS ends
+    what it replays on such a stream with `live` and `seq` "0": the page took 0 for the last record it had, and
+    a stream cut before a record came was opened again after 0, for every record stored."""
+    page.add_init_script("""
+        window.sockets = [];
+        window.live = 0;
+        const Real = window.WebSocket;
+        window.WebSocket = function (url) {
+            const socket = new Real(url);
+            socket.addEventListener("message", (m) => { window.live += JSON.parse(m.data).type === "live"; });
+            window.sockets.push(socket);
+            return socket;
+        };
+    """)
+    page.goto(gds.url)
+    page.wait_for_selector("body[data-ready=true]")
+    expect(page.locator("#data-flow")).to_have_attribute("data-flow", "off", timeout=20000)
+    page.evaluate("""() => { window.seen = [];
+        gds.records.follow({ kinds: ["fprime.event"] }, (records) => window.seen.push(...records.map((r) => r.seq))); }""")
+    first = page.evaluate("() => window.sockets.length")
+    # Each stream has said that what follows is live, then the network is cut; the GDS stays.
+    page.wait_for_function("() => window.live === window.sockets.length")
+    page.evaluate("() => window.sockets.forEach((socket) => socket.close())")
+    page.wait_for_function(f"() => window.sockets.length === {2 * first} && window.sockets.slice({first}).every((s) => s.readyState === 1)", timeout=20000)
+    opened = page.evaluate("() => window.sockets.map((s) => s.url.split('?')[1])")
+    new_only = sorted(query for query in opened[:first] if "after_seq" not in query)
+    assert "kind=fprime.event" in new_only and sorted(query for query in opened[first:] if "after_seq" not in query) == new_only, opened
+    newest = int(gds.client.status()["cursor"])
+    gds.link.sendall(event(gds.no_op["id"], MANY + 50))
+    page.wait_for_function(f"() => window.seen.includes('{newest + 1}')", timeout=10000)
+    assert page.evaluate("window.seen") == [str(newest + 1)], len(page.evaluate("window.seen"))
+
+
+def test_a_status_request_without_an_answer_does_not_replace_the_answers_that_came_after_it(page, gds):
+    """The status is asked every second and a request waits 3 s: the one that gets no answer ends after two
+    newer answers were shown. Its failure replaced them, and the header said the GDS was not answering."""
+    expect(page.locator("#gds-state .badge")).to_have_text("running")
+    page.evaluate("""() => { window.states = []; window.answers = 0;
+        new MutationObserver(() => window.states.push(document.querySelector("#gds-state .badge").textContent))
+            .observe(document.querySelector("#health"), { subtree: true, childList: true, characterData: true }); }""")
+    lost = []
+
+    def status(route):
+        if not lost:
+            lost.append(route)  # never answered: the page gives it up after 3 s
+            return
+        route.continue_()
+        page.evaluate("window.answers += 1")
+
+    page.route("**/api/v1/status", status)
+    page.wait_for_function("() => window.answers >= 6", timeout=20000)
+    page.unroute("**/api/v1/status")
+    states = page.evaluate("window.states")
+    assert "not answering" not in states, states
+
+
 def test_a_page_open_across_a_restart_without_a_shared_database_moves_to_the_new_run(browser, groundkit_bin, dictionary_kept, tmp_path):
     """Each run has its own database by default, so the run after a restart is run 1 again: the page kept
     the events of the run that was over as the live ones and dropped those of the new run."""

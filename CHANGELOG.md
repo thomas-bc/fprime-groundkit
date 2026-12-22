@@ -156,6 +156,10 @@ First version.
 - The status bar names `Last record` what it named `Records` (the last sequence number the GDS gave, over all
   the runs of the database, not a count of the run), and its items read `unknown` while the GDS does not
   answer: the peer, `Storage ok`, the run and the counts of the last answer stayed as if current.
+- A stream of new records only that is cut before its first record is opened again for new records only:
+  the page asked for every record stored, and the light of the header said data was arriving.
+- A status request without an answer no longer replaces the answers of the requests sent after it: the
+  header said `not answering` for a second while the GDS answered.
 - Channels marks a sample older than a minute as stale; its checkbox `Show the last sample received`
   replaces the setting of Advanced.
 - `Clear All` of the problems of Advanced is kept for the run it was made in: it no longer hides the
