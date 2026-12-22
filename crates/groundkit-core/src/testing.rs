@@ -23,6 +23,8 @@ pub enum Fault {
     Hang,
     /// `append` panics.
     Panic,
+    /// `query`, `latest`, `runs` and `dictionary` do not return until the fault is changed; `append` stores.
+    ReadsHang,
 }
 
 /// A memory storage whose `append` fails, hangs or panics when the test says so: the double
@@ -42,6 +44,13 @@ impl FaultyStorage {
     pub fn set(&self, fault: Fault) {
         self.fault.send_replace(fault);
     }
+
+    /// Returns once the fault is not `ReadsHang`.
+    async fn read(&self) -> Result<()> {
+        let mut fault = self.fault.subscribe();
+        fault.wait_for(|fault| *fault != Fault::ReadsHang).await.map_err(|_| Error::storage("storage dropped"))?;
+        Ok(())
+    }
 }
 
 #[async_trait]
@@ -54,7 +63,7 @@ impl Storage for FaultyStorage {
         loop {
             let now = *fault.borrow_and_update();
             match now {
-                Fault::None => return self.inner.append(batch).await,
+                Fault::None | Fault::ReadsHang => return self.inner.append(batch).await,
                 Fault::Fail if batch.is_empty() => return Ok(()),
                 Fault::Fail => return Err(Error::storage("disk full")),
                 Fault::FailKind(kind) if batch.iter().any(|r| r.kind == kind) => {
@@ -67,15 +76,19 @@ impl Storage for FaultyStorage {
         }
     }
     async fn dictionary(&self, run: u32) -> Result<Option<Vec<u8>>> {
+        self.read().await?;
         self.inner.dictionary(run).await
     }
     async fn query(&self, q: &Query) -> Result<Page> {
+        self.read().await?;
         self.inner.query(q).await
     }
     async fn latest(&self, q: &Query) -> Result<Page> {
+        self.read().await?;
         self.inner.latest(q).await
     }
     async fn runs(&self) -> Result<Vec<RunInfo>> {
+        self.read().await?;
         self.inner.runs().await
     }
     async fn close(&self) -> Result<()> {

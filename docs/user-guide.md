@@ -761,6 +761,10 @@ About the database:
   that reads stored records answers 503 `storage_failed`. `events` and `channels` that were following go on;
   one started then ends with that 503, with or without `--history`, since it asks for the records after the
   last one it knows. The files are left as they are.
+- A request that reads stored records waits 10 s at most for storage. While the file system of the database
+  takes no write (frozen, a network mount that hangs), such a request answers 503 `storage_failed` after
+  that time, `events` and `channels` end with the error, and the status, commanding and the streams of new
+  records go on.
 - When the database file alone is no longer at its path and its write-ahead log still is, the log would be
   applied to whatever database is put there. The GDS renames `<file>-wal` and `<file>-shm` to
   `<file>.lost-run-<run>-wal` and `<file>.lost-run-<run>-shm`, deletes nothing, names them in the storage

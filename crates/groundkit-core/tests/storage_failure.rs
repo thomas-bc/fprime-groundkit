@@ -354,3 +354,45 @@ async fn an_uplink_over_a_read_only_pipeline_refuses_as_a_replay() {
     assert_eq!(refused, groundkit_core::SendError::ReadOnly);
     assert!(refused.to_string().contains("replays a stored run"), "{refused}");
 }
+
+/// A storage that does not answer a read (SQLite on a file system that takes no write) holds no request:
+/// each read is refused as a storage failure after `READ_LIMIT`, however many were asked, the records go on
+/// being stored and delivered, and a read is answered again once storage returns.
+#[tokio::test(start_paused = true)]
+async fn a_read_that_storage_does_not_answer_is_refused_after_a_bounded_wait() {
+    let (storage, records, _status) = start().await;
+    assert_eq!(publish(&records, 1).await, 1);
+    records.flush().await;
+    storage.set(Fault::ReadsHang);
+
+    let (asked, limit) = (tokio::time::Instant::now(), Duration::from_secs(10));
+    let refused = |answer: Error| {
+        assert!(matches!(answer, Error::Storage(_)), "{answer:?}");
+        assert_eq!(answer.to_string(), "storage did not answer the read in 10 s");
+    };
+    refused(records.query(Query::default()).await.expect_err("a query"));
+    assert_eq!(asked.elapsed(), limit);
+    refused(records.latest(Query::default()).await.expect_err("the latest"));
+    refused(records.runs().await.expect_err("the runs"));
+    refused(records.dictionary(1).await.map(|_| ()).expect_err("the dictionary"));
+    // More reads than run at once: each is refused after the same wait, none waits for the ones before it.
+    let asked = tokio::time::Instant::now();
+    let many: Vec<_> = (0..40)
+        .map(|_| {
+            let records = records.clone();
+            tokio::spawn(async move { records.query(Query::default()).await })
+        })
+        .collect();
+    for answer in many {
+        refused(answer.await.unwrap().expect_err("one of many queries"));
+    }
+    assert_eq!(asked.elapsed(), limit);
+
+    let mut live = records.subscribe(Filter::default(), None);
+    assert_eq!(publish(&records, 2).await, 2);
+    assert!(live.next().await.unwrap().stored);
+
+    storage.set(Fault::None);
+    let page = records.query(Query::default()).await.unwrap();
+    assert_eq!(page.records.iter().map(|r| r.seq).collect::<Vec<_>>(), [1, 2]);
+}
