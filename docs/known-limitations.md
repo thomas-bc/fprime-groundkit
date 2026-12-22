@@ -34,7 +34,7 @@ What `fprime-gk` 0.1.0 does not do. Differences from the Python GDS that are del
   against `Ref`, 35 events were stored in 20 s of about 540, and about 140 records were lost at the stop.
 - A second Ctrl-C does not shorten the stop.
 - The deadline of a command (`?deadline=`, 10 s) counts from when the GDS reads the request: a GDS process
-  that is stopped (`SIGSTOP`, a suspended machine) before it reads a command sends it when it goes on.
+  that is stopped (`SIGSTOP`, a suspended machine) before it reads a command may still send it when it goes on.
   `send-raw` (`POST /raw`) and the packets of a file uplink have no deadline.
 - An application that ends by itself while the GDS runs (a script that starts the flight software and does
   not wait for it) is no longer stopped with the GDS: what it started keeps running.
