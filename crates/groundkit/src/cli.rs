@@ -123,11 +123,11 @@ pub fn run(builder: &GdsBuilder, args: Vec<OsString>) -> Result<ExitCode> {
     config.check_plugins(&registry)?;
     match name {
         "run" => {
-            let app = deployment(sub, &mut config)?;
+            let app = deployment(&matches, sub, &mut config)?;
             serve(registry, config, app, sub.get_flag("open"))
         }
         "check" => {
-            let app = deployment(sub, &mut config)?;
+            let app = deployment(&matches, sub, &mut config)?;
             check(&registry, &config, app.as_deref())
         }
         _ => {
@@ -152,10 +152,12 @@ pub fn run(builder: &GdsBuilder, args: Vec<OsString>) -> Result<ExitCode> {
 
 /// What `--deployment`, `--app` and `--no-app` of `run` and `check` name: the dictionary goes to the
 /// configuration unless one is given, the application to start is returned.
-fn deployment(sub: &ArgMatches, config: &mut Config) -> Result<Option<PathBuf>> {
+fn deployment(matches: &ArgMatches, sub: &ArgMatches, config: &mut Config) -> Result<Option<PathBuf>> {
     let mut app = sub.get_one::<String>("app").map(PathBuf::from);
+    let mut found = None;
     if let Some(directory) = sub.get_one::<String>("deployment") {
         let deployment = Deployment::find(Path::new(directory))?;
+        found = Some(deployment.root().to_path_buf());
         if config.dictionary == Path::new("") {
             config.dictionary = deployment.dictionary()?;
         }
@@ -163,7 +165,40 @@ fn deployment(sub: &ArgMatches, config: &mut Config) -> Result<Option<PathBuf>> 
             app = Some(deployment.app()?);
         }
     }
+    gds_yml_notice(matches, sub, config, found.as_deref());
     Ok(app)
+}
+
+/// Say that the `fprime-gds.yml` of the project is not read, and what does the same (CLI-8).
+fn gds_yml_notice(matches: &ArgMatches, sub: &ArgMatches, config: &Config, deployment: Option<&Path>) {
+    use clap::parser::ValueSource;
+    if matches!(sub.try_get_one::<String>("replay"), Ok(Some(_))) {
+        return;
+    }
+    let Some(file) = std::env::current_dir().ok().and_then(|here| crate::gds_yml::find(&here, deployment)) else {
+        return;
+    };
+    let default = Config::default();
+    let typed = |name: &str| {
+        [matches, sub].iter().any(|m| {
+            matches!(m.try_contains_id(name), Ok(true)) && m.value_source(name) == Some(ValueSource::CommandLine)
+        })
+    };
+    // On the command line or in the configuration file.
+    let given = |name: &str| match name {
+        _ if typed(name) => true,
+        "comm" => config.comm != default.comm,
+        "framing" => config.framing != default.framing || !config.framing_layers.is_empty(),
+        "no-app" => typed("app") || !typed("deployment"),
+        _ => config.plugins.iter().any(|(plugin, options)| {
+            name.strip_prefix(plugin.as_str())
+                .and_then(|rest| rest.strip_prefix('-'))
+                .is_some_and(|o| options.get(o).is_some())
+        }),
+    };
+    if let Some(notice) = crate::gds_yml::notice(&file, &given) {
+        groundkit_core::err!("{notice}");
+    }
 }
 
 /// The directory the flight application runs in: the one `fprime-gk` is started from.

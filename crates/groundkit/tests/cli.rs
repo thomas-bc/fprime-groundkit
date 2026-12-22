@@ -109,6 +109,73 @@ fn check_finds_the_dictionary_and_the_application_of_a_deployment() {
     assert!(!output.status.success() && stderr.contains("--deployment nowhere: no deployment"), "{stderr}");
 }
 
+/// A project that comes from the Python GDS has options in `fprime-gds.yml`: `run` and `check` say that the
+/// file is not read and what does the same for its keys of the link, in one line, and do not apply it (CLI-8).
+#[test]
+fn the_fprime_gds_yml_of_a_project_is_named_as_not_read_with_the_options_that_do_the_same() {
+    let dir = scratch("gds-yml").canonicalize().unwrap();
+    let deployment = dir.join("build-artifacts/Linux/Project_Demo");
+    for part in ["dict", "bin"] {
+        std::fs::create_dir_all(deployment.join(part)).unwrap();
+    }
+    std::fs::copy(DICTIONARY, deployment.join("dict/DemoTopologyDictionary.json")).unwrap();
+    std::fs::write(deployment.join("bin/Demo"), "").unwrap();
+    let source = dir.join("Project/Demo");
+    std::fs::create_dir_all(&source).unwrap();
+    let notice = |args: &[&str], from: &std::path::Path| {
+        let (output, stdout, stderr) = fprime_gk(&[&["check"], args].concat(), from);
+        assert!(output.status.success(), "{stderr}");
+        // Nothing of the file is applied.
+        assert!(stdout.contains("adapter: tcp-server") && stdout.contains("--comm-tcp-address = 127.0.0.1:50000"));
+        stderr
+    };
+    let here = ["--deployment", "."];
+
+    // No such file: nothing is said.
+    assert_eq!(notice(&here, &dir), "");
+
+    let file = source.join("fprime-gds.yml");
+    let yml = "# Options of the GDS\ncommand-line-options:\n  ip-client:\n  ip-port: 50055 # not the default\n  \
+               no-app:\n  framing-selection: fprime\n  no-zmq:\n  my-plugin-option: 3\n  communication-selection: ip\n";
+    std::fs::write(&file, yml).unwrap();
+    let first = format!("notice: {} is not read; the same with fprime-gk:", file.display());
+    let all = format!("{first} --comm tcp-client --comm-tcp-address 127.0.0.1:50055 --no-app --framing fprime\n");
+    // Found from the project, from the deployment that was built and from the directory of the file.
+    assert_eq!(notice(&here, &dir), all);
+    assert_eq!(notice(&["--deployment", deployment.to_str().unwrap()], &std::env::temp_dir()), all);
+    let dictionary = deployment.join("dict/DemoTopologyDictionary.json");
+    let line = notice(&["-d", dictionary.to_str().unwrap()], &source);
+    assert_eq!(line, all.replace(" --no-app", ""), "nothing is started without --deployment");
+
+    // An equivalent that is given is not named again.
+    let (output, _, stderr) = fprime_gk(
+        &["check", "--deployment", ".", "--no-app", "--comm", "tcp-client", "--comm-tcp-address", "127.0.0.1:50055"],
+        &dir,
+    );
+    assert!(output.status.success(), "{stderr}");
+    assert_eq!(stderr, format!("{first} --framing fprime\n"));
+
+    // `run` says it as `check` does, before anything is started.
+    let (output, _, stderr) = fprime_gk(&["run", "--deployment", ".", "--no-app", "--comm", "none-such"], &dir);
+    assert!(!output.status.success() && stderr.starts_with(&first) && stderr.contains("unknown adapter"), "{stderr}");
+
+    // Every equivalent given, in a configuration file of fprime-gk: nothing is said.
+    let config = "comm = \"tcp-client\"\nframing = \"fprime\"\n[plugins.comm-tcp]\naddress = \"127.0.0.1:50055\"\n";
+    std::fs::write(dir.join("fprime-gk.toml"), config).unwrap();
+    let (output, stdout, stderr) = fprime_gk(&["check", "--deployment", ".", "--no-app"], &dir);
+    assert!(output.status.success() && stdout.contains("adapter: tcp-client"), "{stdout}{stderr}");
+    assert_eq!(stderr, "configuration: fprime-gk.toml\n");
+    std::fs::remove_file(dir.join("fprime-gk.toml")).unwrap();
+
+    // The file of the working directory is the one the Python GDS reads; one without a key of the link
+    // says nothing.
+    std::fs::write(dir.join("fprime-gds.yml"), "command-line-options:\n  uart-device: /dev/ttyUSB0\n").unwrap();
+    let line = format!("notice: {} is not read; the same with fprime-gk:", dir.join("fprime-gds.yml").display());
+    assert_eq!(notice(&here, &dir), format!("{line} --comm-uart-device /dev/ttyUSB0\n"));
+    std::fs::write(dir.join("fprime-gds.yml"), "command-line-options:\n  my-plugin-option: 3\n").unwrap();
+    assert_eq!(notice(&here, &dir), "");
+}
+
 /// `-d` is `--dictionary` wherever a dictionary is taken, and stays the destination of `files upload`.
 #[test]
 fn the_short_form_of_dictionary_is_d_on_every_subcommand_that_takes_one() {

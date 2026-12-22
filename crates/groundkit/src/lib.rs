@@ -9,6 +9,7 @@
 //! A project binary lists its plugins here; nothing is loaded at run time (CUS-1).
 
 mod cli;
+mod gds_yml;
 mod launch;
 
 use groundkit_core::{Decoder, Error, Plugin, Registry, Result};
