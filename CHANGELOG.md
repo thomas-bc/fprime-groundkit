@@ -11,6 +11,8 @@ First version.
 - `fprime-gk run`: one process holding the flight link, the storage, the HTTP API and the page.
 - A stop that is not finished 5 s after the signal ends the process all the same (plugin code that blocks,
   a storage that is slow): the flight application is killed and the records not written are counted in the log.
+- A signal that comes while the GDS starts, up to the line `listening on`, stops it in order once the
+  start is done: it was not seen, and 5 s later the process ended with status 1 and the application killed.
 - A standard error that is not read (a full pipe, a terminal stopped with Ctrl-S) no longer holds the GDS nor
   its stop: 10,000 lines of the log wait for the reader, the next ones are dropped. The log says how many, and
   `GET /status` has a warning and the counter `log_lines_dropped`.

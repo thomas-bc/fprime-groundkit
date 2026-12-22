@@ -674,6 +674,34 @@ fn a_read_only_gds_refuses_a_flight_application() {
     assert!(output.status.success() && stdout.contains("application: none"), "{stdout}{stderr}");
 }
 
+/// LNK-14: a signal that comes while the GDS starts, here as it says that it listens, stops it as any
+/// other does: status 0, without the wait of a stop that hangs, the file alone being the database.
+#[test]
+fn a_signal_as_the_gds_says_it_listens_stops_it() {
+    use std::io::{BufRead, BufReader};
+    let dir = scratch("signal-at-start");
+    let run = ["run", "--dictionary", DICTIONARY, "--bind", "127.0.0.1:0", "--comm-tcp-address", "127.0.0.1:0"];
+    let mut server = Command::new(env!("CARGO_BIN_EXE_fprime-gk"))
+        .args(run)
+        .args(["--database", "kept.db", "--no-page"])
+        .current_dir(&dir)
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut lines = BufReader::new(server.stderr.take().unwrap()).lines().map(Result::unwrap);
+    lines.find(|line| line.starts_with("listening on http://")).expect("the server started");
+    let pid = rustix::process::Pid::from_raw(server.id() as i32).unwrap();
+    rustix::process::kill_process(pid, rustix::process::Signal::TERM).unwrap();
+    let rest: Vec<String> = lines.collect();
+    let status = server.wait().unwrap();
+    let mut left: Vec<_> = std::fs::read_dir(&dir).unwrap().map(|entry| entry.unwrap().file_name()).collect();
+    left.sort();
+    assert!(
+        status.success() && left == ["kept.db", "logs"],
+        "{status}; left: {left:?}; the log after the signal: {rest:?}"
+    );
+}
+
 /// SEC-11: an address that is not a loopback one is said at start and in `/status`; the default is not.
 #[test]
 fn a_bind_address_other_machines_reach_is_warned_about_at_start_and_in_the_status() {
