@@ -317,17 +317,19 @@ redirects to, and nothing is sent again. Give `--url` the address of the GDS its
 | `fprime-gk commands` | List the commands of the dictionary. |
 | `fprime-gk command-send <name> --arguments ...` | Send a command. A refusal (unknown name, wrong argument, link down) prints the reason on the error output, followed for a known command by its arguments and description, and exits 1. `--dry-run` prints the packet and sends nothing. `--deadline <seconds>` (10 at most, the default) is how long the GDS may take to write the command to the link: past it the command is refused and not sent later. `--wait [seconds]` waits for the outcome, see below. |
 | `fprime-gk send-raw` | Send the bytes of `--hex-string` or `--bin-path` as one packet. Each group of `--hex-string` between spaces is a whole number of bytes (`"0x1 0x2"` is refused). `--bin-path` names a regular file of at most 256 MiB: a pipe or a device is refused, so is `/dev/stdin` unless it is redirected from a file. |
-| `fprime-gk file-uplink <file> <destination>` | Uplink a file and wait until the flight software confirms it. A file that is not there, a value the GDS refuses and an uplink that failed, was not confirmed or did not end in `--timeout` print the reason on the error output and exit 1; without a destination it is a wrong usage, exit 2. `--file-uplink-cooldown <seconds>` is the pause between two packets of this file; `--files-cooldown` of the GDS (0.05) otherwise. |
+| `fprime-gk file-uplink <file> <destination>` | Uplink a file and wait until the flight software confirms it. A file that is not there, a value the GDS refuses and an uplink that failed, was not confirmed, stopped progressing or did not end in `--timeout` print the reason on the error output and exit 1; without a destination it is a wrong usage, exit 2. `--file-uplink-cooldown <seconds>` is the pause between two packets of this file; `--files-cooldown` of the GDS (0.05) otherwise. |
 | `fprime-gk files` | `upload`, `queue`, `pause`, `resume`, `cancel`, `list`, `download`: the uplink queue and the downlinked files. |
 | `fprime-gk repl` | An interactive prompt: [repl.md](repl.md). |
 | `fprime-gk tui` | The same prompt on a screen of three panes: [tui.md](tui.md). |
 
 A command is named in full, as `fprime-gk commands` lists it (`Ref.cmdSeq.CS_RUN`); a name is never completed.
 
-`fprime-gk file-uplink` waits 60 s unless `--timeout <seconds>` says otherwise; `--no-wait` queues the file and
-returns at once. With the defaults (256 bytes per packet, 0.05 s between two packets) a file of about 290 kB or
-more takes longer than that: give a larger `--timeout`. When the wait ends the file is still in the queue and
-its uplink goes on; `fprime-gk files queue` shows it.
+`fprime-gk file-uplink` waits as long as the uplink progresses, whatever the size of the file; `--no-wait`
+queues the file and returns at once. The wait ends, exit 1, when nothing progressed for 60 s and the pause
+between two packets: no byte of the file sent, no change of its state and, while it waits behind others, no
+byte of a file before it. `--timeout <seconds>` is a limit on the whole wait instead, progress or not. In both
+cases the message says that the file is still queued, or still being sent: its uplink goes on, and
+`fprime-gk files queue` shows it.
 
 A file of the queue starts when the flight software has answered for the one before. When the flight software
 sends no `FileReceived` (a deployment whose events are filtered, for one), each file starts up to 2 s after
@@ -335,7 +337,7 @@ the one before.
 
 When the link drops, the file being sent fails and the queue is paused. It stays paused when the link is back,
 until `fprime-gk files resume` or `Unpause` in the Uplink tab: a file queued meanwhile is not sent, and
-`fprime-gk file-uplink` ends at its timeout and says that the queue is paused. `fprime-gk files queue` and the
+`fprime-gk file-uplink` ends after 60 s without progress, or at its `--timeout`, and says that the queue is paused. `fprime-gk files queue` and the
 Uplink tab say `paused`.
 One that is not known is refused with the names that resemble it, first the one command it is the end of.
 

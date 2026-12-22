@@ -164,6 +164,11 @@ First version.
 - `file-uplink` and `files upload` need a destination, and their usage says so: without one they exit 2 as
   any wrong usage. A refusal, a failed or unconfirmed uplink and a time-out are printed on the error output,
   exit 1; the standard output keeps the progress and the receipt.
+- `file-uplink` and `files upload` wait as long as the uplink progresses, and end after 60 s (and the pause
+  between two packets) with no byte sent of the file or of one before it in the queue: the wait was 60 s in
+  all, so a file of 300 kB at the default pacing was reported `did not complete` and then arrived. `--timeout`
+  is a limit on the whole wait only when given. The message of a wait that ends says that the file is still
+  queued, or still being sent.
 - `dp validate` without `--dictionary` reads the dictionary of the configuration file, as `dp decode` does;
   `--guess-size` or `--header-size` keep it unread.
 - `file-uplink` names the receipt event of the protocol in use when an uplink is not confirmed:
