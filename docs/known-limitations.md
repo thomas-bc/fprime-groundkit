@@ -146,6 +146,10 @@ no overflow, and where it drops them was not found.
   A program that makes these files shorter for a good reason during a run (`VACUUM`,
   `PRAGMA wal_checkpoint(TRUNCATE)` from another connection) ends storage for that run in the same way.
   `gds.db-shm` emptied during a run ends the GDS (a bus error in SQLite's mapped file).
+- A run directory removed during a run is not noticed: the status stays `ok`.
+- A `gds.db` copied without its `gds.db-wal` is refused by `--read-only` as `not a GDS database`, with no
+  mention of the log.
+- A database with a view or with other columns than the GDS makes is opened.
 - While storage does not answer (a file system that takes no write), a read is refused after 10 s, not
   answered from memory: the records delivered meanwhile are read from a stream only. `events` and `channels`
   started then end with the error, also with `--timeout`, since they read the stored records first. At most
