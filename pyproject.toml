@@ -1,0 +1,40 @@
+# One wheel per platform: the program `fprime-gk`, the Python client and the pytest fixture.
+# .github/workflows/release.yml builds it; `pip install .` builds it from a checkout, with Rust.
+[build-system]
+requires = ["maturin>=1.8,<2"]
+build-backend = "maturin"
+
+[project]
+name = "fprime-groundkit"
+# The version of [workspace.package] in Cargo.toml.
+dynamic = ["version"]
+description = "F Prime GroundKit: the fprime-gk program, its Python client and pytest fixture"
+readme = "README.md"
+license = "Apache-2.0"
+# What THIRD_PARTY.md says goes with a binary.
+license-files = [
+    "LICENSE.txt",
+    "THIRD_PARTY.md",
+    "THIRD_PARTY_RUST.txt",
+    "crates/groundkit-shell/ui/lit.LICENSE.md",
+    "plugins/charts/ui/chart.LICENSE.md",
+    "plugins/sequences/ui/codemirror/LICENSE.md",
+]
+requires-python = ">=3.12"
+
+[project.optional-dependencies]
+test = ["pytest"]
+
+[project.entry-points.pytest11]
+"fprime_groundkit.pytest_plugin" = "fprime_groundkit.pytest_plugin"
+
+[project.urls]
+Repository = "https://github.com/thomas-bc/fprime-groundkit"
+
+[tool.maturin]
+bindings = "bin"
+manifest-path = "crates/groundkit/Cargo.toml"
+python-source = "python"
+module-name = "fprime_groundkit"
+locked = true
+strip = true

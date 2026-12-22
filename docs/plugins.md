@@ -14,13 +14,20 @@ they take and give, records and their kinds, and the third-party crates they are
 
 ## A project binary
 
-The project depends on `fprime-gk` and composes its plugins in a function (`examples/custom-gds/src/lib.rs`):
+The project depends on the crate `groundkit` and composes its plugins in a function (`examples/custom-gds/src/lib.rs`):
 
 ```toml
 # Cargo.toml
 [dependencies]
-fprime-gk = { path = "../fprime-gds/crates/groundkit" }
+groundkit = { git = "https://github.com/thomas-bc/fprime-groundkit", tag = "v0.1.0" }
+groundkit-framing-ccsds = { git = "https://github.com/thomas-bc/fprime-groundkit", tag = "v0.1.0" }
 ```
+
+The second line is for a project that names something of a stock plugin, as the decoder below does. The crates are
+not on crates.io; a tag is a [release](https://github.com/thomas-bc/fprime-groundkit/releases), and
+`rev = "<commit>"` in its place takes any commit. Every `groundkit` and `groundkit-*` line has the same tag: with two, Cargo builds two versions of
+`groundkit-core`, and a plugin of one is not a plugin of the other. The Python client of the same version is in the
+wheel of the release ([Installing](user-guide.md#installing)), with the stock `fprime-gk`.
 
 ```rust
 pub fn gds() -> groundkit::GdsBuilder {
@@ -40,7 +47,7 @@ pub fn gds() -> groundkit::GdsBuilder {
 name of its manifest, `with(plugin)` adds one. `replace(name, plugin)` puts a plugin in the place of a stock one, and `override_decoder(decoder)` replaces
 the stock decoder that has the same match rule. The binary has the command line of `fprime-gk`: `run`, `check`, and
 the subcommands of its plugins. `groundkit::core` re-exports `groundkit-core` and the third-party crates that appear in
-its traits (`axum`, `clap`, `serde_json`, `bytes`, `async_trait`), so a project depends on `fprime-gk` alone.
+its traits (`axum`, `clap`, `serde_json`, `bytes`, `async_trait`), so a project needs no other line for them.
 
 ```
 cargo run -p custom-gds --bin custom-gds -- check --dictionary tests/data/dictionary.json

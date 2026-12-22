@@ -104,7 +104,7 @@ curl -s http://127.0.0.1:5000/api/v1/kinds                            # record k
 - An error is `{"error": {"code", "message"}}`; read `code`. 422 `invalid`: the dictionary refuses the command.
   503 `link_down`: no flight software is connected. 409 `run_changed`: the GDS was restarted, read `/status`
   again.
-- Python client (standard library only; `pip install ./python` in a checkout of the repository):
+- Python client (standard library only; in the package `fprime-groundkit`, with `fprime-gk`):
 
 ```python
 from fprime_groundkit import TestApi

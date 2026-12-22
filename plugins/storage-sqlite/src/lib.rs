@@ -13,7 +13,7 @@ use groundkit_core::{
     Query, Record, Registry, Result, RunInfo, Storage, StorageConfig, StorageInfo, Timestamp,
 };
 use rusqlite::types::Value as Sql;
-use rusqlite::{params, params_from_iter, Connection, OpenFlags, OptionalExtension};
+use rusqlite::{params, params_from_iter, Connection, ErrorCode, OpenFlags, OptionalExtension};
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -109,6 +109,10 @@ struct Open {
     _lock: Option<FileLock>,
 }
 
+/// How SQLite locks the database. On macOS a lock of `FileLock` and those of SQLite are of one kind and
+/// exclude each other, so SQLite itself keeps other processes out there (`unix-excl`).
+const VFS: &str = if cfg!(target_os = "macos") { "unix-excl" } else { "unix" };
+
 /// The device and inode of every database this process has open for writing.
 static IN_USE: Mutex<Vec<(u64, u64)>> = Mutex::new(Vec::new());
 
@@ -131,7 +135,7 @@ impl FileLock {
             return Ok(None);
         }
         let file = std::fs::OpenOptions::new().read(true).write(true).create(true).truncate(false).open(path)?;
-        if file.try_lock().is_err() {
+        if VFS == "unix" && file.try_lock().is_err() {
             return Ok(None);
         }
         let key = key(file.metadata()?);
@@ -350,12 +354,17 @@ impl Open {
     fn writable(cfg: &StorageConfig) -> Result<(Open, RunInfo)> {
         let path = database_path(cfg)?;
         let at = |e: &dyn std::fmt::Display| Error::Config(format!("{}: {e}", path.display()));
+        let in_use = || at(&"the database is in use by another GDS");
         let Some(lock) = FileLock::take(&path).map_err(|e| at(&e))? else {
-            return Err(at(&"the database is in use by another GDS"));
+            return Err(in_use());
         };
-        let mut conn = Connection::open(&path).map_err(|e| at(&e))?;
+        let mut conn = Connection::open_with_flags_and_vfs(&path, OpenFlags::default(), VFS).map_err(|e| at(&e))?;
         defend(&conn).map_err(|e| at(&e))?;
-        conn.pragma_update(None, "journal_mode", "WAL").map_err(|e| at(&e))?;
+        // The first access to the file: with `unix-excl`, where another process is met.
+        conn.pragma_update(None, "journal_mode", "WAL").map_err(|e| match e.sqlite_error_code() {
+            Some(ErrorCode::DatabaseBusy) if VFS == "unix-excl" => in_use(),
+            _ => at(&e),
+        })?;
         // Every commit is synchronised to the disk: what `append` returned for survives a killed
         // process and a power loss. The pipeline commits in batches, so this costs one
         // synchronisation a batch, not one a record.
@@ -411,7 +420,8 @@ impl Open {
             delete_old_runs(&tx, run, keep.min(u64::from(u32::MAX)) as u32)?;
         }
         tx.commit().map_err(sql)?;
-        let readers = readers(&path, || Connection::open_with_flags(&path, OpenFlags::SQLITE_OPEN_READ_ONLY))?;
+        let readers =
+            readers(&path, || Connection::open_with_flags_and_vfs(&path, OpenFlags::SQLITE_OPEN_READ_ONLY, VFS))?;
         tracing::info!(database = %path.display(), run, first_seq, "sqlite storage open");
         let open = Open {
             writer: Some(Mutex::new(conn)),

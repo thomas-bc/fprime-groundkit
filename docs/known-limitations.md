@@ -125,7 +125,8 @@ transactions are already apart from the rest, so it is an addition, not a rewrit
 - The YAMCS and XTCE tools of `fprime-gds` (`fprime-yamcs`, `fprime-to-xtce`) and the Fpy sequence tools
   (`fprime-fpyc`, `fprime-fpy-asm`).
 - Project rules checked before a command is sent.
-- A packaged release: `fprime-gk` is built from source, and `fprime_groundkit` is installed from the `python/` directory.
+- A package on PyPI. A release has wheels for Linux (x86_64, aarch64) and macOS, installed by their address
+  ([Installing](user-guide.md#installing)); `pip install fprime-groundkit` finds nothing.
 
 ## Requirements not met
 
@@ -145,12 +146,14 @@ meets in part:
 | DP-1 | Data products are indexed from the watched directory only. A downlinked product is listed when `--data-products-dir` is the downlink directory |
 | API-2 | There is no OpenAPI document. [api.md](api.md) is written by hand |
 | SEC-5 | The address of the client is not recorded |
-| MNT-9 | macOS is reported to build unchanged; it is not built or tested by the workflow |
+| MNT-9 | On macOS the release workflow builds the wheels and runs a part of the tests, not all of them, and not on every change |
 
 ## Checks
 
-- The workflow runs on Linux only. A user reports that macOS builds unchanged; no check builds or tests it.
-  Windows is not built.
+- `check.yml` runs on Linux only. macOS is built by `release.yml`, for a release or a change of the packaging, with
+  the tests of the Python client, of the command line and of data products; no test runs `Ref` or the page there. The
+  wheels are run on the macOS of the runner, not on macOS 11, the oldest they are built for. Windows is not built.
+- On macOS no other process reads the database of a running GDS: `--replay` of it ends with `database is locked`.
 - The code blocks of [plugins.md](plugins.md) are compared with the code, not compiled: a block whose parts
   around a `// ...` are each in the file is accepted whatever they make together, and the TOML and shell
   blocks, like the blocks of the other documents, are not compared at all.

@@ -118,7 +118,7 @@ def test_an_item_has_the_names_of_the_template_of_the_python_gds():
 
 def test_the_plugin_has_the_name_that_p_loads_it_under():
     """`-p <module>` registers the module name: an entry point of another name registers it twice, which pytest refuses."""
-    project = tomllib.loads((pathlib.Path(__file__).parents[2] / "pyproject.toml").read_text())["project"]
+    project = tomllib.loads((pathlib.Path(__file__).parents[3] / "pyproject.toml").read_text())["project"]
     assert project["entry-points"]["pytest11"] == {"fprime_groundkit.pytest_plugin": "fprime_groundkit.pytest_plugin"}
 
 

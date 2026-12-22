@@ -23,7 +23,7 @@ binary as they are. After changing one, build again and reload the page.
 | `crates/groundkit` | The binary: the builder, the command line, the launcher |
 | `plugins/*` | One crate per feature; a plugin depends on the crates above, never on another plugin. Its tests alone may use another plugin (`[dev-dependencies]`), as those of `plugins/params` use `groundkit-sequences` to compile the sequence they write |
 | `examples/custom-gds`, `examples/browser-gds` | Project binaries with their own plugins, built and run by the checks |
-| `python/` | `fprime_groundkit`, the Python client and integration-test API |
+| `python/` | `fprime_groundkit`, the Python client and integration-test API; `pyproject.toml` at the root packs it with `fprime-gk` in one wheel |
 | `tests/*` | pytest checks against a running `fprime-gk` |
 | `fixtures/` | Reference inputs and outputs taken from the Python GDS |
 
@@ -51,6 +51,9 @@ The workflow (`.github/workflows/check.yml`) runs `fast`, `ref` and a build with
 on every pull request and every push to `main`. Each night, and on request, it runs `compare` and `deep`: the
 property test of the framing layers with a hundred thousand cases instead of 256
 (`PROPTEST_CASES=100000 cargo test --locked --release -p groundkit --test hostile`).
+`.github/workflows/release.yml` builds the wheels of a release and runs them on Linux and macOS; on a pull request
+it runs only when `Cargo.toml`, `pyproject.toml` or the workflow itself changes
+([docs/maintaining.md](docs/maintaining.md#releases)).
 What a reviewer checks on a pull request is in [docs/reviewing.md](docs/reviewing.md).
 
 `cargo deny check` is part of `scripts/check.sh fast` and of nothing else: it reads the advisory database from
@@ -77,6 +80,7 @@ following; compare each with upstream at each release:
 
 - the vendored JavaScript ([THIRD_PARTY.md](THIRD_PARTY.md));
 - `cargo-deny` and `cargo-about`, whose versions are in `.github/workflows/check.yml` and above;
+- `maturin` and `ziglang`, whose versions are in `.github/workflows/release.yml`;
 - the `requirements.txt` of F Prime, which `scripts/fprime.sh` installs without hashes. F Prime itself is not
   pinned: the checks build `Ref` from the `devel` branch of `nasa/fprime` (`scripts/fprime.rev`).
 

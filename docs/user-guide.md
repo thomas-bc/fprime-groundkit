@@ -9,13 +9,46 @@ what is missing; [migrating-from-fprime-gds.md](migrating-from-fprime-gds.md) ma
 
 ## Installing
 
-There is no packaged release: `fprime-gk` is built from source, with Rust 1.89 or newer and a C compiler.
+### From a release
+
+A [release](https://github.com/thomas-bc/fprime-groundkit/releases) has one wheel per platform, with `fprime-gk`, the
+Python client and the pytest fixture. It needs Python 3.12 or newer, and glibc 2.17 or newer on Linux, macOS 11 or
+newer on a Mac. Install the one of your platform by its address, in a virtual environment:
 
 ```sh
-cargo build --locked --release          # in the checkout; gives target/release/fprime-gk
-ln -s "$PWD/target/release/fprime-gk" ~/.local/bin/fprime-gk      # or copy it to any directory of PATH
-pip install ./python                    # optional: the Python client; './python[test]' adds pytest
+pip install https://github.com/thomas-bc/fprime-groundkit/releases/download/v0.1.0/fprime_groundkit-0.1.0-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.whl
 ```
+
+A `requirements.txt` that several platforms share takes one line for each; pip reads the line of the machine it runs
+on. The hashes are in the file `SHA256SUMS` of the release:
+
+```
+fprime-groundkit @ https://github.com/thomas-bc/fprime-groundkit/releases/download/v0.1.0/fprime_groundkit-0.1.0-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.whl ; sys_platform == "linux" and platform_machine == "x86_64" --hash=sha256:<hash>
+fprime-groundkit @ https://github.com/thomas-bc/fprime-groundkit/releases/download/v0.1.0/fprime_groundkit-0.1.0-py3-none-manylinux2014_aarch64.manylinux_2_17_aarch64.whl ; sys_platform == "linux" and platform_machine == "aarch64" --hash=sha256:<hash>
+fprime-groundkit @ https://github.com/thomas-bc/fprime-groundkit/releases/download/v0.1.0/fprime_groundkit-0.1.0-py3-none-macosx_11_0_arm64.whl ; sys_platform == "darwin" and platform_machine == "arm64" --hash=sha256:<hash>
+fprime-groundkit @ https://github.com/thomas-bc/fprime-groundkit/releases/download/v0.1.0/fprime_groundkit-0.1.0-py3-none-macosx_11_0_x86_64.whl ; sys_platform == "darwin" and platform_machine == "x86_64" --hash=sha256:<hash>
+```
+
+With one `--hash` in the file, pip asks for a hash on every line of it. Without hashes, leave `--hash=...` out.
+
+The package is not on PyPI, which makes three things less convenient:
+
+- `pip install fprime-groundkit` finds nothing, and `pip install -U` finds no newer version. To upgrade, change the
+  version in the address (it is there twice) and the hashes.
+- pip does not choose the wheel of the platform: the address does.
+- A package that lists `fprime-groundkit` among its dependencies installs only where the lines above are given too.
+
+### From source
+
+With Rust 1.89 or newer and a C compiler, in a checkout:
+
+```sh
+cargo build --locked --release          # gives target/release/fprime-gk
+ln -s "$PWD/target/release/fprime-gk" ~/.local/bin/fprime-gk      # or copy it to any directory of PATH
+```
+
+`pip install .` builds the same package as a release: `fprime-gk` and the Python client. `pip install '.[test]'` adds
+pytest.
 
 The binary holds the page and every tool. It needs no Python and no other file at run time.
 
@@ -532,7 +565,7 @@ def test_noop(fprime_test_api):
 ```
 
 ```sh
-pip install './python[test]'
+pip install pytest          # the fixture comes with the package: see Installing
 pytest --groundkit-url http://127.0.0.1:5000 --dictionary RefTopologyDictionary.json
 ```
 

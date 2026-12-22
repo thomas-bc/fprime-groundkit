@@ -29,7 +29,7 @@ Terms used with one meaning throughout:
 - Automatic deployment discovery (`fprime-gds -d`): the dictionary and application paths are given by option or configuration file.
 - Compiling `FpySequencer` sequences (its own compiler is used; the GDS uplinks the result).
 - More than one flight software link per GDS process.
-- `pip install` packaging of the Rust binary (revisit later).
+- Publishing to PyPI or crates.io (PyPI: revisit later, [maintaining.md](maintaining.md#publishing-to-pypi-later)).
 - Loading plugins without compiling (no dynamic libraries, no WebAssembly).
 - Reading the current GDS dashboard file format.
 - Windows without WSL.
@@ -168,7 +168,7 @@ Table 3.4-A, UI capabilities (parity list):
 | STO-9 | A storage commit that fails or does not finish within 2 s shall be reported in the log, the API status and the UI; decoding, live delivery to clients and commanding shall continue. Records accepted meanwhile shall be delivered to clients marked as not stored and shall not be written later. When storage accepts records again, the range lost shall be reported as a gap, with the first and last missing sequence numbers, in the status, in the database, and to any client whose replay crosses the gap. | G6 | IT (fault injection: failing and hanging storage) | Met: `crates/groundkit-core/tests/storage_failure.rs` (a storage that fails, hangs or panics) |
 | STO-14 | A sequence number shall never be used for two records, including after a restart that follows a storage failure. | G6 | IT | Met: `tests/storage/test_storage.py` |
 | STO-15 | A database file that fails to open or fails its integrity check shall cause a non-zero exit with a message naming the file; the GDS shall not repair or replace it. | G6 | UT | Met: `plugins/storage-sqlite/tests/conformance.rs` |
-| STO-10 | A database file already opened for writing by another GDS shall cause a non-zero exit with a message naming the file. | G6 | IT | Met: `plugins/storage-sqlite/tests/conformance.rs` |
+| STO-10 | A database file already opened for writing by another GDS shall cause a non-zero exit with a message naming the file. | G6 | IT | Met: `plugins/storage-sqlite/tests/conformance.rs`, `tests/cli/test_database_in_use.py` |
 | STO-11 | After the GDS process is killed, at most the records accepted in the last 200 ms shall be missing, and the database shall open without repair. | G6 | IT | Met: `tests/storage/test_storage.py` |
 | STO-12 | With `--read-only` and `--database`, the GDS shall serve the UI and API from the file without opening a link and without modifying the file; operator routes shall return an error. | G6 | IT (file hash unchanged) | Met: `plugins/storage-sqlite/tests/conformance.rs`, `tests/storage/test_storage.py` |
 | STO-13 | A database file shall be opened with SQLite's defensive settings for untrusted files. | G4 | UT | Met by inspection: `plugins/storage-sqlite/src/lib.rs` (`SQLITE_DBCONFIG_DEFENSIVE`); no test |
@@ -228,4 +228,4 @@ To keep these cheap to add later, the shell is the single place every request pa
 | MNT-7 | A panic in a plugin task shall be caught, recorded and shown in the status (LNK-12); the link, storage and the other plugins shall keep running. | G3, G4 | IT (example plugin that panics) | Met: `crates/groundkit-core/tests/core.rs`, `examples/custom-gds/check.py` (`FaultyPlugin`) |
 | MNT-10 | Every storage plugin shall pass the storage conformance tests provided by the core (ordering, filters, paging, run scoping, replay). | G3, G4 | UT | Met: `plugins/storage-memory/tests/conformance.rs`, `plugins/storage-sqlite/tests/conformance.rs` |
 | MNT-8 | Each extension point shall have one worked example plugin in `examples/` built in CI, and one how-to page. | G4 | INS | Partly. Met: record kind, decoder, handler, route, tab, framing layer, subcommand in `examples/custom-gds`; widget in `examples/browser-gds`; all in [plugins.md](plugins.md). Not met: no example of an adapter, an encoder or a storage; the stock plugins are the models ([known-limitations.md](known-limitations.md#requirements-not-met)) |
-| MNT-9 | The GDS shall build and pass its tests on Linux and macOS. | G4 | UT (CI matrix) | Partly. Met: Linux, `.github/workflows/check.yml`. Not met: macOS is reported to build and is not checked ([known-limitations.md](known-limitations.md#requirements-not-met)) |
+| MNT-9 | The GDS shall build and pass its tests on Linux and macOS. | G4 | UT (CI matrix) | Partly. Met: Linux, `.github/workflows/check.yml`; macOS builds and passes a part of the tests, `.github/workflows/release.yml`. Not met: the other tests on macOS ([known-limitations.md](known-limitations.md#requirements-not-met)) |
