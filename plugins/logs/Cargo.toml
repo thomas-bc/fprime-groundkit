@@ -12,6 +12,7 @@ workspace = true
 
 [dependencies]
 groundkit-core = { workspace = true }
+futures-util = { workspace = true }
 
 [dev-dependencies]
 groundkit-shell = { workspace = true }

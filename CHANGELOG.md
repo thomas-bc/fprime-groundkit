@@ -316,6 +316,8 @@ First version.
 - `POST /commands`: the JSON text of an array or a structure takes each member as a JSON value does, as a
   number or as text. An integer beyond 64 bits given as a number is refused as out of range; the message
   was `is not an integer`.
+- `GET /logs/<name>?format=text` without `limit` answers the whole log, sent as it is read, and so does `Download`
+  of the Logs tab: they gave the oldest 1,000 and 10,000 lines without saying so.
 - `limit=0` of `GET /records` and `/records/latest` answers 400; it gave the default page of 1,000 records.
 - `POST /link` with `{"enabled": true}` on a link that is enabled changes nothing; it closed the connection and
   opened it again, which paused the uplink queue.

@@ -95,3 +95,35 @@ async fn a_request_that_is_wrong_is_refused_with_what_is_wrong() {
         assert_eq!((answered, &body["error"]["message"]), (status, &json!(message)), "{request}");
     }
 }
+
+/// The names the lines of a text answer end with.
+fn text_names(text: &str) -> Vec<&str> {
+    text.lines().map(|line| line.rsplit(' ').next().unwrap()).collect()
+}
+
+/// More lines than the largest `limit`: the text answer without one has them all, in order.
+#[tokio::test]
+async fn a_log_asked_as_text_without_a_limit_is_whole() {
+    let (gds, api) = serve().await;
+    let more: Vec<String> = (0..10_500).map(|n| format!("n{n}")).collect();
+    for name in &more {
+        gds.core.records.publish(NewRecord::new("test.note", json!({"name": name}))).await.unwrap();
+    }
+    // Stored after the notes: they are all stored when it is.
+    gds.receive(&[0, 99]).await;
+
+    let whole: Vec<&str> = ["one", "two", "three"].into_iter().chain(more.iter().map(String::as_str)).collect();
+    let (status, text) = get(&format!("{api}/test.note?format=text")).await;
+    assert_eq!((status, text.lines().count(), text.ends_with('\n')), (200, whole.len(), true));
+    assert!(text_names(&text) == whole);
+
+    // `after_seq` is where it starts; `limit` still cuts it, and JSON is still read in pages.
+    let (_, first) = get(&format!("{api}/test.note?limit=2")).await;
+    let next = names(&first).1.as_str().unwrap().to_string();
+    let (_, text) = get(&format!("{api}/test.note?format=text&after_seq={next}")).await;
+    assert!(text_names(&text) == whole[2..]);
+    let (_, text) = get(&format!("{api}/test.note?format=text&limit=10000")).await;
+    assert_eq!(text.lines().count(), 10_000);
+    let (_, page) = get(&format!("{api}/test.note")).await;
+    assert_eq!((names(&page).0.len(), names(&page).1.is_string()), (1000, true));
+}

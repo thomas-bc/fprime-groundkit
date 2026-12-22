@@ -204,6 +204,13 @@ def test_the_other_tables_are_the_same_table(page, gds):
     # The page keeps the last 20,000 lines of a log.
     expect(page.locator("#logs-position")).to_have_text("19801–20000 of 20000", timeout=60000)
     page.wait_for_function("() => document.querySelector('logs-tab').dataset.loaded === 'fprime.event'", timeout=60000)
+    # The download is the whole log, not what the page keeps.
+    with page.expect_download() as download:
+        page.click("#logs-download")
+    assert download.value.suggested_filename == "fprime.event.log"
+    with open(download.value.path()) as file:
+        saved = file.readlines()
+    assert len(saved) == event_count(gds) >= MANY and flight(0) in saved[0], (len(saved), saved[0])
     assert page.get_attribute("#logs-follow", "aria-pressed") == "true"
     page.fill("#logs-filter", flight(MANY - 1))
     expect(page.locator("#logs-text tbody tr")).to_have_count(1)

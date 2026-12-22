@@ -901,6 +901,7 @@ dependencies = [
 name = "groundkit-logs"
 version = "0.1.0"
 dependencies = [
+ "futures-util",
  "groundkit-core",
  "groundkit-shell",
  "reqwest",
