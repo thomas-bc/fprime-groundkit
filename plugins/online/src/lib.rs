@@ -394,13 +394,14 @@ fn opcode_of(record: &Value) -> Option<u64> {
     let name = record["body"]["name"].as_str()?;
     // The argument was named `Opcode` before F Prime 4.
     let args = &record["body"]["args"];
-    let ended = name.ends_with(".OpCodeCompleted") || name.ends_with(".OpCodeError");
+    // `InvalidCommand`: the dispatcher knows no such opcode, and says nothing else of it.
+    let ended = [".OpCodeCompleted", ".OpCodeError", ".InvalidCommand"].iter().any(|end| name.ends_with(end));
     args.get("opcode").or_else(|| args.get("Opcode")).and_then(Value::as_u64).filter(|_| ended)
 }
 
 /// The event by which the flight software says how the command of the answer `sent` of `POST /commands`
 /// ended. The event names the opcode and not the send, so the sends are counted: of the sends of this
-/// opcode in the `limit` before this one, those that no `OpCodeCompleted` or `OpCodeError` answered yet
+/// opcode in the `limit` before this one, those that no `OpCodeCompleted`, `OpCodeError` or `InvalidCommand` answered yet
 /// take the next ones, and this send takes the one after. Whoever else sends the opcode at the same time
 /// (a sequence on board, another ground system) makes it wrong.
 async fn outcome(api: &Client, sent: &Value, limit: std::time::Duration) -> Result<Value> {
