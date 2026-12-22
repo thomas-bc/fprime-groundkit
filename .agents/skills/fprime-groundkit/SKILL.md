@@ -123,7 +123,7 @@ curl -s http://127.0.0.1:5000/api/v1/kinds                            # record k
 ```
 
 - `GET /records` answers `{"records": [...], "next": "<seq>"}`; pass `next` as `after_seq` for the following
-  page. Other parameters: `id`, `text`, `filter=<field>:<op>:<value>`, `run`, `limit`.
+  page (`null` after the last one). Other parameters: `id`, `text`, `filter=<field>:<op>:<value>`, `run`, `limit`.
 - An error is `{"error": {"code", "message"}}`; read `code`. 422 `invalid`: the dictionary refuses the command.
   503 `link_down`: no flight software is connected. 409 `run_changed`: the GDS was restarted, read `/status`
   again.
@@ -140,7 +140,9 @@ with TestApi("http://127.0.0.1:5000") as api:
 - With pytest installed next to the package, the fixture `groundkit_api` is that object, on the GDS at
   the URL of `$GROUNDKIT_URL` (default `http://127.0.0.1:5000`); nothing is imported or registered. `help(TestApi)` lists
   the methods, which are those of the test API of `fprime-gds`: `assert_*` fails the test when nothing matches
-  in `timeout`, `await_*` returns `None` instead and asserts nothing.
+  in `timeout`, `await_*` returns `None` instead and asserts nothing. A value is compared for equality; for a
+  condition give a predicate (`from fprime_groundkit import predicates`, `value=predicates.greater_than(3)`).
+  An enumeration constant is its name as text (`"ON"`), in Python and after `--arguments`.
 
 ```python
 def test_no_op(groundkit_api):
