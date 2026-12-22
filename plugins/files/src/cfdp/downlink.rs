@@ -100,8 +100,8 @@ impl Handler for DownlinkHandler {
             };
             tokio::select! {
                 _ = shutdown.cancelled() => {
-                    for active in self.active.values() {
-                        let _ = tokio::fs::remove_file(&active.part).await;
+                    for key in self.active.keys().copied().collect::<Vec<_>>() {
+                        self.end(&ctx, key, TransferState::Failed, Some("the GDS stopped".into())).await;
                     }
                     return Ok(());
                 }
@@ -177,6 +177,12 @@ impl DownlinkHandler {
                         }
                     }
                 };
+                // The EOF PDU came first and gave another size: the end it would have been, had it come last.
+                let eof = active.eof.filter(|(_, eof)| refused.is_none() && *eof != size);
+                if let Some((_, eof)) = eof {
+                    let reason = format!("the EOF PDU says {eof} bytes, the Metadata PDU {size}");
+                    return self.end(ctx, key, TransferState::Failed, Some(reason)).await;
+                }
                 match refused {
                     Some(reason) => return self.fail(ctx, key, reason).await,
                     None => {

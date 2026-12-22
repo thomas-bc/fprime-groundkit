@@ -1411,6 +1411,49 @@ async fn cfdp_metadata_pdu_that_comes_after_the_end_starts_no_transfer() {
     server.healthy();
 }
 
+/// FIL-11: a CFDP transfer in progress when the GDS stops ends as failed, as one of file packets does.
+#[tokio::test]
+async fn a_cfdp_downlink_in_progress_when_the_gds_stops_fails_and_leaves_no_partial_file() {
+    let server = Server::start("cfdp-stopped", &[("protocol", "cfdp")]).await;
+    for packet in [metadata(1, 677, "stopped.bin"), file_data(1, 0, &[b'A'; 300])] {
+        server.gds.receive(&packet).await;
+    }
+    wait_for!("the data", server.downlinks().await.into_iter().find(|t| t["done"] == 300));
+    server.gds.core.stop().await.unwrap();
+    let downlink = server.store.join("downlink");
+    assert_eq!(names(&downlink.join(".partial")), Vec::<String>::new());
+    assert_eq!(names(&downlink), vec![".partial"]);
+    let ended = server.downlinks().await.remove(0);
+    assert_eq!((&ended["state"], &ended["reason"]), (&json!("failed"), &json!("the GDS stopped")), "{ended}");
+    assert!(ended["ended"].is_string(), "{ended}");
+}
+
+/// FIL-8: a Metadata PDU and an EOF PDU that give two sizes fail the transfer, whichever comes first.
+#[tokio::test]
+async fn cfdp_sizes_that_disagree_fail_the_transfer_in_either_order() {
+    let server = Server::start("cfdp-sizes", &[("protocol", "cfdp")]).await;
+    let a = &[b'A'; 10][..];
+    for (transaction, name, eof_first) in [(1, "metadata-first.bin", false), (2, "eof-first.bin", true)] {
+        let (first, last) = (metadata(transaction, 20, name), eof(transaction, &[a]));
+        let pdus = match eof_first {
+            false => [first, file_data(transaction, 0, a), last],
+            true => [last, first, file_data(transaction, 0, a)],
+        };
+        for pdu in pdus {
+            server.gds.receive(&pdu).await;
+        }
+        let ended = wait_for!("the end", {
+            let ended = |t: &Value| t["destination"] == name && t["state"] != "transferring";
+            server.downlinks().await.into_iter().find(ended)
+        });
+        let reason = json!("the EOF PDU says 10 bytes, the Metadata PDU 20");
+        assert_eq!((&ended["state"], &ended["reason"]), (&json!("failed"), &reason), "{name}: {ended}");
+    }
+    assert_eq!(names(&server.store.join("downlink")), vec![".partial"]);
+    assert_eq!(names(&server.store.join("downlink/.partial")), Vec::<String>::new());
+    server.healthy();
+}
+
 /// No PDU makes the decoder panic. Every transfer here has one PDU cut at some length or with
 /// one byte changed: nothing faults, and every file kept is the file that was sent.
 #[tokio::test]
