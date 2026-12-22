@@ -464,10 +464,34 @@ fn a_format_field_that_is_not_ascii_or_is_too_wide_is_left_as_written() {
 }
 
 #[test]
+fn a_field_left_as_written_takes_its_own_value_only() {
+    let d = dict();
+    let i8t = Type::Int { bits: 8, signed: true };
+    let (negative, seven) = (json!(-1), json!(7));
+    // -1 is no character.
+    let values = [(&i8t, &negative), (&Type::U32, &seven)];
+    assert_eq!(d.format("Key {c} at level {}", &values), "Key {c} at level 7");
+    assert_eq!(d.format("{{{c}}} at level {}", &values), "{{c}} at level 7");
+    // A brace that opens no field takes no value.
+    assert_eq!(d.format("a } b {} c {} d {", &values), "a } b -1 c 7 d {");
+    assert_eq!(d.format("a { b {} c {}", &values), "a { b -1 c 7");
+}
+
+#[test]
 fn an_oversized_format_field_is_a_load_error_naming_the_definition() {
     let problem = hostile(json!([]), "value {100000000d}").err().unwrap();
     assert_eq!(problem, "event T.c.Ev: format field {100000000d}: width or precision above 512");
     assert!(hostile(json!([]), "value {08x} {é}").is_ok());
+}
+
+#[test]
+fn a_number_in_escaped_braces_is_text_and_not_an_oversized_field() {
+    let format = |template: &str| hostile(json!([]), template).map(|d| d.format(template, &[]));
+    assert_eq!(format("Limits {{0..1023}} exceeded").unwrap(), "Limits {0..1023} exceeded");
+    assert_eq!(format("{{513}}").unwrap(), "{513}");
+    // A field between escaped braces is still one.
+    let problem = format("{{0..1023}} {{{1023d}}}").unwrap_err();
+    assert_eq!(problem, "event T.c.Ev: format field {1023d}: width or precision above 512");
 }
 
 #[test]

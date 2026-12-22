@@ -99,6 +99,10 @@ pub(crate) fn check_format(template: &str) -> Result<(), String> {
     let mut rest = template;
     while let Some(at) = rest.find('{') {
         let tail = &rest[at + 1..];
+        if let Some(after) = tail.strip_prefix('{') {
+            rest = after;
+            continue;
+        }
         let Some(end) = tail.find('}') else { break };
         let field = &tail[..end];
         let too_long = field
@@ -201,7 +205,7 @@ impl Dictionary {
 
     /// Fill an FPP format string: `{}` takes the next value as it is, `{x}`, `{.2f}`
     /// and the like convert it, `{{` and `}}` are braces. A replacement field that does
-    /// not fit its value is left as written.
+    /// not fit its value is left as written; the next field takes the next value.
     pub fn format(&self, template: &str, values: &[(&Type, &Value)]) -> String {
         let mut out = String::new();
         let mut values = values.iter();
@@ -214,22 +218,22 @@ impl Dictionary {
                 rest = &tail[2..];
                 continue;
             }
-            let end = tail.find('}').unwrap_or(0);
-            let filled = match (tail.starts_with('{') && end > 0, values.next()) {
-                (true, Some((ty, value))) if end == 1 => Some(plain(ty, value)),
-                (true, Some((ty, value))) => convert(&tail[1..end], ty, value),
-                _ => None,
-            };
-            match filled {
-                Some(text) => {
-                    out.push_str(&text);
-                    rest = &tail[end + 1..];
-                }
-                None => {
-                    out.push_str(&tail[..1]);
-                    rest = &tail[1..];
-                }
+            let end = tail[1..].find(['{', '}']).map_or(0, |at| at + 1);
+            if !(tail.starts_with('{') && tail[end..].starts_with('}')) {
+                // A `}` alone, or a `{` that is not closed before the next: no field.
+                out.push_str(&tail[..1]);
+                rest = &tail[1..];
+                continue;
             }
+            let filled = values.next().and_then(|(ty, value)| match end {
+                1 => Some(plain(ty, value)),
+                _ => convert(&tail[1..end], ty, value),
+            });
+            match filled {
+                Some(text) => out.push_str(&text),
+                None => out.push_str(&tail[..=end]),
+            }
+            rest = &tail[end + 1..];
         }
         out.push_str(rest);
         out
