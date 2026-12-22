@@ -306,7 +306,8 @@ fprime-gk dp decode -b product.fdp -d RefTopologyDictionary.json -o product.json
 fprime-gk dp decode -B files/downlink -d RefTopologyDictionary.json      # every *.fdp of a directory
 ```
 
-Without `-d`, `dp decode` reads the dictionary of the configuration file.
+Without `-d`, `dp decode` reads the dictionary of the configuration file. It refuses to write its JSON over
+the product it reads: a product named `*.json` needs `-o`.
 
 Two dictionaries into one (`--name`, `--prefix`, `--prefer-primary`, `--no-namespace` and `--namespace-all`
 decide the names; `--help` lists them):

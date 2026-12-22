@@ -1,6 +1,7 @@
 """`fprime-gk dp` on every product and mode of fixtures/dp and on every command-line case recorded there."""
 import json
 import os
+import shutil
 import subprocess
 
 import pytest
@@ -53,3 +54,33 @@ def test_command_line_case_ends_as_recorded(groundkit_bin, out, case):
         assert (code, bool(stderr)) == (case["exit_code"], bool(case["stderr"])), stderr
     written = sorted(f for f in os.listdir(os.path.join(cwd, "in")) if f.endswith(".json"))
     assert written == sorted(f["name"] for f in case["json_files_written"])
+
+
+@pytest.mark.parametrize("name, extra", [
+    ("product.json", []),
+    ("product.fdp", ["-o", "product.fdp"]),
+    ("product.fdp", ["-o", "./link.json"]),
+    ("product.fdp", ["-o", "hard.json"]),
+], ids=["default", "output", "symbolic-link", "hard-link"])
+def test_decode_does_not_write_over_the_product_it_reads(groundkit_bin, out, name, extra):
+    """The default output is the input when the product is named *.json; -o can name the input too."""
+    cwd = scratch(out, "overwrite")
+    product = os.path.join(cwd, name)
+    shutil.copy(DATA / "DpDemoUncompressed.fdp", product)
+    os.symlink(name, os.path.join(cwd, "link.json"))
+    os.link(product, os.path.join(cwd, "hard.json"))
+    code, _, stderr = run(groundkit_bin, ["decode", "-b", name, "-d", str(DATA / "dictionary_ref.json"), *extra], cwd)
+    with open(product, "rb") as file:
+        assert file.read() == (DATA / "DpDemoUncompressed.fdp").read_bytes(), f"{name} was replaced by its JSON"
+    assert code == 1 and name in stderr and "--output" in stderr, stderr
+
+
+def test_validate_failure_is_two_lines(groundkit_bin, out):
+    """The file, then the reason, each on its line."""
+    product = DATA / "DpDemoUncompressed.fdp"
+    code, _, stderr = run(groundkit_bin, ["validate", "-b", str(product), "-s", "4"], scratch(out, "message"))
+    assert code == 1
+    assert stderr.splitlines() == [
+        f"Unable to validate Data Product file {product}",
+        "Expected Header Size to be at least 4 bytes",
+    ]

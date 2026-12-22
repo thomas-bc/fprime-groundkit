@@ -36,7 +36,7 @@ impl Subcommand for DpCommand {
                 value(
                     "output",
                     'o',
-                    "Path to output JSON file (defaults to <binFilename>.json). Not allowed with --bin-dir",
+                    "Path to output JSON file (defaults to <binFilename>.json), not the input file. Not allowed with --bin-dir",
                 )
                 .conflicts_with("bin-dir"),
             )
@@ -116,6 +116,21 @@ fn resolved(path: &str) -> PathBuf {
     match (path.parent().and_then(|parent| parent.canonicalize().ok()), path.file_name()) {
         (Some(parent), Some(name)) => parent.join(name),
         _ => path,
+    }
+}
+
+/// Whether writing `output` would write the file `input`: one path, a link to it, or a hard link.
+fn same_file(output: &str, input: &str) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        if let (Ok(output), Ok(input)) = (std::fs::metadata(output), std::fs::metadata(input)) {
+            return (output.dev(), output.ino()) == (input.dev(), input.ino());
+        }
+    }
+    match (std::fs::canonicalize(output), std::fs::canonicalize(input)) {
+        (Ok(output), Ok(input)) => output == input,
+        _ => false,
     }
 }
 
@@ -229,6 +244,13 @@ fn run_decode(args: &ArgMatches, dictionary: &str, max_bytes: u64) -> std::resul
             failures += 1;
             continue;
         }
+        if same_file(&output, bin_file) {
+            groundkit_core::err!(
+                "Error: {bin_file} is not decoded: the output {output} is the same file; name another with --output"
+            );
+            failures += 1;
+            continue;
+        }
         match decode_file(&dict, bin_file, &output, options) {
             Ok(true) => drop(written.insert(resolved, bin_file)),
             Ok(false) => failures += 1,
@@ -251,7 +273,11 @@ fn run_validate(args: &ArgMatches) -> std::result::Result<ExitCode, Stop> {
         Some(path) => Some(DpDictionary::load(path).map_err(|e| Stop::Failure(format!("error: {e}")))?),
         None => None,
     };
-    let crash = |reason: String| Stop::Failure(format!("Unable to validate Data Product file {bin_file}\n{reason}"));
+    // The file and the reason are two lines: `err!` writes one line a call.
+    let crash = |reason: String| {
+        groundkit_core::err!("Unable to validate Data Product file {bin_file}");
+        Stop::Failure(reason)
+    };
     let data = std::fs::read(bin_file).map_err(|e| crash(io_error(&e, bin_file)))?;
     let header_size = match (header_size, &dict) {
         (size, _) if size > 0 => HeaderSize::Given(size as usize),
