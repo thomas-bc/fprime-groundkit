@@ -419,7 +419,7 @@ impl Adapter for Udp {
             .ok_or_else(|| Error::link(format!("udp {}: no such address", self.address)))?;
         // The datagrams are read as one stream of bytes: a frame may span two.
         let peer = PeerInfo { address: format!("udp {}", self.address), message_boundaries: false };
-        Ok((Box::new(Reader(self.receive.clone())), Box::new(Writer(self.send.clone(), to)), peer))
+        Ok((Box::new(Reader::start(self.receive.clone())), Box::new(Writer(self.send.clone(), to)), peer))
     }
 
     fn warning(&self) -> Option<String> {

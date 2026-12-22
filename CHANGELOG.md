@@ -13,6 +13,8 @@ First version.
   a storage that is slow): the flight application is killed and the records not written are counted in the log.
 - `--deployment` finds the dictionary and starts the flight application; `--app`, `--no-app`, `--open`.
 - Adapters `tcp-server`, `tcp-client`, `udp`, `uart`; framing profiles `ccsds`, `ccsds-space-packet`, `fprime`.
+- The `udp` adapter reads its socket in a task of its own and holds up to 16 MiB for the link: a burst of
+  datagrams (a 300 kB file downlink) is no longer dropped at the socket while the link decodes and stores.
 - The link and the page listen on this machine only by default.
 - Records stored in SQLite, one database per run or one across runs (`--database`), with migration, retention
   by run and a free-space warning; `--storage memory`.
