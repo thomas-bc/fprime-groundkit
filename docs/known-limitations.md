@@ -152,10 +152,13 @@ no overflow, and where it drops them was not found.
 - The packets of a file transfer (`fprime.file.packet`) are not stored: they cannot be read again, and their
   sequence numbers are gaps in the history ([api.md](api.md#records)).
 - Opening an existing database takes time in proportion to its size: its integrity is checked first (STO-15,
-  SQLite's `PRAGMA quick_check`), which reads the whole file, and nothing is served until that ends. `--replay`
-  of a database of 8.1 GB (30 million records) answers after 21 s when the file is in the cache of the operating
-  system, and the check alone took 66 s when it was not; without the check the same start takes 0.04 s.
-  `--read-only` and a `--database` that already holds runs make the same check.
+  SQLite's `PRAGMA quick_check`), which reads the whole file, and nothing is served until that ends. With
+  that check a database of 8.1 GB (30 million records) answered after 21 s when the file was in the cache of
+  the operating system, and the check alone took 66 s when it was not; without the check the same start takes
+  0.04 s. A `--database` that already holds runs makes that check. `--replay`, `--read-only` and the start
+  after a GDS that did not stop properly make the longer one that also compares the indexes with their tables
+  (`PRAGMA integrity_check`): 1.6 s against 0.4 s on a million records (260 MB) in the cache, 9 s when not;
+  it was not measured on the 8.1 GB file.
 
 ## The page
 
@@ -229,6 +232,7 @@ meets in part:
 | CLI-4 | There is no bridge (`fprime-comm-bridge`) |
 | CLI-6 | `fprime-gk --version` prints the version of the GDS only |
 | DP-1 | Data products are indexed from the watched directory only. A downlinked product is listed when `--data-products-dir` is the downlink directory |
+| STO-12 | On macOS, and for a database in a directory that cannot be written, a replay does not follow a GDS that starts on its database ([Checks](#checks)) |
 | API-2 | There is no OpenAPI document. [api.md](api.md) is written by hand |
 | SEC-5 | The address of the client is not recorded |
 | MNT-9 | On macOS the release workflow builds the wheels and runs a part of the tests, not all of them, and not on every change |
@@ -239,6 +243,15 @@ meets in part:
   the tests of the Python client, of the command line and of data products; no test runs `Ref` or the page there. The
   wheels are run on the macOS of the runner, not on macOS 11, the oldest they are built for. Windows is not built.
 - On macOS no other process reads the database of a running GDS: `--replay` of it ends with `database is locked`.
+  A replay that began before is not locked out: there, and on Linux when the directory of the database cannot be
+  written, a database that was closed properly is read as a file that does not change, so a GDS can start on
+  it. The replay then does not follow that GDS: its pages can show runs that were deleted or answer
+  `database disk image is malformed`; start the replay again. On macOS the replay of a database whose GDS was
+  killed (a `gds.db-wal` remains) keeps a GDS from starting on it until the replay is stopped.
+- After a GDS that stopped properly, a start with `--database` does not compare the indexes with their tables:
+  an index damaged since then is found by `--replay`, `--read-only` or the start after a kill. A GDS that
+  stops while a replay of its database is answering a query waits 1 s for it, then stops without an error
+  and leaves its last records in `gds.db-wal`: the next start reads them and makes the longer check.
 - The code blocks of [plugins.md](plugins.md) are compared with the code, not compiled: a block whose parts
   around a `// ...` are each in the file is accepted whatever they make together, and the TOML and shell
   blocks, like the blocks of the other documents, are not compared at all.

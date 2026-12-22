@@ -186,13 +186,29 @@ async fn a_database_in_use_is_refused_and_read_only_changes_no_byte() {
     };
     assert_eq!(files(), ["gds.db"], "a closed database is one file");
     let before = std::fs::read(&path).unwrap();
-    let read_only = make();
-    read_only.open(&StorageConfig { read_only: true, ..config(&dir) }).await.unwrap();
-    assert_eq!(read_only.query(&Query { limit: 10, ..Default::default() }).await.unwrap().records.len(), 1);
-    assert!(read_only.reserve(5_000_000).await.is_ok(), "ignored, not written");
-    read_only.close().await.unwrap();
-    assert_eq!(std::fs::read(&path).unwrap(), before);
-    assert_eq!(files(), ["gds.db"], "read-only creates no file");
+    // First in a directory that cannot be written, where no file can be made, then in one that can:
+    // there SQLite makes the two files with which a reader follows a GDS that starts on the database.
+    use std::os::unix::fs::PermissionsExt;
+    let followed: &[&str] =
+        if cfg!(target_os = "macos") { &["gds.db"] } else { &["gds.db", "gds.db-shm", "gds.db-wal"] };
+    for (mode, beside) in [(0o555, &["gds.db"][..]), (0o755, followed)] {
+        std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(mode)).unwrap();
+        // Root writes to a directory of any mode: the first case is then the second.
+        let made =
+            std::fs::write(dir.path().join("made"), "").and_then(|_| std::fs::remove_file(dir.path().join("made")));
+        let beside = if made.is_ok() { followed } else { beside };
+        let read_only = make();
+        read_only.open(&StorageConfig { read_only: true, ..config(&dir) }).await.unwrap();
+        assert_eq!(read_only.query(&Query { limit: 10, ..Default::default() }).await.unwrap().records.len(), 1);
+        assert!(read_only.reserve(5_000_000).await.is_ok(), "ignored, not written");
+        read_only.close().await.unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), before);
+        assert_eq!(files(), beside, "read-only creates no other file");
+    }
+    assert!(
+        !std::fs::metadata(dir.path().join("gds.db-wal")).is_ok_and(|m| m.len() > 0),
+        "nothing is written to the log"
+    );
 
     // Read-only needs a database that exists and holds a run.
     let missing = StorageConfig { read_only: true, database: Some(dir.path().join("none.db")), ..Default::default() };
@@ -638,6 +654,117 @@ async fn a_query_with_more_identifiers_than_a_statement_binds_is_answered() {
     let q = Query { ids: (0..40_000).collect(), limit: 10, ..Default::default() };
     assert_eq!(storage.query(&q).await.unwrap().records, [records[0].clone(), records[2].clone()]);
     assert_eq!(storage.latest(&q).await.unwrap().records, [records[2].clone()]);
+}
+
+/// STO-15: an index that no longer agrees with its table is damage too. One byte of a stored kind is
+/// changed, in the table or in an index: a query by kind would miss records the table holds.
+#[tokio::test]
+async fn a_database_whose_index_differs_from_its_table_is_refused_read_only_and_after_an_unclean_stop() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("gds.db");
+    let storage = make();
+    let run = storage.open(&config(&dir)).await.unwrap();
+    let batch: Vec<Record> = (0..40).map(|n| record(run.first_seq + n, run.run)).collect();
+    storage.append(&batch).await.unwrap();
+    storage.close().await.unwrap();
+    drop(storage);
+    let whole = std::fs::read(&path).unwrap();
+    let kind = b"t.sample";
+    let places: Vec<usize> =
+        whole.windows(kind.len()).enumerate().filter(|(_, w)| w == kind).map(|(at, _)| at).collect();
+    let damaged = |at: usize| {
+        let mut bytes = whole.clone();
+        bytes[at + kind.len() - 1] = b'f';
+        bytes
+    };
+    let by_kind = Query { all_runs: true, limit: 100, kinds: vec!["t.sample".into()], ..Default::default() };
+    let mut refused = Vec::new();
+    for at in &places {
+        std::fs::write(&path, damaged(*at)).unwrap();
+        let replay = make();
+        match replay.open(&StorageConfig { read_only: true, ..config(&dir) }).await {
+            // A copy of the kind that a page no longer uses: the file reads as before.
+            Ok(_) => assert_eq!(replay.query(&by_kind).await.unwrap().records.len(), 40, "byte {at}"),
+            Err(e) => {
+                let e = e.to_string();
+                assert!(e.contains("gds.db: the database is damaged") && e.contains("left as it is"), "{e}");
+                refused.push(*at);
+            }
+        }
+    }
+    // The kind of each record is once in the table and once in each of two indexes.
+    assert_eq!(refused.len(), 120, "of {} places", places.len());
+
+    // A GDS that was killed leaves its write-ahead log: the files copied while it runs are that state.
+    std::fs::write(&path, damaged(refused[0])).unwrap();
+    let running = make();
+    let next = running.open(&config(&dir)).await.expect("the short check of a database that was closed properly");
+    running.append(&[record(next.first_seq, next.run)]).await.unwrap();
+    let killed = tempfile::tempdir().unwrap();
+    for name in ["gds.db", "gds.db-wal"] {
+        std::fs::copy(dir.path().join(name), killed.path().join(name)).unwrap();
+    }
+    let refused = make().open(&config(&killed)).await.expect_err("an unclean stop is checked in full").to_string();
+    assert!(refused.contains("gds.db: the database is damaged"), "{refused}");
+}
+
+/// A replay does not keep a GDS from starting on its database, and goes on answering with what is in
+/// the file while that GDS deletes runs and writes its own. Not on macOS (known-limitations.md).
+#[cfg(not(target_os = "macos"))]
+#[tokio::test]
+async fn a_replay_follows_a_gds_that_starts_on_its_database() {
+    let dir = tempfile::tempdir().unwrap();
+    let text = |seq: u64| serde_json::json!({"text": format!("{seq:0600}")});
+    let fill = |storage: Arc<dyn Storage>, run: groundkit_core::RunInfo| async move {
+        for start in (0..20_000).step_by(1_000) {
+            let batch: Vec<Record> = (start..start + 1_000)
+                .map(|n| Record { body: text(run.first_seq + n), ..record(run.first_seq + n, run.run) })
+                .collect();
+            storage.append(&batch).await.unwrap();
+        }
+    };
+    let first = make();
+    let run = first.open(&config(&dir)).await.unwrap();
+    fill(first.clone(), run.clone()).await;
+    first.close().await.unwrap();
+    drop(first);
+
+    let replay = make();
+    replay.open(&StorageConfig { read_only: true, ..config(&dir) }).await.unwrap();
+    let all = Query { all_runs: true, limit: 10, ..Default::default() };
+    assert_eq!(replay.query(&all).await.unwrap().records.len(), 10);
+
+    let second = make();
+    let mut cfg = config(&dir);
+    cfg.options.set("keep-runs", "1");
+    let next = second.open(&cfg).await.expect("a replay does not keep a GDS from starting");
+    fill(second.clone(), next.clone()).await;
+    assert_eq!(replay.query(&all).await.unwrap().records[0].seq, next.first_seq, "read while the GDS writes");
+    // A GDS that stops properly leaves its records in the file itself, an open replay or not.
+    second.close().await.unwrap();
+    assert_eq!(
+        std::fs::metadata(dir.path().join("gds.db-wal")).unwrap().len(),
+        0,
+        "the log was not folded into the file"
+    );
+    let alone = tempfile::tempdir().unwrap();
+    std::fs::copy(dir.path().join("gds.db"), alone.path().join("gds.db")).unwrap();
+    let copy = make();
+    let last = copy.open(&StorageConfig { read_only: true, ..config(&alone) }).await.unwrap();
+    assert_eq!(last.run, next.run, "the file alone holds the run of the GDS that stopped");
+    copy.close().await.unwrap();
+
+    for after in (0..20_000).step_by(500) {
+        for first_seq in [run.first_seq, next.first_seq] {
+            let query = Query { after_seq: Some(first_seq + after), ..all.clone() };
+            let page = replay.query(&query).await.unwrap_or_else(|e| panic!("after {}: {e}", first_seq + after));
+            let other: Vec<u64> = page.records.iter().filter(|r| r.body != text(r.seq)).map(|r| r.seq).collect();
+            assert!(other.is_empty(), "records with the body of another: {other:?}");
+        }
+    }
+    let runs: Vec<u32> = replay.runs().await.unwrap().iter().map(|r| r.run).collect();
+    assert_eq!(runs, [next.run], "the run deleted by the GDS that started is no longer listed");
+    assert_eq!(replay.query(&all).await.unwrap().records[0].seq, next.first_seq);
 }
 
 #[tokio::test]

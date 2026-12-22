@@ -658,12 +658,24 @@ a sequence number.
   the dictionary stored with its last run. The page and the API work as on a stored run: no run is labelled
   `(live)`, and Send Command and the tabs of the live GDS (Uplink among them) are not available. Such a tab
   says that there is no live run to choose, and Advanced gives `none (--replay)` as the live run.
+  A GDS can start on the database while it is replayed: the replay then answers from the file as that GDS
+  changes it. For that SQLite makes `gds.db-shm` and an empty `gds.db-wal` beside the database, which a GDS
+  that stops on that file when no replay is open removes; `gds.db` itself is not changed. A GDS that stops
+  while the replay is open leaves all its records in `gds.db` and the log empty, unless the replay is answering
+  a query at that moment for more than 1 s: the records then stay in `gds.db-wal`, the stop gives no error, and
+  the next start reads them. In a directory that cannot be written
+  no file is made, and a replay does not follow a GDS that starts on the database
+  ([known-limitations.md](known-limitations.md#checks)).
 
 About the database:
 
 - Every commit is synchronised to the disk: what the status counts as stored survives a kill of the process
   and a power loss.
-- The file is checked when it is opened. A damaged file is refused by name and left as it is; so is one
+- The file is checked when it is opened. `--replay`, `--read-only` and the start that follows a GDS that did
+  not stop properly (its `gds.db-wal` is still there) also compare every index with its table, and the log
+  says `checking the database and its indexes`: about 1.6 s for a million records (260 MB) already in the
+  cache of the operating system, against 0.4 s for the check of the other starts.
+  A damaged file is refused by name and left as it is; so is one
   that holds a view or a trigger, which no GDS writes (`not a database written by a GDS: it holds the view ...`).
   So is one whose tables are not those a GDS writes: a table or a column that is missing, added, declared
   as another type or in another order (`not a database this GDS reads: the table `records` has no column

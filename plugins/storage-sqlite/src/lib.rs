@@ -240,9 +240,19 @@ fn migrate(conn: &mut Connection, path: &Path, steps: &[&str]) -> Result<()> {
     Ok(())
 }
 
+/// Whether a write-ahead log with content is beside the database: a GDS that stops properly leaves none.
+fn has_wal(path: &Path) -> bool {
+    PathBuf::from(format!("{}-wal", path.display())).metadata().is_ok_and(|m| m.len() > 0)
+}
+
 /// Refuse a damaged file by name (STO-15). The GDS never repairs or replaces a database.
-fn check_integrity(conn: &Connection, path: &Path) -> Result<()> {
-    let found: rusqlite::Result<String> = conn.query_row("PRAGMA quick_check(1)", [], |row| row.get(0));
+/// `full` also compares every index with its table, which the short check does not.
+fn check_integrity(conn: &Connection, path: &Path, full: bool) -> Result<()> {
+    let check = if full { "PRAGMA integrity_check(1)" } else { "PRAGMA quick_check(1)" };
+    if full {
+        tracing::info!(database = %path.display(), "checking the database and its indexes; a large file takes time");
+    }
+    let found: rusqlite::Result<String> = conn.query_row(check, [], |row| row.get(0));
     match found {
         Ok(text) if text == "ok" => Ok(()),
         Ok(text) => Err(Error::Config(format!(
@@ -435,6 +445,8 @@ impl Open {
         let Some(lock) = FileLock::take(&path).map_err(|e| at(&e))? else {
             return Err(in_use());
         };
+        // Seen before SQLite opens the file: the last GDS on it did not stop properly.
+        let unclean = has_wal(&path);
         let mut conn = Connection::open_with_flags_and_vfs(&path, OpenFlags::default(), VFS).map_err(|e| at(&e))?;
         defend(&conn).map_err(|e| at(&e))?;
         // The first access to the file: with `unix-excl`, where another process is met.
@@ -451,7 +463,7 @@ impl Open {
         tables_only(&conn, &path)?;
         if conn.prepare("SELECT 1 FROM meta").is_ok() {
             schema_version(&conn, &path)?;
-            check_integrity(&conn, &path)?;
+            check_integrity(&conn, &path, unclean)?;
             migrate(&mut conn, &path, MIGRATIONS)?;
         }
         check_tables(&conn, &path, true)?;
@@ -531,19 +543,26 @@ impl Open {
         if !path.is_file() {
             return Err(at(&"no such database"));
         }
-        // A database that was closed properly is opened as immutable: not one file is
-        // created beside it. After a killed GDS the write-ahead log still holds the last
-        // records, and reading it needs SQLite's shared-memory file beside the database.
-        let wal = PathBuf::from(format!("{}-wal", path.display()));
-        let (name, flags) = match wal.metadata().is_ok_and(|m| m.len() > 0) {
-            true => (path.display().to_string(), OpenFlags::SQLITE_OPEN_READ_ONLY),
-            false => {
-                let absolute = std::path::absolute(&path).map_err(|e| at(&e))?;
-                let quoted = absolute.display().to_string().replace('%', "%25").replace('?', "%3f").replace('#', "%23");
-                (format!("file:{quoted}?immutable=1"), OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_URI)
-            }
-        };
-        let readers = readers(&path, || Connection::open_with_flags(&name, flags))?;
+        // The file is followed as it changes: a GDS may start on it. That needs SQLite's
+        // shared-memory file beside the database, as does the write-ahead log of a killed GDS.
+        let mut readers = readers(&path, || Connection::open_with_flags(&path, OpenFlags::SQLITE_OPEN_READ_ONLY))?;
+        // Where that file cannot be made (a read-only directory), and with `unix-excl`, where a
+        // reader would keep a GDS from starting, a database closed properly is opened as immutable.
+        let follows = has_wal(&path)
+            || VFS == "unix" && {
+                let first = locked(&readers[0]).query_row("SELECT count(*) FROM sqlite_schema", [], |_| Ok(()));
+                !matches!(
+                    first.map_err(|e| e.sqlite_error_code()),
+                    Err(Some(ErrorCode::ReadOnly | ErrorCode::CannotOpen))
+                )
+            };
+        if !follows {
+            let absolute = std::path::absolute(&path).map_err(|e| at(&e))?;
+            let quoted = absolute.display().to_string().replace('%', "%25").replace('?', "%3f").replace('#', "%23");
+            let name = format!("file:{quoted}?immutable=1");
+            let flags = OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_URI;
+            readers = self::readers(&path, || Connection::open_with_flags(&name, flags))?;
+        }
         let last = {
             let reader = locked(&readers[0]);
             tables_only(&reader, &path)?;
@@ -563,7 +582,7 @@ impl Open {
                 );
                 return Err(at(&message));
             }
-            check_integrity(&reader, &path)?;
+            check_integrity(&reader, &path, true)?;
             check_tables(&reader, &path, false)?;
             read_runs(&reader)?.pop().ok_or_else(|| at(&"the database holds no run"))?
         };
@@ -1005,27 +1024,28 @@ impl Storage for SqliteStorage {
     async fn close(&self) -> Result<()> {
         let Some(open) = locked(&self.0).take() else { return Ok(()) };
         tokio::task::spawn_blocking(move || {
-            // The reader goes first: the last connection to close is then the writer,
-            // which folds the write-ahead log into the file and removes it, so the file
-            // alone is the database.
             // No record may have come since the database left its path: its log is put aside before the
             // stop too, or it would stay there for the next program to apply to another database.
-            if let Some(Err(e)) = open.opened.as_ref().map(|opened| opened.check()) {
+            let left = open.opened.as_ref().and_then(|opened| opened.check().err());
+            if let Some(e) = &left {
                 if let Some(kept) = open.put_aside() {
                     tracing::error!(error = %format!("{e}; {kept}"), "storage failed at the stop");
                 }
             }
-            match Arc::try_unwrap(open) {
-                Ok(Open { writer, readers, .. }) => {
-                    drop(readers);
-                    drop(writer);
-                }
-                // A query is still running: its connection closes when it ends.
-                Err(open) => {
-                    if let Ok(writer) = open.writer() {
-                        let _ = writer.execute_batch("PRAGMA wal_checkpoint(TRUNCATE)");
-                    }
-                }
+            // The write-ahead log is folded into the file, so the file alone is the database:
+            // a replay of another process, or a query still running here, keeps the log open.
+            // A replay in the middle of a query is waited for 1 s, less than a stop gives storage:
+            // past that the log keeps its content, which the next open reads.
+            // A log put aside keeps its content: it is all that is left of its records.
+            if let (None, Ok(writer)) = (&left, open.writer()) {
+                let _ = writer.busy_timeout(std::time::Duration::from_secs(1));
+                let _ = writer.execute_batch("PRAGMA wal_checkpoint(TRUNCATE)");
+            }
+            // The reader goes first: the last connection to close is then the writer, which
+            // removes the log. A query still running closes its connection when it ends.
+            if let Ok(Open { writer, readers, .. }) = Arc::try_unwrap(open) {
+                drop(readers);
+                drop(writer);
             }
         })
         .await
