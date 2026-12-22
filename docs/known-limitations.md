@@ -15,6 +15,10 @@ What `fprime-gk` 0.1.0 does not do. Differences from the Python GDS that are del
 - `fprime-gk run --deployment` starts one application. It does not read `settings.ini` and has no `--root`.
 - `disabled_plugins`, `framing_layers` and `[tab_order]` can be set in the configuration file only.
 - The `tcp-server` adapter keeps listening while the link is disabled.
+- A file uplink has no flow control: packets leave every `--files-cooldown` seconds (0.01) whether or not the
+  flight software has read the ones before. Flight software that stops reading for longer than its file
+  uplink queue covers (10 packets in `Ref`, so 0.1 s) gets them at once and may end on an assert, as `Ref`
+  does. A longer cooldown widens the margin.
 - A second Ctrl-C does not shorten the stop.
 - The log of the GDS itself goes to the terminal, not to a file.
 
