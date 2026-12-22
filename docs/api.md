@@ -137,7 +137,8 @@ reads the live run by default; the stream takes no `run`. An `after_seq` beyond 
 given (one kept from another database) is taken as that number, which `live` then carries. A request from a browser must
 come from the page of the same server. At most 128 streams are open at once: one more answers 503
 `too_many_streams`, so that streams never take the connections of the other requests. Each refusal is counted
-(`streams_refused`) and is a warning of the status; a page whose stream is refused says so.
+(`streams_refused`) and is a warning of the status; a page whose stream is refused says so. The 128 are not
+128 clients: a page holds up to 9 streams ([known-limitations.md](known-limitations.md)).
 
 A request of which a further part of the body takes more than 30 s to arrive is ended with 400 `bad_request`;
 a header that does not arrive in that time closes the connection. So is a request whose body, as a whole,

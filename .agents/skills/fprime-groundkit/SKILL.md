@@ -101,7 +101,9 @@ fprime-gk command-send CdhCore.cmdDisp.CMD_NO_OP --wait        # prints that eve
 
 These events name the opcode, not the send, and have no `entity`. `--wait` gives the n-th send of a command
 that is not answered yet the n-th outcome; another sender of the same command at the same time (a sequence,
-another ground system) can make it wrong. By hand: records are numbered (`seq`) and stored before they are
+another ground system) can make it wrong. An error output that says `<name> was sent, ...` (nothing in time,
+or `its outcome could not be followed`) means the command is on the link: read the events before sending it
+again. By hand: records are numbered (`seq`) and stored before they are
 shown, so note a `seq`, send, then read what follows; do not sleep and hope.
 The sends themselves are the records of kind `fprime.command` (`/api/v1/records?kind=fprime.command`); their
 `outcome` (`sent`, `rejected`, `failed`) is what the GDS did, never the answer of the flight software.

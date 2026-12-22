@@ -245,6 +245,9 @@ First version.
 - `command-send --wait` no longer counts a send that the GDS recorded with a time after this one: after the
   clock of the GDS was put back, an unanswered command of the time before made every later wait for that
   command say that the flight software said nothing, until the clock had passed it.
+- `fprime-gk command-send --wait` says that the command was sent when the wait fails after the send (the
+  GDS stopped, or could not be read): `nothing was reported: <name> was sent, its outcome could not be
+  followed: <why>`, exit 1. It printed only the error, as if nothing had been sent.
 - `events --history` and `channels --history` print the stored history while they read it, in memory that
   does not grow with it. The order is that of the flight times within 1000 items: an item that arrived after
   more than 1000 printable items of later flight times is printed after them (it was printed in its place).

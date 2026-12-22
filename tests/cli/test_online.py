@@ -11,8 +11,9 @@ import pytest
 
 from fprime_groundkit import ApiError
 
+from lib import fake_gds
 from lib.gds import COMMAND, EVENT, Gds, flight
-from lib.process import wait_for
+from lib.process import free_port, wait_for
 
 NO_OP = "CdhCore.cmdDisp.CMD_NO_OP"
 CONTENT = bytes(range(256)) * 8
@@ -257,6 +258,46 @@ def test_a_wait_takes_an_outcome_that_storage_did_not_keep(groundkit_bin, out):
         outcome = json.loads(printed)
         assert outcome["body"]["name"] == "T.d.OpCodeCompleted" and outcome["stored"] is False, printed
     finally:
+        link.close()
+        gds.stop()
+
+
+def test_a_wait_that_fails_after_the_send_says_the_command_was_sent(groundkit_bin, out):
+    """The GDS takes the command and stops before the outcome. The operator is told that the command was
+    sent, and does not send it again."""
+    for options in (["--wait", "20"], ["--wait", "20", "--json"]):
+        fake = fake_gds.Fake(free_port(), fake_gds.dictionary("A.b.GO"))
+        fake.late = True  # the wait reads on for the record of the send
+        command = [str(groundkit_bin), "command-send", "--url", fake.url, "A.b.GO", *options]
+        cli = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, cwd=out)
+        try:
+            wait_for("the command", lambda: fake.posts)
+        finally:
+            fake.stop()
+            stdout, stderr = cli.communicate(timeout=60)
+        assert cli.returncode == 1 and stdout == "", (stdout, stderr)
+        assert "nothing was reported: A.b.GO was sent, its outcome could not be followed: " in stderr, stderr
+        assert [path for path, _ in fake.posts] == ["/commands"], fake.posts
+
+
+def test_a_wait_that_is_refused_its_streams_sends_nothing(groundkit_bin, dictionary_kept, out):
+    """Every record stream is taken: the wait is refused before the send, and no command goes to the link."""
+    gds = Gds(groundkit_bin, out, dictionary=dictionary_kept)
+    link = socket.create_connection(("127.0.0.1", gds.link_port))
+    held = []
+    try:
+        wait_for("the link", lambda: gds.client.status()["link"]["state"] == "connected")
+        held.extend(gds.client.stream(EVENT) for _ in range(128))
+        done = gds.cli("command-send", NO_OP, "--wait", "3", check=False, timeout=30)
+        assert done.returncode == 1 and "too many record streams are open" in done.stderr, done
+        assert "was sent" not in done.stderr, done.stderr
+        # Records are stored in their order: a send of the refused wait would be there before this one.
+        gds.send(NO_OP)
+        wait_for("the record of a send", lambda: gds.records(COMMAND))
+        assert [r["body"]["client"] for r in gds.records(COMMAND)] == ["check"], gds.records(COMMAND)
+    finally:
+        for stream in held:
+            stream.close()
         link.close()
         gds.stop()
 

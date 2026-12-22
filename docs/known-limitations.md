@@ -166,7 +166,11 @@ no overflow, and where it drops them was not found.
   written, the GDS warns at most every 10 seconds and goes on without it.
 - Opening record streams is slow over a very large run when many are opened at once: 16 streams opened
   together over a run of 30 million records took 3 s for the first and 37 s for the last. At most 128 streams
-  are open at a time; the next one is refused with status 503.
+  are open at a time; the next one is refused with status 503. A page holds up to 9 of them, two from its
+  start and one more for each tab that follows records once it was shown, until the page is closed: 14 pages
+  with every tab shown leave 3 streams, and a 15th takes the last. `events`, `channels`,
+  the REPL and a stream of the Python client each take one, `command-send --wait` two, and are refused the
+  same way.
 - The packets of a file transfer (`fprime.file.packet`) are not stored: they cannot be read again, and their
   sequence numbers are gaps in the history ([api.md](api.md#records)).
 - Opening an existing database takes time in proportion to its size: its integrity is checked first (STO-15,
