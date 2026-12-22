@@ -32,6 +32,16 @@ def typed(page, gds, values):
     return shown, base64.b64decode(record["raw"])
 
 
+def listed(page):
+    """Wait for the history row of the command the page says it sent, and return its sequence number.
+
+    The row comes after the answer: a click on a row found before it lands on the row above once the list moves.
+    """
+    seq = re.search(r"sent \(record (\d+)\)", page.text_content("#command-message")).group(1)
+    page.wait_for_selector(f'#command-history tbody tr[data-row="{seq}"]')
+    return seq
+
+
 def send_test_command(page):
     """`CMD_TEST_CMD_1, 5, 1.5, 7` written in the Command String and sent: a history row and a filled form."""
     page.fill("#command-string", f"{TEST_CMD}, 5, 1.5, 7")
@@ -39,6 +49,7 @@ def send_test_command(page):
     expect(page.locator("#command-select")).to_have_value(TEST_CMD)
     page.click("#command-send")
     expect(page.locator("#command-message")).to_contain_text("CMD_TEST_CMD_1 sent")
+    listed(page)
 
 
 def test_a_wrong_value_is_refused_in_the_page_or_by_the_gds(page, gds):
@@ -317,15 +328,18 @@ def test_a_refused_command_with_one_value_for_an_array_or_a_struct_has_a_history
 
 def test_resend_of_a_history_row_does_not_depend_on_what_the_command_string_holds(page, gds):
     """A line with one argument too many is refused; Resend of a row sends that row, not the line."""
-    gds.send(NO_OP)
-    expect(page.locator("#command-history tbody tr:first-child td[data-col=string]")).to_have_text(NO_OP)
+    first = gds.send(NO_OP)["seq"]
+    # The row of that command, not one of a test before: it is stored, and the list has stopped moving.
+    expect(page.locator(f'#command-history tbody tr:first-child[data-row="{first}"] td[data-col=string]')).to_have_text(NO_OP)
     page.fill("#command-string", f"{NO_OP}, extra")
     page.press("#command-string", "Enter")
     expect(page.locator("#command-string-error")).to_be_visible()
     count = len(gds.records(COMMAND))
     page.click("#command-history tbody tr:first-child button[data-action=resend]")
     expect(page.locator("#command-message")).to_contain_text("CMD_NO_OP sent (record")
-    assert len(gds.records(COMMAND)) == count + 1
+    # A record is stored after its route answers: its row is waited for before the records are counted.
+    again = listed(page)
+    assert [r["seq"] for r in gds.records(COMMAND)][count:] == [again]
 
 
 def test_resend_pressed_twice_sends_the_command_once(page, gds):
