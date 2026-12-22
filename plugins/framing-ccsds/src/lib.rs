@@ -48,7 +48,7 @@ impl Plugin for CcsdsFramingPlugin {
                 option("vcid", "Virtual channel identifier, 0 to 7", Some("1")),
                 option(
                     "frame-size",
-                    "Size of TM frames in bytes, 9 to 1048576 [default: ComCfg.TmFrameFixedSize of the dictionary, else 1024]",
+                    "Size of TM frames in bytes, 9 to 65535 [default: ComCfg.TmFrameFixedSize of the dictionary, else 1024]",
                     None,
                 ),
             ],
@@ -80,8 +80,8 @@ fn constant(dict: &Dictionary, name: &str) -> Option<u64> {
     constants.iter().find(|c| c["qualifiedName"] == name)?["value"].as_u64()
 }
 
-/// The largest TM frame (LNK-9): the deframer holds the bytes of one frame while it waits for its end.
-const MAX_FRAME: u64 = 1 << 20;
+/// The largest TM frame taken (LNK-9): the deframer holds the bytes of one frame while it waits for its end.
+const MAX_FRAME: u64 = 65_535;
 /// Ten bits in the TM frame (CCSDS 132.0-B) and in the TC frame (CCSDS 232.0-B).
 const MAX_SCID: u64 = 0x3FF;
 /// Three bits in the TM frame, six in the TC frame: one value serves both directions.
@@ -444,20 +444,22 @@ mod tests {
 
     /// LNK-9: the deframer waits for a whole frame, so a size no frame has would keep every byte received.
     #[test]
-    fn a_tm_frame_size_above_one_mebibyte_is_refused_when_the_layer_is_built() {
-        for size in ["1048577", "4294967295"] {
+    fn a_tm_frame_size_above_65535_is_refused_when_the_layer_is_built() {
+        for size in ["65536", "1048576", "4294967295"] {
             let refused = refusal(&[("frame-size", size)], None);
-            assert!(refused.contains("frame-size") && refused.contains("from 9 to 1048576"), "{refused}");
+            assert!(refused.contains("frame-size") && refused.contains("from 9 to 65535"), "{refused}");
         }
-        let refused = refusal(&[], Some(("ComCfg.TmFrameFixedSize", 1 << 40)));
-        assert!(
-            refused.contains("ComCfg.TmFrameFixedSize") && refused.contains("from 9 to 1048576 bytes"),
-            "{refused}"
-        );
-        assert!(refused.contains("--framing-ccsds-frame-size"), "{refused}");
+        for size in [65536, 1 << 20, 1 << 40] {
+            let refused = refusal(&[], Some(("ComCfg.TmFrameFixedSize", size)));
+            assert!(
+                refused.contains("ComCfg.TmFrameFixedSize") && refused.contains("from 9 to 65535 bytes"),
+                "{refused}"
+            );
+            assert!(refused.contains("--framing-ccsds-frame-size"), "{refused}");
+        }
 
-        assert_eq!(layer(&[("frame-size", "1048576")], None).unwrap().frame_size, 1 << 20);
-        assert_eq!(layer(&[], Some(("ComCfg.TmFrameFixedSize", 1 << 20))).unwrap().frame_size, 1 << 20);
+        assert_eq!(layer(&[("frame-size", "65535")], None).unwrap().frame_size, 65535);
+        assert_eq!(layer(&[], Some(("ComCfg.TmFrameFixedSize", 65535))).unwrap().frame_size, 65535);
         // The option takes precedence over the dictionary, a wrong one included.
         assert_eq!(
             layer(&[("frame-size", "512")], Some(("ComCfg.TmFrameFixedSize", 1 << 40))).unwrap().frame_size,

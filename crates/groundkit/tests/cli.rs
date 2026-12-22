@@ -442,6 +442,29 @@ fn a_plugin_can_be_disabled_in_the_configuration() {
     assert!(!stdout.contains(&format!("charts {version}")) && stdout.contains(&format!("channels {version}")));
 }
 
+/// LNK-9: the largest TM frame is the same from the option and from the configuration file.
+#[test]
+fn a_ccsds_frame_size_above_65535_is_refused_from_the_option_and_from_the_file() {
+    let dir = scratch("frame-size");
+    let file = |size: &str| {
+        std::fs::write(dir.join("size.toml"), format!("[plugins.framing-ccsds]\nframe-size = \"{size}\"\n")).unwrap();
+        fprime_gk(&["check", "--config", "size.toml", "--framing", "ccsds", "--dictionary", DICTIONARY], &dir)
+    };
+    let option = |size: &str| {
+        let size = format!("--framing-ccsds-frame-size={size}");
+        fprime_gk(&["check", "--framing", "ccsds", "--dictionary", DICTIONARY, &size], &dir)
+    };
+    for size in ["65536", "1048576"] {
+        for (output, _, stderr) in [file(size), option(size)] {
+            assert!(!output.status.success(), "{size} is accepted");
+            assert!(stderr.contains(&format!("frame-size: \"{size}\" is not a number from 9 to 65535")), "{stderr}");
+        }
+    }
+    for (output, _, stderr) in [file("65535"), option("65535")] {
+        assert!(output.status.success(), "{stderr}");
+    }
+}
+
 /// The command line is built before the file is read: the subcommand is still parsed, then refused.
 #[test]
 fn a_subcommand_of_a_disabled_plugin_is_refused_naming_the_plugin() {

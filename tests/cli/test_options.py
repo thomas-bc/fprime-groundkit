@@ -19,7 +19,7 @@ INVALID = {
     "comm-udp-recv-address": ["x", "1.2.3", "host:5", ""],
     "framing-ccsds-scid": ["x", "0", "1024", "-1", "0x400", ""],
     "framing-ccsds-vcid": ["x", "8", "64", "99", "-1", ""],
-    "framing-ccsds-frame-size": ["x", "0", "8", "1048577", "-1", "1.5", ""],
+    "framing-ccsds-frame-size": ["x", "0", "8", "65536", "1048576", "-1", "1.5", ""],
     "framing-fprime-flight-frame-size": ["x", "0", "12", "4108", "-1", "1.5", ""],
     "framing-fprime-start-word": ["x", "DECAFBAD", "0x", "0x1DECAFBAD", "4294967296", "-1", "1.5", ""],
     "files-directory": ["", "/etc/passwd", "/etc/passwd/under"],
