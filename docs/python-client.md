@@ -109,7 +109,7 @@ Compared method by method with `fprime_gds.common.testing_fw.api.IntegrationTest
 | fixture `fprime_test_api` | `groundkit_api`, also registered as `fprime_test_api` | |
 | `fsw_order` of the constructor | `fsw_order` of `get_event_subhistory` and `get_telemetry_subhistory` | The three histories are always in flight-time order; `history.arrivals` gives the order of arrival |
 | Test log as `.xlsx`, with colours | Text log, one line a message; `color` is accepted and ignored | A log that `grep` and a diff read, and no `openpyxl` |
-| `send_command` returns nothing | Returns the answer of the GDS (`seq`, `entity`) | Arguments may be given as values, not only as text. `deadline=<seconds>` (10 at most) is how long the GDS may take to write the command to the link; past it `ApiError` with the code `not_sent_in_time` is raised and the command is not sent later |
+| `send_command` returns nothing | Returns the answer of the GDS (`seq`, `entity`) | Arguments may be given as values, not only as text, and by the names of the parameters in a `dict`. `deadline=<seconds>` (10 at most) is how long the GDS may take to write the command to the link; past it `ApiError` with the code `not_sent_in_time` is raised and the command is not sent later |
 | `dictionaries` (the `Dictionaries` of the pipeline) | `command_name`, `command_id`, `event_name`, `event_id`, `channel_name`, `channel_id`, `dictionary_path` | The definitions are those of the API (JSON objects), not template classes |
 | `pipeline.down_store`, `pipeline.dictionaries` | Same names | `down_store` is a path on the machine of the GDS |
 | Time-outs by `SIGALRM` | A condition variable | Works in any thread and on Windows; a search ends as soon as the record arrives |

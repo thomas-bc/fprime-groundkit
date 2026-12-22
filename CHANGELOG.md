@@ -299,6 +299,9 @@ First version.
 - `fprime_groundkit` follows no redirect: behind an address that answers 301, 302 or 303, `Client.upload` returned
   the list of the queue with nothing queued. A redirect is now an `ApiError` with the code `redirect` that names
   where it leads, for a GET and a stream too.
+- `fprime_groundkit`: `TestApi.send_command` sends arguments given by name (a `dict`) by name; it sent the names
+  of the parameters as the values. `uplink_file_and_await_completion` and `uplink_sequence_and_await_completion`
+  wait for `RxFileTransferCompleted` when the GDS transfers files by CFDP (they raised `KeyError` for `FileReceived`).
 - A timeout or cooldown above 1e9 s is refused. A link address that is not of this machine is a warning of
   the status, for TCP and UDP.
 - Page: `gds.api.post(path, body, query)` sends bytes as they are; `gds.records.follow` leaves out kinds
