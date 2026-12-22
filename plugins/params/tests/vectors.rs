@@ -394,3 +394,78 @@ fn an_identifier_that_does_not_fit_the_parameter_id_type_is_refused() {
     );
     assert!(with_id_type(64, u64::MAX).is_ok());
 }
+
+/// The start of a `.dat` file is that of the `Svc::PrmDb` of the F Prime version of the dictionary: no
+/// checksum before v4.2, one in the byte order of the processor at v4.2, a big-endian one from v4.3. The
+/// bytes are the `PrmDb.dat` that led-blinker saved with `BLINK_INTERVAL` 7 at v3.6.0, v4.2.0 and v4.3.0
+/// (identifier 0xe00 at v3.6.0, 0x10005000 after).
+#[test]
+fn a_file_starts_as_the_f_prime_version_of_the_dictionary_reads_it() {
+    let file = serde_json::json!({"LedBlinker.led": {"BLINK_INTERVAL": 7}});
+    let of_version = |version: Option<&str>, id: u32| {
+        let mut dict = serde_json::json!({
+            "metadata": {},
+            "typeDefinitions": [],
+            "parameters": [{
+                "name": "LedBlinker.led.BLINK_INTERVAL", "id": id,
+                "type": {"name": "U32", "kind": "integer", "size": 32, "signed": false}
+            }]
+        });
+        if let Some(version) = version {
+            dict["metadata"]["frameworkVersion"] = version.into();
+        }
+        ParamDictionary::from_json("test", dict).unwrap()
+    };
+    let write = |dict: &ParamDictionary| to_hex(&dict.to_dat(&dict.select(&file, false).unwrap()).unwrap());
+
+    let saved = "a50000000800000e0000000007";
+    for version in ["v3.5.1", "v3.6.0", "v4.0.0", "4.1.1", "v4.0.1a1-59-g0d78cd407ce", "v4.1.1-46-g5e1a22edce8"] {
+        let dict = of_version(Some(version), 0xe00);
+        assert_eq!(write(&dict), saved, "{version}");
+        assert_eq!(to_json(&dict.from_dat(&hex(saved)).unwrap()), file, "{version}");
+        assert_eq!(
+            dict.from_dat(&hex(&saved[..8])).unwrap_err(),
+            "Incomplete record size at offset 1: expected 4 bytes, got 3",
+            "{version}"
+        );
+    }
+
+    let records = "a5000000081000500000000007";
+    let (little, big) = (format!("eb6a39ab{records}"), format!("ab396aeb{records}"));
+    // The commit that added the checksum, the one before the big-endian one, a release branch of v4.2.
+    let native =
+        ["v4.2.0", "v4.2.0a1", "4.2.3", "v4.1.1-47-ge9dfd3ae893", "v4.2.0-6-g425418e239a", "v4.2.2-3-g0123456"];
+    for version in native {
+        let dict = of_version(Some(version), 0x1000_5000);
+        assert_eq!(write(&dict), little, "{version}");
+        for saved in [&little, &big] {
+            assert_eq!(to_json(&dict.from_dat(&hex(saved)).unwrap()), file, "{version}");
+        }
+        assert_eq!(
+            dict.from_dat(&hex(&format!("eb6a39ac{records}"))).unwrap_err(),
+            "CRC mismatch: file header has 0xeb6a39ac, computed 0xab396aeb",
+            "{version}"
+        );
+    }
+
+    // From the commit that made it big-endian, as a development build between v4.2.0 and v4.3.0 names itself.
+    let big_endian = [
+        Some("v4.2.0-7-gdde9980ccc9"),
+        Some("v4.2.0-719-g921de8e2bc"),
+        Some("v4.3.0a1"),
+        Some("v4.3.0"),
+        Some("v4.4.2"),
+        Some("v5.0.0"),
+        Some("devel"),
+        Some("v4"),
+        None,
+    ];
+    for version in big_endian {
+        let dict = of_version(version, 0x1000_5000);
+        assert_eq!(write(&dict), big, "{version:?}");
+        assert_eq!(to_json(&dict.from_dat(&hex(&big)).unwrap()), file, "{version:?}");
+        for refused in [little.as_str(), records] {
+            assert!(dict.from_dat(&hex(refused)).unwrap_err().starts_with("CRC mismatch"), "{version:?}");
+        }
+    }
+}

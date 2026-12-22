@@ -55,6 +55,9 @@ What `fprime-gk` 0.1.0 does not do. Differences from the Python GDS that are del
   "What is stable" promises.
 - The log of the GDS itself goes to the terminal, not to a file.
 - A GDS that a script started with `&` ignores SIGINT, as any such process does: stop it with SIGTERM.
+- `prm-write dat` for a dictionary of F Prime v4.2 writes the checksum little-endian: a flight software of
+  v4.2 on a big-endian processor refuses the file (reverse its first four bytes). v4.3 and newer are not
+  concerned.
 
 ## API
 
