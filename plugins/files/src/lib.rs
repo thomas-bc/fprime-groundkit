@@ -95,7 +95,7 @@ impl Options {
         Ok(Options {
             directory,
             chunk: usize::from(chunk),
-            cooldown: seconds("cooldown", 0.01)?,
+            cooldown: seconds("cooldown", 0.05)?,
             timeout,
             max_upload: max_upload as usize,
             cfdp,
@@ -535,7 +535,7 @@ impl Plugin for FilesPlugin {
                     "Bytes of file data per uplink packet (default: 256; 981 with protocol cfdp)",
                     None,
                 ),
-                option("cooldown", "Seconds between two uplink packets", Some("0.01")),
+                option("cooldown", "Seconds between two uplink packets", Some("0.05")),
                 option("timeout", "Seconds without progress after which a transfer fails", Some("20")),
                 option("max-upload-bytes", "Largest file accepted for uplink", Some("67108864")),
                 option("cfdp-ground-entity", "CFDP entity id of the ground", Some("100")),
@@ -708,6 +708,8 @@ mod tests {
         let half = std::time::Duration::from_millis(500);
         assert_eq!(read("cooldown", "0.5").unwrap(), (256, half, std::time::Duration::from_secs(20)));
         assert_eq!(read("chunk-size", "65535").unwrap().0, 65535);
+        // As given: five packets a second short of the ten the uplink queue of Ref holds.
+        assert_eq!(read("chunk-size", "256").unwrap().1, std::time::Duration::from_millis(50));
     }
 
     #[test]

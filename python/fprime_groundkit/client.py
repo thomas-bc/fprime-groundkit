@@ -98,19 +98,23 @@ class Client:
             return text
         return json.loads(text) if text else None
 
-    def upload(self, path: Union[str, "os.PathLike[str]"], destination: Optional[str] = None, wait: float = 60) -> Json:
+    def upload(self, path: Union[str, "os.PathLike[str]"], destination: Optional[str] = None, wait: float = 60,
+               cooldown: Optional[float] = None) -> Json:
         """Queue a file for uplink (files plugin); the queue entry is returned.
 
         The start packet carries the name of the file in the uplink directory of the GDS as its source
         path, as with the Python GDS; the directory of `path` is not sent. A file of the same
         name still in the queue is waited for (`wait` seconds): the Python GDS queues it behind.
         Without a destination nothing is sent and `ValueError` is raised, as `fprime-gk file-uplink` refuses it.
+        `cooldown` is the seconds between two packets of this file; the one of the GDS when None.
         """
         path = str(path)
         name = os.path.basename(path)
         if not destination:
             raise ValueError(f"no destination on the spacecraft is given for {name}")
         query = {"name": name, "destination": str(destination)}
+        if cooldown is not None:
+            query["cooldown"] = repr(float(cooldown))
         with open(path, "rb") as file:
             content = file.read()
         deadline = time.monotonic() + wait

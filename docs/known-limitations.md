@@ -27,11 +27,11 @@ What `fprime-gk` 0.1.0 does not do. Differences from the Python GDS that are del
 
 ## Uplink bursts
 
-The uplink has no flow control. A file leaves one packet every `--files-cooldown` seconds (0.01) and a command
+The uplink has no flow control. A file leaves one packet every `--files-cooldown` seconds (0.05) and a command
 when it is asked for, whether or not the flight software has read the ones before; a packet counts as sent once
 it is written to the link. What is written while the flight software or the link is held arrives at once. `Ref`
 queues 10 file packets and 10 commands and ends with an assert when one does not fit; the upload is then shown
-as failed, and the flight software has to be started again. Measured on `Ref`, on one machine:
+as failed, and the flight software has to be started again. Measured on `Ref`, on one machine, at 0.01 s where no cooldown is named:
 
 - File, `Ref` stopped during the upload: 0.05 s and 0.1 s, no assert in 6 runs each; 0.2 s,
   `FileUplinkComponentAc.cpp:718` in 3 runs of 6.

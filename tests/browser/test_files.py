@@ -2,6 +2,7 @@
 import os
 import re
 import shutil
+from datetime import datetime
 from email.utils import parsedate_to_datetime
 
 import pytest
@@ -100,6 +101,41 @@ def test_a_chosen_file_waits_until_begin_uplink_and_its_packets_can_be_selected(
     assert not posts and gds.client.get("files/uplink")["files"] == [] and not os.path.exists(f"{gds.ref_dir}/up.bin")
     uplink.locator("tr.staged").get_by_role("button", name="Remove").click()
     expect(uplink.locator("tr.staged")).to_have_count(0)
+
+
+def test_the_seconds_between_packets_are_those_of_the_gds_until_another_number_is_typed(page, gds, uplink):
+    field = uplink.get_by_label("Seconds between packets")
+    expect(field).to_have_value("0.05")  # of the GDS, as given
+    asked = []
+    page.on("request", lambda request: asked.append(request.url) if request.method == "POST" else None)
+    for wrong in ("-1", "x", "61", "1e3"):
+        field.fill(wrong)
+        expect(uplink.locator("#cooldown-error")).to_have_text("Seconds between packets: a number from 0 to 60")
+        assert field.get_attribute("aria-invalid") == "true" and "invalid" in field.get_attribute("class")
+    uplink.locator("#files").set_input_files(f"{gds.out}/up.bin")
+    uplink.get_by_role("button", name="Begin Uplink").click()
+    expect(uplink.locator("tr.staged", has_text="up.bin")).to_have_count(1)
+    assert not asked, "a file was sent with a pause that is no number of seconds"
+    # By the keyboard alone: the number, then Begin Uplink.
+    field.focus()
+    page.keyboard.press("Control+a")
+    page.keyboard.type("0.2")
+    expect(uplink.locator("#cooldown-error")).to_have_text("")
+    uplink.get_by_role("button", name="Begin Uplink").focus()
+    page.keyboard.press("Enter")
+    finished(uplink, "up.bin")
+    assert [url for url in asked if "files/uplink?" in url and "cooldown=0.2" in url], asked
+    expect(field).to_have_value("0.2")  # kept for the next file
+    # Ten packets of 256 bytes, 0.2 s apart: 2 s, where the pause of the GDS takes 0.5.
+    entry = next(t for t in gds.client.get("files/uplink")["files"] if t["name"] == "up.bin")
+    started, ended = (datetime.fromisoformat(entry[key].replace("Z", "+00:00")) for key in ("started", "ended"))
+    assert (ended - started).total_seconds() > 1.5, entry
+    # Emptied: the upload names no pause and takes the one of the GDS.
+    field.fill("")
+    del asked[:]
+    begin(uplink, f"{gds.out}/up.bin")
+    wait_for("the second upload", lambda: [url for url in asked if "files/uplink?" in url])
+    assert "cooldown" not in asked[0], asked
 
 
 def test_a_file_is_sent_at_once_and_ref_writes_the_same_bytes(page, gds, uplink):

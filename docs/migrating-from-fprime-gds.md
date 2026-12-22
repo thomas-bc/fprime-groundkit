@@ -29,7 +29,7 @@ separate communication process.
 | `--scid`, `--vcid`, `--frame-size` | `--framing-ccsds-scid`, `--framing-ccsds-vcid`, `--framing-ccsds-frame-size` |
 | `-l`, `--logs` | `--logs` |
 | `--file-storage-directory` | `--files-directory` |
-| `--file-uplink-cooldown`, `--file-uplink-chunk-size` | `--files-cooldown`, `--files-chunk-size` |
+| `--file-uplink-cooldown`, `--file-uplink-chunk-size` | `--files-cooldown`, `--files-chunk-size`. The pause between two packets is 0.05 s unless given; the Python GDS (4.4.0) has 0 |
 | `-c`, `--config` | `--config`, a TOML file ([user-guide.md](user-guide.md#the-configuration-file)) |
 
 The link listens on `127.0.0.1:50000` and the page on `127.0.0.1:5000`: both take this machine only unless

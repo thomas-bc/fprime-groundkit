@@ -1,6 +1,9 @@
 // The Uplink tab: stage files, choose a destination, begin the uplink and control the queue (FIL-1, FIL-4).
 import { FilesTab, html, columns, rowClass } from "./common.js";
 
+// The largest time between two packets the field takes; the API takes more.
+const MAX_COOLDOWN = 60;
+
 // A file chosen and not yet sent to the GDS, in the columns of a transfer.
 const staged = (file, destination, packets) => ({ file, destination, packets, source: file.name, state: "NOT STARTED", size: 0, done: 0, staged: true });
 
@@ -8,7 +11,7 @@ class GroundkitUplink extends FilesTab {
   kind = "fprime.file.uplink";
   path = "/files/uplink";
 
-  static properties = { ...FilesTab.properties, staged: { state: true }, refused: { state: true }, notices: { state: true }, editing: { state: true }, packetError: { state: true } };
+  static properties = { ...FilesTab.properties, staged: { state: true }, refused: { state: true }, notices: { state: true }, editing: { state: true }, packetError: { state: true }, cooldownError: { state: true } };
 
   constructor() {
     super();
@@ -39,14 +42,25 @@ class GroundkitUplink extends FilesTab {
     this.editing = null;
   }
 
+  // The seconds typed in "Seconds between packets": "" (the value of the GDS) or a number from 0 to MAX_COOLDOWN.
+  cooldown() {
+    const text = this.renderRoot.querySelector("#cooldown").value.trim();
+    const valid = text === "" || (/^(\d+\.?\d*|\.\d+)$/.test(text) && Number(text) <= MAX_COOLDOWN);
+    this.cooldownError = valid ? "" : "Seconds between packets: a number from 0 to " + MAX_COOLDOWN;
+    return valid ? text : null;
+  }
+
   // "Begin Uplink": every staged file goes to the queue of the GDS, which sends at once.
   async upload() {
     const directory = this.renderRoot.querySelector("#directory").value.trim();
+    const cooldown = this.cooldown();
+    if (cooldown === null) return;
     this.notices = [];
     while (this.staged.length) {
       const file = this.staged[0].file;
       // The destination is the name joined to the directory as typed (`uplink_destination`).
       const query = { name: file.name, directory };
+      if (cooldown !== "") query.cooldown = cooldown;
       if (this.staged[0].packets.length) query.packets = this.staged[0].packets.join(",");
       let answer;
       try {
@@ -80,6 +94,10 @@ class GroundkitUplink extends FilesTab {
       <h2>File Uplink</h2>
       <div class="toolbar">
         <label>Destination Folder <input id="directory" title="Destination folder path on the spacecraft where files will be uploaded" placeholder="/path/to/destination/folder"></label>
+        <label>Seconds between packets <input id="cooldown" type="text" inputmode="decimal" size="6" class=${this.cooldownError ? "invalid" : ""}
+          aria-invalid=${this.cooldownError ? "true" : "false"} aria-describedby="cooldown-error" title="Seconds between two packets of the files uplinked from this page, from 0 to ${MAX_COOLDOWN}"
+          .value=${data.cooldown === undefined ? "" : String(data.cooldown)} @input=${() => this.cooldown()}></label>
+        <span class="error-text" id="cooldown-error" role="alert">${this.cooldownError}</span>
         <button id="files-add" title="Select files to upload" @click=${() => this.renderRoot.querySelector("#files").click()}>Add Files</button>
         <input id="files" type="file" multiple hidden @change=${(e) => this.stage(e.target)}>
         <button class="action" id="begin" title="Begin uplinking all uploaded files" @click=${() => this.act(() => this.upload())}>Begin Uplink</button>

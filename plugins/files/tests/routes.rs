@@ -684,7 +684,16 @@ async fn a_cancel_and_a_pause_do_not_wait_for_the_cooldown() {
     wait_for!("b.bin to start", (server.uplink("b.bin").await["state"] == "transferring").then_some(()));
     assert_eq!(server.post("/uplink/pause").await.0, 200);
     wait_for!("b.bin to be canceled", (server.uplink("b.bin").await["state"] == "canceled").then_some(()));
-    // A time between two packets that no clock can add to now is refused.
+    // An upload that names its own time between packets is sent with it: at once, behind a queue that is not.
+    assert_eq!(server.get("/uplink").await.1["cooldown"], json!(600.0));
+    assert_eq!(server.post("/uplink/resume").await.0, 200);
+    assert_eq!(server.upload(&[("name", "e.bin"), ("destination", "e"), ("cooldown", "0")], &[7; 600]).await.0, 200);
+    wait_for!("e.bin to be sent", (server.uplink("e.bin").await["done"] == 600).then_some(()));
+    assert_eq!(
+        server.post(&format!("/uplink/{}/cancel", server.uplink("e.bin").await["id"].as_str().unwrap())).await.0,
+        200
+    );
+    assert_eq!(server.post("/uplink/pause").await.0, 200);
     let (status, message) = server.upload(&[("name", "c.bin"), ("destination", "c"), ("cooldown", "1e19")], b"x").await;
     assert!(status == 422 && message.as_str().unwrap().contains("cooldown"), "{status} {message}");
     // Nor does the stop of the GDS: the uplink ends the file itself, it is not left to be aborted.

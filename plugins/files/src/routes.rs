@@ -44,6 +44,8 @@ fn queue_json(ctx: &Context, shared: &Shared, state: &State) -> Value {
         "link": ctx.status.link().as_str(),
         // Where uploads are staged: the source path of each transfer starts with it.
         "directory": shared.options(ctx).ok().and_then(|options| options.uplink_dir().ok()),
+        // Seconds between two packets of an upload that names none.
+        "cooldown": shared.options(ctx).ok().map(|options| options.cooldown.as_secs_f64()),
         "files": state.uplinks.iter().map(Transfer::to_json).collect::<Vec<_>>(),
     })
 }

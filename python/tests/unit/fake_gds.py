@@ -52,7 +52,7 @@ class FakeGds:
 
     def __init__(self):
         self.records, self.sockets, self.lock = [], [], threading.Lock()
-        self.uploads, self.downlinked, self.products = {}, {}, {}
+        self.uploads, self.downlinked, self.products, self.cooldowns = {}, {}, {}, []
         self.on_command = lambda name, args: None
         self.after_records = None
         self.clock = 100
@@ -146,6 +146,7 @@ class FakeGds:
                 self.on_command(command["name"], command["args"])
         elif path == "files/uplink":
             self.uploads[query.get("destination", query["name"])] = body
+            self.cooldowns.append(query.get("cooldown"))
             answer = {"id": "up-1", "name": query["name"], "state": "queued"}
             self.event("a.fileUplink.FileReceived", {"file": query["name"]})
         elif path == "files/downlink":

@@ -278,6 +278,9 @@ def test_file_uplink(gds, api, tmp_path):
     source.write_bytes(b"content")
     assert api.uplink_file_and_await_completion(source, "/fsw/up.bin", timeout=2)
     assert gds.uploads == {"/fsw/up.bin": b"content"}
+    # The seconds between two packets are those of the GDS unless the upload names its own.
+    api.client.upload(source, "/fsw/up.bin", cooldown=0.2)
+    assert gds.cooldowns == [None, "0.2"]
     with pytest.raises(NotImplementedError):
         api.uplink_file(source, packets=[0])
 

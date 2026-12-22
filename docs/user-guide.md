@@ -176,7 +176,7 @@ A `Clear` button empties the table of this browser; the records stay in the GDS.
 | Commanding | Choose a command from a list that a search box narrows; each argument has the input of its type (a select for an enumeration or a boolean, one input per member of an array or a structure) and a tooltip with its type. A value the type refuses is marked and nothing is sent. The history lists every command sent by any client, with its outcome; a row is sent again with `Resend` or put back in the form with `Load`. |
 | Events | The events received, coloured by severity, filtered by severity and component. |
 | Channels | The latest sample of each channel, filtered by component. `Age` is how long ago it was received, by the clock of the GDS (read from its answers about every second, to the second); a sample older than a minute is marked `stale`. `Show the last sample received`, ticked by default, shows every sample as it arrives; not ticked, a sample with an earlier flight time than the one shown is left out. An array or a structure opens into its members. A sample beyond a limit of the dictionary has the colour of the limit. |
-| Uplink | Add files, choose the destination folder, `Begin Uplink`. The queue can be paused and resumed, a file canceled or removed. A file is `finished` when the flight software confirms it. |
+| Uplink | Add files, choose the destination folder, `Begin Uplink`. `Seconds between packets` holds the pause of the GDS (`--files-cooldown`, 0.05) and takes another, from 0 to 60, for the files uplinked from the page. The queue can be paused and resumed, a file canceled or removed. A file is `finished` when the flight software confirms it. |
 | Downlink | The files the flight software sent, with their progress; a finished file is downloaded from its row. |
 | Sequences | An editor for command sequences with completion of command names and arguments. Errors are listed with line and column as the text is written. In the editor Tab indents: `Esc` then `Tab` (or `Shift`+`Tab`) leaves it for the next (or the previous) control. `Uplink` builds the binary and uplinks it; `Run` sends the command that runs the sequence uplinked last. `Load` and `Save` read and write a file of the workstation. |
 | Dictionaries | The commands, events, channels, parameters and other definitions of the dictionary of the run shown. |
@@ -198,7 +198,7 @@ These reach the GDS at `--url` (default: the address of `--bind`).
 | `fprime-gk commands` | List the commands of the dictionary. |
 | `fprime-gk command-send <name> --arguments ...` | Send a command. Refusals (unknown name, wrong argument, link down) are one line and a non-zero exit code. `--dry-run` prints the packet and sends nothing. `--wait [seconds]` waits for the outcome, see below. |
 | `fprime-gk send-raw` | Send the bytes of `--hex-string` or `--bin-path` as one packet. |
-| `fprime-gk file-uplink <file> [destination]` | Uplink a file and wait until the flight software confirms it. |
+| `fprime-gk file-uplink <file> [destination]` | Uplink a file and wait until the flight software confirms it. `--file-uplink-cooldown <seconds>` is the pause between two packets of this file; `--files-cooldown` of the GDS (0.05) otherwise. |
 | `fprime-gk files` | `upload`, `queue`, `pause`, `resume`, `cancel`, `list`, `download`: the uplink queue and the downlinked files. |
 | `fprime-gk repl` | An interactive prompt: [repl.md](repl.md). |
 | `fprime-gk tui` | The same prompt on a screen of three panes: [tui.md](tui.md). |
