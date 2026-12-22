@@ -72,6 +72,10 @@ pytest --groundkit-url http://127.0.0.1:5000 --dictionary <dictionary.json> --de
 
 `uplink_sequence` runs `fprime-gk seqgen`: `fprime-gk` must be on the path, or `$FPRIME_GK` name the binary.
 
+The fixture is one `TestApi` for the whole pytest session. When the GDS is started again with a new database
+during the session, every test after it fails at once with a `ConnectionError` that says so
+([Records as they come](#records-as-they-come)): run pytest again.
+
 Test files written for the Python GDS import `fprime_gds.common.testing_fw.predicates` and
 `fprime_gds.common.utils.event_severity`. With the plugin loaded these names give the modules of `fprime_groundkit`,
 so those files run unchanged. Where the Python GDS is installed too, that takes `-p no:fprime_test_api`
