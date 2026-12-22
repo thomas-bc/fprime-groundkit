@@ -32,8 +32,9 @@ def test_a_run_directory_removed_during_the_run_is_reported(groundkit_bin, dicti
         ), warnings
         status = gds.client.status()["storage"]
         assert "gds.db: the file was removed or renamed" in status["state"] and status["unstored"] >= 1, status
-        log = gds.log_text()
-        assert "storage failed: records are delivered unstored" in log and "raw log not written" in log, log[-2000:]
+        # The status says it before the lines are in the file, and the raw log says it after storage.
+        said = ("storage failed: records are delivered unstored", "raw log not written")
+        wait_for("the log saying that storage failed and the raw log is not written", lambda: all(text in gds.log_text() for text in said), 10)
         assert gds.process.poll() is None
     finally:
         flight.close()
