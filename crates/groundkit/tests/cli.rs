@@ -228,6 +228,20 @@ fn the_fprime_gds_yml_of_a_project_is_named_as_not_read_with_the_options_that_do
     assert_eq!(stderr, "configuration: fprime-gk.toml\n");
     std::fs::remove_file(dir.join("fprime-gk.toml")).unwrap();
 
+    // What `fprime-gk` does without an option is not named: the file of `Ref` gave `--framing ccsds`, which
+    // read as something to add. The defaults are the ones `check` prints (see `notice`).
+    let defaults =
+        "command-line-options:\n  communication-selection: ip\n  ip-address: 127.0.0.1\n  ip-port: 50000\n  \
+                    framing-selection: space-packet-space-data-link\n";
+    std::fs::write(&file, defaults).unwrap();
+    let (output, stdout, stderr) = fprime_gk(&["check", "--deployment", ".", "--no-app"], &dir);
+    let unchanged = ["adapter: tcp-server", "framing: ccsds-tm-tc >", "--comm-tcp-address = 127.0.0.1:50000"];
+    assert!(output.status.success() && unchanged.iter().all(|line| stdout.contains(line)), "{stdout}{stderr}");
+    assert_eq!(stderr, "");
+    std::fs::write(&file, format!("{defaults}  ip-client:\n")).unwrap();
+    assert_eq!(notice(&here, &dir), format!("{first} --comm tcp-client\n"));
+    std::fs::write(&file, yml).unwrap();
+
     // The file of the working directory is the one the Python GDS reads; one without a key of the link
     // says nothing.
     std::fs::write(dir.join("fprime-gds.yml"), "command-line-options:\n  uart-device: /dev/ttyUSB0\n").unwrap();
