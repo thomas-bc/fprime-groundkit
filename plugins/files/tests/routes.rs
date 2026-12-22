@@ -671,6 +671,36 @@ async fn a_huge_sparse_downlink_costs_what_was_sent_and_a_part_is_neither_follow
 }
 
 /// The time between two packets does not delay a cancel or a pause.
+/// File packets: the events of the flight side name the destination only, so a second file for a destination
+/// waits until the first one is settled, and each takes its outcome from its own events.
+#[tokio::test]
+async fn a_second_uplink_to_a_destination_waits_for_the_outcome_of_the_first() {
+    let server = Server::start("same", &[("cooldown", "0.001")]).await;
+    let count = |kind: u8| server.sent().iter().filter(|p| p[0] == kind).count();
+    let received = || async {
+        let args = json!({"fileName": "/flight/same.bin"});
+        let name = "FileHandling.fileUplink.FileReceived";
+        let body = json!({"name": name, "severity": "ACTIVITY_HI", "args": args, "display_text": "text"});
+        let record = groundkit_core::NewRecord::new("fprime.event", body);
+        server.gds.context("events").records.publish(record).await.unwrap();
+    };
+    assert_eq!(server.post("/uplink/pause").await.0, 200);
+    for name in ["a.bin", "b.bin"] {
+        assert_eq!(server.upload(&[("name", name), ("destination", "/flight/same.bin")], &[7; 300]).await.0, 200);
+    }
+    assert_eq!(server.post("/uplink/resume").await.0, 200);
+    wait_for!("the end packet of a.bin", (count(2) == 1).then_some(()));
+    // Nothing of b.bin is sent while the flight side has not answered for a.bin.
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!((count(0), &server.uplink("b.bin").await["state"]), (1, &json!("queued")));
+    received().await;
+    wait_for!("a.bin to be confirmed", (server.uplink("a.bin").await["state"] == "finished").then_some(()));
+    // The event was of a.bin: b.bin goes up next, and without an event of its own it is not confirmed.
+    wait_for!("b.bin to end", (server.uplink("b.bin").await["state"] == "sent").then_some(()));
+    assert_eq!((count(0), count(2)), (2, 2));
+    server.healthy();
+}
+
 #[tokio::test]
 async fn a_cancel_and_a_pause_do_not_wait_for_the_cooldown() {
     let server = Server::start("cooldown", &[("cooldown", "60")]).await;

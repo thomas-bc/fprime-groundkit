@@ -94,6 +94,8 @@ First version.
 - Files: a downlink is written under `.partial/` until it is finished and removed when it fails or is
   canceled, so a finished file of any name is listed; an upload is written to disk as it arrives and answers
   429 `queue_full` beyond 100 files or 1 GiB waiting or arriving; without `--logs` and `--files-directory` transfers are refused.
+- Uplink with file packets: a file for a destination whose previous file the flight software has not answered
+  for yet waits for that answer (2 s at most), so each of two uplinks to one destination gets its own outcome.
 - A request with the header `x-groundkit-run` that names a run that is no longer the live one answers 409
   `run_changed`; a file route of a GDS that has no directory for files answers 507 `no_directory`.
 - Page modules: a tab module exports `{ element, live? }`; `gds.records.follow` is the one way to read
