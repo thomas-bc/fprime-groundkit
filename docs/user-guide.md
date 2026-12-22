@@ -237,7 +237,9 @@ dictionary file it gives the GDS (here 2 bytes); a definition in the dictionary 
 `fprime-gk check` prints the size of the field and where it comes from. With the wrong size the link connects
 and every packet is stored as `gds.unknown_packet`.
 
-A link that drops is tried again every second. The header of the page and
+A link that drops is tried again every second. The GDS prints `link connected: <peer>` when the flight
+software connects and `link disconnected` when that connection ends, and `stopped: the run is in <directory>`
+as its last line after an ordinary stop. The header of the page and
 `GET /api/v1/status` show its state and last error. The status also has the time data was last received
 (`link.last_received`), and `fprime-gk files queue` prints it beside the link state; the page does not show it.
 

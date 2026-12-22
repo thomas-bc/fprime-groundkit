@@ -9,6 +9,7 @@ from pathlib import Path
 
 from fprime_groundkit import Client
 
+from lib.gds import Gds
 from lib.process import adopt, free_port, stop, wait_for
 
 
@@ -89,3 +90,24 @@ def test_a_log_directory_that_cannot_be_made_is_named(groundkit_bin, dictionary_
                    "--logs", str(logs), "--comm-tcp-address", f"127.0.0.1:{free_port()}"]
         done = subprocess.run(command, capture_output=True, text=True, cwd=out, timeout=30)
         assert done.returncode == 1 and str(taken) in done.stderr, done.stderr
+
+
+def test_run_says_when_the_link_connects_and_when_it_stops(groundkit_bin, dictionary, out):
+    """The output of `run` kept in a file says that the flight software connected, that it went, and that
+    the GDS stopped with what it kept: a script reads it there without asking the API."""
+    gds = Gds(groundkit_bin, out, dictionary=dictionary)
+
+    def lines(text):
+        return [line for line in gds.log_text().splitlines() if text in line]
+    try:
+        assert not lines("link connected") and not lines("stopped")
+        flight = socket.create_connection(("127.0.0.1", gds.link_port), timeout=5)
+        connected = wait_for("the line of the connection", lambda: lines("link connected: 127.0.0.1:"), 10)
+        assert connected[0].endswith(f":{flight.getsockname()[1]}"), connected
+        assert not lines("link disconnected")
+        flight.close()
+        wait_for("the line of its end", lambda: lines("link disconnected"), 10)
+    finally:
+        gds.stop()
+    assert len(lines("link connected")) == 1 and len(lines("link disconnected")) == 1
+    assert gds.log_text().splitlines()[-1] == f"stopped: the run is in {gds.run_dir()}", gds.log_text()
