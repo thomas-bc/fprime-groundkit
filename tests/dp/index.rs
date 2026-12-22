@@ -2,6 +2,7 @@
 
 use groundkit_core::serde_json::{json, Value};
 use groundkit_core::NewRecord;
+use groundkit_data_products::decode::{decode, DecodeOptions};
 use groundkit_data_products::{DpDictionary, Index, Options, KIND};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -28,7 +29,7 @@ impl Watched {
         let dir = std::env::temp_dir().join(format!("groundkit-dp-index-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        let options = Options { dir: Some(dir.clone()), settle: SETTLE, max_bytes: 4096 };
+        let options = Options { dir: Some(dir.clone()), settle: SETTLE, max_bytes: 4096, max_records: 500 };
         let dict = DpDictionary::load(data_dir().join("dictionary_ref.json").to_str().unwrap()).unwrap();
         Watched { dir, index: Index::new(options), dict, start: Instant::now() }
     }
@@ -180,9 +181,10 @@ fn products_that_fail_validation_are_listed_with_the_error() {
     watched.write("container.fdp", &unknown_container);
     watched.write("large.fdp", &vec![0u8; 5000]);
     watched.write("other-dictionary.fdp", &product("makeU32.bin"));
+    watched.write("records.fdp", &booleans(501));
     watched.scan_at(0.0);
     let records = watched.scan_at(2.0);
-    assert_eq!(records.len(), 7);
+    assert_eq!(records.len(), 8);
     let error = |name: &str| {
         let record = records.iter().find(|record| record.body["name"] == name).unwrap();
         assert_eq!(record.body["valid"], false, "{name}");
@@ -194,9 +196,143 @@ fn products_that_fail_validation_are_listed_with_the_error() {
     assert!(error("short.fdp").starts_with("Truncated or unreadable header:"));
     assert_eq!(error("container.fdp"), "Unknown container: id 2577 is not in the dictionary");
     assert_eq!(error("large.fdp"), "Data product is over the size limit of 4096 bytes");
+    assert_eq!(error("records.fdp"), "Data product has more than 500 records (--data-products-max-records)");
     // A product of another deployment: its header does not fit this dictionary.
     assert!(!error("other-dictionary.fdp").is_empty());
 }
+
+/// A product of `dictionary_ref.json` (16-bit sizes, 32 bytes of user data) around `data`.
+fn product_of(data: &[u8], proc_types: u8) -> Vec<u8> {
+    let mut out = Vec::new();
+    out.extend(9u16.to_be_bytes());
+    out.extend(2576u32.to_be_bytes());
+    out.extend(1u32.to_be_bytes());
+    out.extend(2u16.to_be_bytes());
+    out.push(0);
+    out.extend(10u32.to_be_bytes());
+    out.extend(20u32.to_be_bytes());
+    out.push(proc_types);
+    out.extend([0u8; 32]);
+    out.push(0);
+    out.extend(u16::try_from(data.len()).unwrap().to_be_bytes());
+    out.extend(crc32(&out).to_be_bytes());
+    out.extend(data);
+    out.extend(crc32(data).to_be_bytes());
+    out
+}
+
+/// `count` records `Ref.dpDemo.BooleanRecord`, 5 bytes each.
+fn boolean_records(count: usize) -> Vec<u8> {
+    (0..count).flat_map(|_| [0, 0, 0x0a, 0x13, 0]).collect()
+}
+
+fn booleans(count: usize) -> Vec<u8> {
+    product_of(&boolean_records(count), 0)
+}
+
+/// The same in one zlib compression record: a million of them are 8 KiB of file.
+fn compressed_booleans(count: usize) -> Vec<u8> {
+    let mut payload = vec![1u8];
+    payload.extend(miniz_oxide::deflate::compress_to_vec_zlib(&boolean_records(count), 9));
+    let mut data = 68_157_440u32.to_be_bytes().to_vec();
+    data.extend(u16::try_from(payload.len()).unwrap().to_be_bytes());
+    data.extend(payload);
+    product_of(&data, 1)
+}
+
+#[test]
+fn a_product_is_decoded_up_to_the_limit_of_records_and_refused_beyond() {
+    let dict = DpDictionary::load(data_dir().join("dictionary_ref.json").to_str().unwrap()).unwrap();
+    let options = |decompress| DecodeOptions { decompress, max_records: 1000, ..Default::default() };
+    for decompress in [true, false] {
+        assert_eq!(decode(&dict, &booleans(1000), options(decompress)).unwrap().records.len(), 1000);
+        let error = decode(&dict, &booleans(1001), options(decompress)).unwrap_err().to_string();
+        assert_eq!(error, "Data product has more than 1000 records (--data-products-max-records)");
+    }
+    // The limit is on the records inside a compression record, not on the one record that holds them.
+    assert_eq!(decode(&dict, &compressed_booleans(1000), options(true)).unwrap().records.len(), 1000);
+    assert!(decode(&dict, &compressed_booleans(1001), options(true)).is_err());
+    assert_eq!(decode(&dict, &compressed_booleans(1001), options(false)).unwrap().records.len(), 1);
+    // By default a file of 2 KiB is refused: its records would take hundreds of megabytes.
+    let small = compressed_booleans(200_000);
+    assert!(small.len() < 4096, "{} bytes", small.len());
+    let error = decode(&dict, &small, DecodeOptions::default()).unwrap_err().to_string();
+    assert_eq!(error, "Data product has more than 100000 records (--data-products-max-records)");
+}
+
+/// The highest resident size of this process so far, in bytes.
+#[cfg(target_os = "linux")]
+fn peak_memory() -> u64 {
+    let status = std::fs::read_to_string("/proc/self/status").unwrap();
+    let line = status.lines().find(|line| line.starts_with("VmHWM:")).unwrap();
+    line.split_whitespace().nth(1).unwrap().parse::<u64>().unwrap() * 1024
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn the_records_of_a_product_are_counted_without_being_held() {
+    let mut watched = Watched::new("counted");
+    let (max_bytes, count) = (2 << 20, 400_000);
+    watched.index =
+        Index::new(Options { dir: Some(watched.dir.clone()), settle: SETTLE, max_bytes, max_records: count });
+    watched.write("small.fdp", &compressed_booleans(count as usize));
+    watched.scan_at(0.0);
+    let before = peak_memory();
+    let records = watched.scan_at(2.0);
+    assert_eq!((&records[0].body["records"], &records[0].body["valid"]), (&json!(count), &json!(true)));
+    // The inflated bytes are within the size limit; as decoded records they are 300 times that.
+    let grown = peak_memory().saturating_sub(before);
+    assert!(grown <= 16 * max_bytes, "counting the records took {grown} bytes of memory");
+}
+
+fn sha256(data: &[u8]) -> String {
+    use sha2::Digest;
+    groundkit_core::hex(&sha2::Sha256::digest(data))
+}
+
+#[test]
+fn a_file_replaced_while_it_is_indexed_is_listed_with_the_verdict_of_its_own_content() {
+    let watched = Watched::new("replaced");
+    // Two contents of one size: the first is valid, the second has a wrong data checksum.
+    let good = product("DpDemoUncompressed.fdp");
+    let mut bad = good.clone();
+    let last = bad.len() - 1;
+    bad[last] ^= 0xff;
+    let verdicts = [(sha256(&good), true), (sha256(&bad), false)];
+    let target = watched.dir.join("product.fdp");
+    std::fs::write(&target, &good).unwrap();
+    let staged = std::env::temp_dir().join(format!("groundkit-dp-index-staged-{}", std::process::id()));
+    let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let writer = {
+        let (staged, target, stop) = (staged.clone(), target.clone(), stop.clone());
+        std::thread::spawn(move || {
+            for turn in 0u64.. {
+                if stop.load(std::sync::atomic::Ordering::SeqCst) {
+                    break;
+                }
+                std::fs::write(&staged, if turn % 2 == 0 { &bad } else { &good }).unwrap();
+                std::fs::rename(&staged, &target).unwrap();
+            }
+        })
+    };
+    let options = Options { dir: Some(watched.dir.clone()), settle: Duration::ZERO, max_bytes: 4096, max_records: 500 };
+    let mut wrong = Vec::new();
+    for _ in 0..SCANS {
+        // A new index each time: a content is validated once, when its hash is first seen.
+        for record in Index::new(options.clone()).scan(&watched.dict, Instant::now()) {
+            let (_, valid) = verdicts.iter().find(|(hash, _)| Some(hash) == record.entity.as_ref()).unwrap();
+            if record.body["valid"] != *valid {
+                wrong.push(format!("content valid={valid} is listed with error={}", record.body["error"]));
+            }
+        }
+    }
+    stop.store(true, std::sync::atomic::Ordering::SeqCst);
+    writer.join().unwrap();
+    assert!(wrong.is_empty(), "{} of {SCANS}: {}", wrong.len(), wrong[0]);
+}
+
+/// Scans of a file that is replaced all along: a replacement falls inside half of them when the file is read twice.
+const SCANS: usize = 500;
 
 /// `product` with a time context of 8 bytes holding `context`, and the header checksum that goes with it.
 fn with_time_context(product: &[u8], context: u64) -> Vec<u8> {
