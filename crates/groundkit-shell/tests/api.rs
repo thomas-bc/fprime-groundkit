@@ -271,6 +271,34 @@ async fn a_stream_asked_to_start_after_a_record_not_yet_given_starts_at_the_last
     assert_eq!(next.expect("no record on the stream"), "3");
 }
 
+/// A stream without `after_seq` has every record made once its client is answered.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_live_stream_has_the_record_made_as_soon_as_it_is_open() {
+    use std::io::{Read, Write};
+    let server = Server::start().await;
+    let ask = format!(
+        "GET /api/v1/stream?kind=t.sample HTTP/1.1\r\nHost: {}\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\
+         Sec-WebSocket-Version: 13\r\nSec-WebSocket-Key: AAAAAAAAAAAAAAAAAAAAAA==\r\n\r\n",
+        server.address
+    );
+    for _ in 0..2000 {
+        // A blocking socket: the record is made on this thread the moment the answer is read.
+        let mut socket = std::net::TcpStream::connect(&server.address).unwrap();
+        socket.set_read_timeout(Some(std::time::Duration::from_secs(5))).unwrap();
+        socket.write_all(ask.as_bytes()).unwrap();
+        let (mut read, mut byte) = (Vec::new(), [0]);
+        while !read.ends_with(b"\r\n\r\n") {
+            socket.read_exact(&mut byte).unwrap();
+            read.push(byte[0]);
+        }
+        server.gds.core.records.publish(NewRecord::new("t.sample", json!({}))).await.unwrap();
+        while !String::from_utf8_lossy(&read).contains(r#""type":"record""#) {
+            socket.read_exact(&mut byte).expect("no record on the stream");
+            read.push(byte[0]);
+        }
+    }
+}
+
 /// The sequence number of the next record on the stream.
 async fn next_seq<S>(socket: &mut tokio_tungstenite::WebSocketStream<S>) -> String
 where

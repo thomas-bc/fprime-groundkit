@@ -105,6 +105,8 @@ First version.
   names what the lost one named. Records of a transient kind alone are no recovery of a failed storage.
 - A handler that falls behind is no longer given records stored before it subscribed, those of an earlier
   run included: a file uplink is not stopped by an old `FATAL` event.
+- `WS /api/v1/stream` without `after_seq` has every record made once its client is answered: one made in the
+  instant after the answer was not sent, and a client that waited for it waited without end.
 - `WS /api/v1/stream`: a stream with `kind` is sent the `gds.storage_gap` published after it went live, and a
   stream opened with `after_seq` during a commit slower than 2 s is sent the records of that commit before `live`.
 - `--data-products-max-records` (100,000 by default): a data product with more records is listed with an
