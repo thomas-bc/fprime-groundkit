@@ -382,7 +382,10 @@ Without `--wait`, `command-send` ends when the command is written to the link. W
 by default) it waits for the event by which the command dispatcher of the flight software says how that
 command ended, prints it on one line (its record with `--json`) and exits 0 for `OpCodeCompleted`, 1 for
 `OpCodeError`, for `InvalidCommand` (the flight software has no command of that opcode: the dictionary is
-not its own) or when none came in time.
+not its own) or when none came in time. When the command was sent and the wait fails after it (the GDS
+stops, or cannot be read), it also exits 1 and the error output says so:
+`nothing was reported: <name> was sent, its outcome could not be followed: <why>`. The command is on the
+link: do not send it again for that.
 
 The flight software does not say which send an outcome belongs to: the event names the opcode only. So
 `--wait` counts. Of the sends of this command that the GDS recorded in the time of the wait before this one

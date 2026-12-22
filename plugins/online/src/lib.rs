@@ -361,8 +361,12 @@ impl Subcommand for CommandSend {
                 Ok(sent) => {
                     if let (Some(limit), Some(streams)) = (wait, streams.take()) {
                         return match tokio::time::timeout(limit, outcome(&api, streams, &sent, limit)).await {
-                            Ok(event) => {
-                                let event = event?;
+                            // The command is on the link: an error of the wait is not one of the send.
+                            Ok(Err(error)) => Ok(not_done(
+                                "reported",
+                                format!("{name} was sent, its outcome could not be followed: {error}"),
+                            )),
+                            Ok(Ok(event)) => {
                                 print(&Item::from_record(&event), json);
                                 Ok(if completed(&event) { ExitCode::SUCCESS } else { ExitCode::FAILURE })
                             }
