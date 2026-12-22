@@ -37,7 +37,17 @@ impl Deployment {
         }
         let root = match found.as_slice() {
             [root] => root,
-            [] => return Err(not_one(dir, "no deployment (a directory with dict/ and bin/)", &found)),
+            [] => {
+                // A name that is nearly right: the deployments beside the directory that was given.
+                let beside: Vec<PathBuf> = match dir.parent() {
+                    Some(parent) if !parent.as_os_str().is_empty() => entries(parent),
+                    _ => entries(Path::new(".")),
+                }
+                .into_iter()
+                .filter(is_deployment)
+                .collect();
+                return Err(not_one(dir, "no deployment (a directory with dict/ and bin/)", &beside));
+            }
             _ => return Err(not_one(dir, "more than one deployment; name one", &found)),
         };
         Ok(Deployment { root: root.clone() })
@@ -303,6 +313,17 @@ mod tests {
     fn what_is_missing_or_ambiguous_is_said() {
         let none = scratch("none", &["build-artifacts/Linux/readme"]);
         assert!(Deployment::find(&none).unwrap_err().to_string().contains("no deployment"));
+        // A name that is nearly right: the deployments beside it are named.
+        let beside = scratch(
+            "beside",
+            &["Linux/Led_LedDeployment/dict/ADictionary.json", "Linux/Led_LedDeployment/bin/A", "Linux/other/readme"],
+        );
+        let error = Deployment::find(&beside.join("Linux/Led")).unwrap_err().to_string();
+        let found = format!(
+            "no deployment (a directory with dict/ and bin/) (found: {})",
+            beside.join("Linux/Led_LedDeployment").display()
+        );
+        assert!(error.ends_with(&found), "{error}");
         let two = scratch(
             "two",
             &[

@@ -87,8 +87,13 @@ pub fn options(text: &str) -> Vec<(String, Option<String>)> {
     options
 }
 
+/// The values `fprime-gk run` has for the options of the link when they are not given.
+const DEFAULTS: [(&str, &str); 3] =
+    [("comm", "tcp-server"), ("framing", "ccsds"), ("comm-tcp-address", "127.0.0.1:50000")];
+
 /// The one line said at start about `file`: the options of `fprime-gk` that do the same as its keys of the
-/// link. `None` when it has no such key, or each is given (`given` takes the name of an option).
+/// link. `None` when it has no such key, or each is given (`given` takes the name of an option) or is what
+/// `fprime-gk` does without it.
 pub fn notice(file: &Path, given: &dyn Fn(&str) -> bool) -> Option<String> {
     if std::fs::metadata(file).ok()?.len() > MAX_BYTES {
         return None;
@@ -122,6 +127,10 @@ pub fn notice(file: &Path, given: &dyn Fn(&str) -> bool) -> Option<String> {
             "no-app" => ("no-app", String::new()),
             _ => continue,
         };
+        // What `fprime-gk` does without the option is not something to add.
+        if DEFAULTS.contains(&(option, text.as_str())) {
+            continue;
+        }
         if !given(option) && !same.iter().any(|(named, _)| *named == option) {
             same.push((option, text));
         }

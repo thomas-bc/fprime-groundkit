@@ -63,7 +63,8 @@ starts the GDS, then the flight application, then the page in the browser. `<dir
 directory of a deployment (`build-artifacts/<platform>/<name>`, holding `dict/` and `bin/`), or a directory
 whose `build-artifacts` holds exactly one deployment. `<name>` is the name F Prime gives the build, which for a
 deployment in a namespace is not the name of its source directory: `HiNamespace_FirstDeployment` for
-`HiNamespace/FirstDeployment`. The dictionary is the `*Dictionary.json` of `dict/`, the
+`HiNamespace/FirstDeployment`; for a directory that is no deployment, the error names the deployments beside
+it. The dictionary is the `*Dictionary.json` of `dict/`, the
 application the one executable file of `bin/`: others, as the `PrmDb.dat` an application run there saves, are left out.
 
 In a directory of an F Prime project whose deployment was built, `fprime-gk run` alone does the same, as
@@ -102,7 +103,8 @@ that `run` cannot read, in the words of `run`; it does not listen, so a port tha
 The `fprime-gds.yml` of a project is not read. When `run` or `check` finds one (in the directory it is started
 from, in the source directory of the deployment given, or in the project directory) that sets the link
 (client or server, adapter, address, framing, `no-app`), it prints one line with the options that do the
-same, without those already given:
+same, without those already given and those that are what `fprime-gk` does anyway (`--framing ccsds`,
+`--comm tcp-server`, the address `127.0.0.1:50000`):
 
 ```text
 notice: /home/me/led-blinker/LedBlinker/LedBlinkerDeployment/fprime-gds.yml is not read; the same with fprime-gk: --comm tcp-client
