@@ -75,6 +75,7 @@ First version.
   `no 'FileReceived' event received`, or `no 'RxFileTransferCompleted' event received` over CFDP, where it
   follows the state of its own transfer.
 - `fprime-gk repl` and `fprime-gk tui`.
+  `cmd` refuses a line that names a parameter twice (`arg1=a arg1=b`); the last value was sent.
 - `fprime-gk seqgen`, `prm-write`, `prm-decode`, `merge-dictionary`, `dp decode`, `dp validate`.
 - `prm-write` and `prm-decode` give the parameter identifier of a `.dat` file the size of `FwPrmIdType` in
   the dictionary, as `Svc::PrmDb` reads it. The Python `fprime-prm-write` and `fprime-prm-decode` differ:

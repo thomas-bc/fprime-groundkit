@@ -93,6 +93,9 @@ def session(gds, dictionary):
         screen.type("cmd Ref.typeDemo.CHOICE PURPLE\r")
         value = 'not sent: argument choice: "PURPLE" is not a constant of enum Ref.Choice'
         require("a refused value says why", screen.expect(lambda: value in screen.events()), screen.text())
+        screen.type(f"cmd {NO_OP}_STRING arg1=a arg1=b\r")
+        twice = "not sent: argument arg1 is given twice"
+        require("a parameter named twice is refused", screen.expect(lambda: twice in screen.events()), screen.text())
         # A command that is sent, after them: it is the only packet since.
         screen.type(f"cmd {NO_OP}\r")
         screen.expect(lambda: screen.events().count(events[2]) == 3)

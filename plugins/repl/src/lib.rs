@@ -332,14 +332,20 @@ impl Session {
     fn command(&self, name: &str, args: &[String]) -> Vec<String> {
         let dictionary = &loaded(&self.dictionary).dictionary;
         let known = show::command_parameters(dictionary, name);
-        let request = json!({"name": name, "args": line::arguments(args, known.as_deref().unwrap_or(&[]))});
+        let refused = |message: &str| {
+            let mut lines = vec![format!("not sent: {message}")];
+            lines.extend(known.as_ref().map(|_| show::usage(dictionary, name)));
+            lines
+        };
+        let request = match line::arguments(args, known.as_deref().unwrap_or(&[])) {
+            Ok(args) => json!({"name": name, "args": args}),
+            Err(twice) => return refused(&twice),
+        };
         self.runtime.block_on(async {
             let sent = match self.api.post("/commands", &[], &request).await {
                 Ok(sent) => sent,
                 Err(ClientError::Status { status, message, .. }) if status.is_client_error() => {
-                    let mut lines = vec![format!("not sent: {message}")];
-                    lines.extend(known.map(|_| show::usage(dictionary, name)));
-                    return lines;
+                    return refused(&message);
                 }
                 Err(error) => return vec![unsent(&error)],
             };
