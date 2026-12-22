@@ -421,6 +421,18 @@ impl Frame for StationFramer {
   one of zlib). It is outside the prelude ([What is stable](#what-is-stable)).
 - A profile is a name and a list of layer names. A project that wraps the stock framing registers its layer and
   a profile naming the stock layers beside it; it re-implements nothing. `--framing station-fprime` selects it.
+- The stock layers are `fprime` (plugin `framing-fprime`) and `ccsds-tm-tc`, `ccsds-space-packet`,
+  `ccsds-space-packet-stream` (plugin `framing-ccsds`). Down, what a layer pushes as `Deframed::Packet` is
+  appended to the input of the next layer of the list; up, `frame` of the innermost layer is called first and
+  each layer gets what the one inside it wrote.
+- There is no place inside a stock layer: a layer cannot be put between the header of a TM or TC frame and its
+  data field. What the flight software does there (a security header and trailer in the data field of each
+  frame, as `Svc.Ccsds.CcsdsSdlsFramer` does) is undone by a layer listed before `ccsds-tm-tc`: down, it takes
+  one frame of the size of the link, removes its bytes from the data field and pushes a clear frame with the
+  checksum computed again; up, it does the reverse on the frame the stock layer wrote, length field included.
+  The stock layer then sees frames shorter by those bytes, so `--framing-ccsds-frame-size` is the size of the
+  clear frame, not `ComCfg.TmFrameFixedSize`. A key is an option of the layer that names a file
+  (`cfg.parse("key-file")`), read in the factory.
 
 ## An adapter
 
