@@ -82,7 +82,9 @@ impl Plugin for NotesPlugin {
 
 `register` declares what the plugin brings and does no I/O. Every `add_*` fails when another plugin already
 registered the same name (record kind, adapter, framing layer or profile, request kind, storage, route prefix,
-tab, subcommand), and the error names both plugins: `cargo run -p custom-gds --bin conflict` shows it.
+tab, subcommand), and the error names both plugins: `cargo run -p custom-gds --bin conflict` shows it. So does
+an option whose argument `--<plugin>-<name>` is an option of the core, of `run` or of `check` (an option `app`
+of a plugin `no`): the error names the plugin and `core`.
 
 The manifest also holds:
 

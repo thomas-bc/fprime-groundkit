@@ -21,6 +21,9 @@ pub const CORE_OPTIONS: &[&str] = &[
     "no-page",
 ];
 
+/// The options of `run` and `check` alone: an option of a plugin, `--<plugin>-<name>`, cannot be one either.
+const RUN_OPTIONS: &[&str] = &["deployment", "app", "no-app", "replay", "open"];
+
 /// The first path segment of every route the core serves under `/api/v1`: no plugin may take one as its prefix.
 pub const CORE_ROUTES: &[&str] =
     &["version", "status", "dictionary", "runs", "kinds", "records", "cursor", "stream", "raw", "link"];
@@ -67,7 +70,7 @@ impl Registry {
             reg.add_kind(kind).expect("core kinds are distinct");
         }
         // What the core itself puts on the command line (CLI-1).
-        for option in CORE_OPTIONS {
+        for option in CORE_OPTIONS.iter().chain(RUN_OPTIONS) {
             reg.claim("argument", option).expect("core options are distinct");
         }
         for subcommand in ["run", "check", "skill", "help"] {

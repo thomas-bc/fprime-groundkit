@@ -359,6 +359,7 @@ pub struct Preflight {
 /// so a configuration one refuses the other refuses.
 pub fn preflight(registry: &Registry, config: &Config, dictionary: &Dictionary) -> Result<Preflight> {
     registry.check()?;
+    config.check()?;
     config.check_plugins(registry)?;
     let decoders = registry.build_decoders(config)?;
     let encoders = registry.build_encoders(config)?;
