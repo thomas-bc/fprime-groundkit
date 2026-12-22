@@ -586,3 +586,54 @@ fn json_text_members_have_the_type_of_the_member() {
     assert_eq!(out, i64::MIN.to_be_bytes());
     assert!(d.encode(&narrow, &json!("[9223372036854775808]"), &mut Vec::new()).is_err());
 }
+
+/// `small.json` with other widths for the time base and the time context.
+fn with_time_types(base_bits: u8, context_bits: u8) -> Dictionary {
+    let mut json: Value = serde_json::from_str(DICT).unwrap();
+    let types = json["typeDefinitions"].as_array_mut().unwrap();
+    types
+        .retain(|t| !["FwTimeBaseStoreType", "FwTimeContextStoreType"].contains(&t["qualifiedName"].as_str().unwrap()));
+    for (name, bits) in [("FwTimeBaseStoreType", base_bits), ("FwTimeContextStoreType", context_bits)] {
+        let ty = json!({"name": format!("U{bits}"), "kind": "integer", "size": bits, "signed": false});
+        types.push(json!({"kind": "alias", "qualifiedName": name, "type": ty, "underlyingType": ty}));
+    }
+    Dictionary::parse("time.json", &json.to_string()).unwrap()
+}
+
+#[test]
+fn a_time_base_and_context_wider_than_the_defaults_are_kept() {
+    let bytes = [0, 1, 0, 2, 1, 2, 0, 0, 3, 0xE8, 0, 0, 1, 0xF4, 0xFF];
+    let mut r = Reader::new(&bytes);
+    let time = with_time_types(32, 16).decode_time(&mut r).unwrap();
+    assert_eq!(
+        (u64::from(time.base), u64::from(time.context), time.seconds, time.microseconds),
+        (65538, 258, 1000, 500)
+    );
+    assert_eq!(r.remaining(), 1);
+    // The largest values of 32 bits.
+    let mut r = Reader::new(&[0xFF; 16]);
+    let time = with_time_types(32, 32).decode_time(&mut r).unwrap();
+    assert_eq!((u64::from(time.base), u64::from(time.context)), (u64::from(u32::MAX), u64::from(u32::MAX)));
+}
+
+#[test]
+fn a_time_base_or_context_beyond_32_bits_is_an_error_not_a_truncation() {
+    let dict = with_time_types(64, 64);
+    let fits = [&[0, 0, 0, 0, 0, 1, 0, 2][..], &[0, 0, 0, 0, 0, 0, 1, 2], &[0, 0, 0, 5, 0, 0, 0, 7]].concat();
+    let time = dict.decode_time(&mut Reader::new(&fits)).unwrap();
+    assert_eq!((u64::from(time.base), u64::from(time.context), time.seconds, time.microseconds), (65538, 258, 5, 7));
+    let mut beyond = fits.clone();
+    beyond[3] = 1;
+    let error = dict.decode_time(&mut Reader::new(&beyond)).unwrap_err();
+    assert_eq!(error.0, "FwTimeBaseStoreType: 4295032834 does not fit 32 bits");
+}
+
+#[test]
+fn a_command_is_encoded_the_same_whatever_the_time_types() {
+    // A command packet holds no time tag: only the sequence file does (see the sequences plugin).
+    let (default, wide) = (dict(), with_time_types(32, 16));
+    for (name, args) in [("T.c.NO_OP", json!([])), ("T.c.SET", json!(["RED", 7]))] {
+        let expected = default.encode_command(name, &args).map(|c| c.bytes).map_err(|e| e.0);
+        assert_eq!(wide.encode_command(name, &args).map(|c| c.bytes).map_err(|e| e.0), expected, "{name}");
+    }
+}

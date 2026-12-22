@@ -65,3 +65,35 @@ async fn several_events_in_one_packet_are_each_a_record() {
     let ids: Vec<_> = events.iter().map(|r| r.id).collect();
     assert_eq!(ids, [Some(512), Some(513)]);
 }
+
+/// The dictionary with a 32-bit time base and a 16-bit time context.
+fn wide_time() -> Dictionary {
+    let mut json: groundkit_core::serde_json::Value = groundkit_core::serde_json::from_str(DICTIONARY).unwrap();
+    let types = json["typeDefinitions"].as_array_mut().unwrap();
+    for (name, bits) in [("FwTimeBaseStoreType", 32), ("FwTimeContextStoreType", 16)] {
+        let ty = json!({"name": format!("U{bits}"), "kind": "integer", "size": bits, "signed": false});
+        types.push(json!({"kind": "alias", "qualifiedName": name, "type": ty, "underlyingType": ty}));
+    }
+    Dictionary::parse("wide.json", &json.to_string()).unwrap()
+}
+
+/// Time tag of `wide_time`: base 0x00010002, context 0x0102, 1000 s, 500 µs.
+const WIDE_TIME: [u8; 14] = [0, 1, 0, 2, 1, 2, 0, 0, 3, 0xE8, 0, 0, 1, 0xF4];
+
+#[tokio::test]
+async fn a_time_base_and_context_wider_than_the_defaults_are_kept() {
+    let gds = FakeGds::start(&[&groundkit_events::EventsPlugin], wide_time()).await.unwrap();
+    gds.receive(&[&[0, 2, 0, 0, 2, 0][..], &WIDE_TIME].concat()).await;
+    let events = gds.records(&["fprime.event"]).await;
+    assert_eq!(events.len(), 1);
+    let time = events[0].flight_time.unwrap();
+    assert_eq!(
+        (u64::from(time.base), u64::from(time.context), time.seconds, time.microseconds),
+        (65538, 258, 1000, 500)
+    );
+    // As the API gives it, and as the command-line tools print it.
+    let record = events[0].to_json();
+    assert_eq!(record["flight_time"], json!({"base": 65538, "context": 258, "seconds": 1000, "microseconds": 500}));
+    let (readable, raw) = groundkit_core::flight_time_text(&record["flight_time"]);
+    assert_eq!((readable.as_str(), raw.as_str()), ("TB_65538: 1000.000500s, context=258", "(65538(258)-1000:500)"));
+}

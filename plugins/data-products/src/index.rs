@@ -153,9 +153,10 @@ fn summarize(dict: &DpDictionary, path: &Path, size: u64, max_bytes: u64) -> Sum
         "data_size": header.data_size,
     });
     summary.container_id = u32::try_from(header.id).ok();
-    summary.flight_time = Some(FlightTime {
-        base: base as u16,
-        context: context as u8,
+    // A base or a context beyond 32 bits stays in the fields above; the record has no flight time then.
+    summary.flight_time = u32::try_from(base).ok().zip(u32::try_from(context).ok()).map(|(base, context)| FlightTime {
+        base,
+        context,
         seconds: seconds as u32,
         microseconds: microseconds as u32,
     });

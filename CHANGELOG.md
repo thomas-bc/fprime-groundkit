@@ -26,6 +26,8 @@ First version.
   would start with a dot takes a `_` before it (`./DpCat/a.fdp` is `DpCat_a.fdp`, was `._DpCat_a.fdp`).
 - `fprime-gk skill` prints an Agent Skill (`SKILL.md`) on operating a GDS, for the AI agent of a user to install.
 - A failing decoder, handler, adapter or storage is reported and contained; the rest keeps running.
+- The time base and the time context of a flight time are kept up to 32 bits (`FwTimeBaseStoreType`,
+  `FwTimeContextStoreType`); a value beyond 32 bits is a decode error.
 
 ### Page
 

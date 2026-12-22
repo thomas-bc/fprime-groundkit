@@ -48,8 +48,8 @@ impl Timestamp {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct FlightTime {
-    pub base: u16,
-    pub context: u8,
+    pub base: u32,
+    pub context: u32,
     pub seconds: u32,
     pub microseconds: u32,
 }

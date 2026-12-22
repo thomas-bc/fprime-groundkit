@@ -84,3 +84,25 @@ async fn check_gives_every_error_with_its_line_and_column() {
     let (_, answer) = post(format!("{api}/check"), json!({"text": "R00:00:00 T.c.NO_OP\nR00:00:03 ?\n"})).await;
     assert_eq!(answer["diagnostics"], json!([{"line": 2, "column": 11, "message": "syntax error: unexpected '?'"}]));
 }
+
+#[test]
+fn the_header_has_the_time_base_and_context_of_the_width_of_the_dictionary() {
+    let mut json: Value = groundkit_core::serde_json::from_str(DICTIONARY).unwrap();
+    let types = json["typeDefinitions"].as_array_mut().unwrap();
+    for (name, bits) in [("FwTimeBaseStoreType", 32), ("FwTimeContextStoreType", 16)] {
+        let ty = json!({"name": format!("U{bits}"), "kind": "integer", "size": bits, "signed": false});
+        types.push(json!({"kind": "alias", "qualifiedName": name, "type": ty, "underlyingType": ty}));
+    }
+    let wide = Dictionary::parse("wide.json", &json.to_string()).unwrap();
+    let text = "R00:00:01 T.c.NO_OP\n";
+    let binary = groundkit_sequences::check(text, &wide, 0x0001_0002, false).unwrap();
+    // Size, count, time base on four bytes, context (any) on two.
+    assert_eq!(binary[8..14], [0, 1, 0, 2, 0, 0xFF]);
+    // The same sequence with the default widths differs by those three bytes only.
+    let default = groundkit_sequences::check(text, &dictionary(), 2, false).unwrap();
+    assert_eq!(default[8..11], [0, 2, 0xFF]);
+    assert_eq!(binary[14..binary.len() - 4], default[11..default.len() - 4]);
+    // A time base that the default field cannot hold is refused, not cut.
+    let errors = groundkit_sequences::check(text, &dictionary(), 0x0001_0002, false).unwrap_err();
+    assert_eq!(errors[0].message, "time base 0x10002 does not fit the time base field");
+}
