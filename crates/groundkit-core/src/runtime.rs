@@ -96,6 +96,9 @@ impl Core {
         };
         let records = Records::start_with(storage, &run, &registry.kinds, status.clone(), options);
         records.report_storage_info().await;
+        if config.read_only {
+            records.seek_stored_end(&run).await?;
+        }
 
         let link = Link::with_raw_log(layers, status.clone(), raw_log);
         let uplink = Uplink::new(encoders, dictionary.clone(), link.clone(), records.clone(), run.run);

@@ -73,7 +73,7 @@ The kinds of the stock binary: `fprime.event`, `fprime.channel`, `fprime.command
 | `GET /kinds` | The record kinds: `id`, `description`, `fields` (what `filter` accepts), `text_fields` (what `text` searches) |
 | `GET /records` | A page of records in sequence order: `{"records": [...], "next": "<seq>"}` |
 | `GET /records/latest` | The newest record of each `id` of the kinds asked for (the current value of every channel) |
-| `GET /cursor` | The last sequence number given, and the run |
+| `GET /cursor` | The last sequence number given, and the run. Of a GDS that only serves a database (`--replay`, `--read-only`): the last one stored of that run |
 | `GET /stream` | WebSocket: stored records, then live ones |
 | `POST /raw` | Body `{"data": "<base64>"}`: send the bytes as one packet. Answers `{"sent": <bytes>, "seq": "<seq>"}` |
 | `POST /link` | Body `{"enabled": false}` closes the link and keeps it closed; `true` opens it again |

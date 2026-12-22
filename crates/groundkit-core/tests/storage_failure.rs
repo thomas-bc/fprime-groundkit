@@ -142,6 +142,29 @@ async fn flushing_a_read_only_pipeline_returns() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn the_cursor_of_a_read_only_pipeline_is_the_last_record_stored() {
+    let (storage, records, _) = start().await;
+    let kinds = [KindSpec::new("t.kind", "")];
+    let read_only = |run: &RunInfo| {
+        let options = PipelineOptions { read_only: true, ..Default::default() };
+        Records::start_with(storage.clone(), run, &kinds, Status::default(), options)
+    };
+    let run = storage.open(&StorageConfig { read_only: true, ..Default::default() }).await.unwrap();
+    // A run without a record: the cursor is before its first number.
+    let empty = read_only(&run);
+    empty.seek_stored_end(&run).await.unwrap();
+    assert_eq!(empty.cursor(), 0);
+    for n in 1..=7 {
+        publish(&records, n).await;
+    }
+    records.flush().await;
+    let served = read_only(&run);
+    assert_eq!(served.cursor(), 0);
+    served.seek_stored_end(&run).await.unwrap();
+    assert_eq!(served.cursor(), 7);
+}
+
+#[tokio::test(start_paused = true)]
 async fn a_subscriber_misses_no_record_when_uplink_records_join_a_backlog() {
     let (storage, records, _) = start().await;
     let mut live = records.subscribe(Filter::default(), None);

@@ -420,7 +420,25 @@ impl Records {
         self.0.storage.latest(&self.checked(q)?).await
     }
 
-    /// Highest sequence number broadcast so far.
+    /// Put the cursor of a read-only pipeline on the last record stored of its run, which nothing
+    /// broadcast: what a client reads up to the cursor is then the whole run. The storage has no query
+    /// for the last record, so it is found by halving between the first number of the run and the
+    /// highest one reserved.
+    pub async fn seek_stored_end(&self, run: &RunInfo) -> Result<()> {
+        let (mut last, mut high) = (run.first_seq.saturating_sub(1), run.reserved_seq);
+        while last < high {
+            let middle = last + (high - last).div_ceil(2);
+            let page = self.query(Query { after_seq: Some(middle - 1), limit: 1, ..Default::default() }).await?;
+            match page.records.first() {
+                Some(record) => last = record.seq,
+                None => high = middle - 1,
+            }
+        }
+        self.0.cursor.store(last, Ordering::SeqCst);
+        Ok(())
+    }
+
+    /// Highest sequence number broadcast so far; of a read-only pipeline, the last one stored of its run.
     pub fn cursor(&self) -> u64 {
         self.0.cursor.load(Ordering::SeqCst)
     }
