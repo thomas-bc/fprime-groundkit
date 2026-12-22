@@ -307,6 +307,22 @@ def test_a_wait_that_is_refused_its_streams_sends_nothing(groundkit_bin, diction
         gds.stop()
 
 
+def test_a_wait_reads_an_answer_numbered_before_the_send(groundkit_bin, out):
+    """Flight software answers before the GDS has numbered the send, which it does after it wrote it to the
+    link: the completion is the record before the one of the command, and it is the outcome of the wait."""
+    fake = fake_gds.Fake(free_port(), fake_gds.dictionary("A.b.GO"))
+    fake.answer_first = fake_gds.completed(16)
+    try:
+        command = [str(groundkit_bin), "command-send", "--url", fake.url, "A.b.GO", "--wait", "5", "--json"]
+        done = subprocess.run(command, capture_output=True, text=True, cwd=out, timeout=60)
+        assert done.returncode == 0, done
+        outcome = json.loads(done.stdout)
+        assert outcome["body"]["name"] == "A.b.OpCodeCompleted" and outcome["seq"] == "1", done.stdout
+        assert [(r["seq"], r["kind"]) for r in fake.records] == [("1", EVENT), ("2", COMMAND)], fake.records
+    finally:
+        fake.stop()
+
+
 def test_listings_and_time_outs(gds):
     assert "CdhCore.cmdDisp.NoOpReceived" in gds.cli("events", "--list").stdout
     assert "CdhCore.cmdDisp.CommandsDispatched" in gds.cli("channels", "--list").stdout
