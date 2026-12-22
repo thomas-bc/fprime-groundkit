@@ -157,8 +157,12 @@ impl Drop for FileLock {
     }
 }
 
+/// The open database, and what ends a query that is running on each of its readers.
 #[derive(Default)]
-pub struct SqliteStorage(Mutex<Option<Arc<Open>>>);
+pub struct SqliteStorage(Mutex<Option<Arc<Open>>>, Mutex<Vec<rusqlite::InterruptHandle>>);
+
+/// How long `close` waits for the queries it ended to give their connections back.
+const END_QUERIES: std::time::Duration = std::time::Duration::from_secs(1);
 
 fn sql(e: rusqlite::Error) -> Error {
     Error::storage(format!("sqlite: {e}"))
@@ -982,6 +986,7 @@ impl Storage for SqliteStorage {
         let cfg = cfg.clone();
         let opening = move || if cfg.read_only { Open::read_only(&cfg) } else { Open::writable(&cfg) };
         let (open, run) = tokio::task::spawn_blocking(opening).await.map_err(|e| Error::Io(e.into()))??;
+        *locked(&self.1) = open.readers.iter().map(|reader| locked(reader).get_interrupt_handle()).collect();
         *locked(&self.0) = Some(Arc::new(open));
         Ok(run)
     }
@@ -1023,6 +1028,14 @@ impl Storage for SqliteStorage {
 
     async fn close(&self) -> Result<()> {
         let Some(open) = locked(&self.0).take() else { return Ok(()) };
+        // A query still running is ended, not waited for: it would keep the write-ahead log beside the file.
+        // Again until its connection is back: a query about to begin is not ended by the first.
+        let readers = std::mem::take(&mut *locked(&self.1));
+        let waited = tokio::time::Instant::now();
+        while Arc::strong_count(&open) > 1 && waited.elapsed() < END_QUERIES {
+            readers.iter().for_each(|reader| reader.interrupt());
+            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        }
         tokio::task::spawn_blocking(move || {
             // No record may have come since the database left its path: its log is put aside before the
             // stop too, or it would stay there for the next program to apply to another database.
@@ -1061,6 +1074,43 @@ mod tests {
         let path = dir.path().join("gds.db");
         let cfg = StorageConfig { database: Some(path.clone()), ..Default::default() };
         (path, Open::writable(&cfg).unwrap().0)
+    }
+
+    /// LNK-14: a query still running when storage is closed is ended, and the file alone is the database.
+    #[test]
+    fn close_ends_a_query_that_is_still_running() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("gds.db");
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        let outcome = runtime.block_on(async {
+            let storage = Arc::new(SqliteStorage::default());
+            storage.open(&StorageConfig { database: Some(path.clone()), ..Default::default() }).await.unwrap();
+            let (running, started) = tokio::sync::oneshot::channel();
+            let reading = storage.clone();
+            let query = tokio::spawn(async move {
+                // It reads the database, then counts for ever.
+                let endless = "WITH RECURSIVE n(i) AS (SELECT count(*) FROM runs UNION ALL SELECT i + 1 FROM n) \
+                               SELECT count(*) FROM n";
+                let count = move |open: &Open| {
+                    let reader = open.reader();
+                    let _ = running.send(());
+                    reader.query_row(endless, [], |row| row.get::<_, i64>(0)).map_err(sql)
+                };
+                reading.with(count).await
+            });
+            started.await.unwrap();
+            let closed = tokio::time::timeout(std::time::Duration::from_secs(3), storage.close()).await;
+            let ended = match closed {
+                Ok(_) => Some(query.await.unwrap().is_err()),
+                Err(_) => None,
+            };
+            let mut left: Vec<_> = std::fs::read_dir(dir.path()).unwrap().map(|e| e.unwrap().file_name()).collect();
+            left.sort();
+            (closed.is_ok_and(|closed| closed.is_ok()), ended, left)
+        });
+        // Not `drop`, which would wait for a query that was not ended.
+        runtime.shutdown_background();
+        assert_eq!(outcome, (true, Some(true), vec![std::ffi::OsString::from("gds.db")]));
     }
 
     #[test]
