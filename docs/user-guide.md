@@ -345,7 +345,8 @@ queues the file and returns at once. The wait ends, exit 1, when nothing progres
 between two packets: no byte of the file sent, no change of its state and, while it waits behind others, no
 byte of a file before it. `--timeout <seconds>` is a limit on the whole wait instead, progress or not. In both
 cases the message says that the file is still queued, or still being sent: its uplink goes on, and
-`fprime-gk files queue` shows it.
+`fprime-gk files queue` shows it. While it waits it prints `Uplinking '<name>': <n>%`
+for each new percentage on a terminal, and at most once a second when its output is a pipe or a file.
 
 A file of the queue starts when the flight software has answered for the one before. When the flight software
 sends no `FileReceived` (a deployment whose events are filtered, for one), each file starts up to 2 s after
