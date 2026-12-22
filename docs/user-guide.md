@@ -260,6 +260,8 @@ tells of frames or packets lost, repeated or out of order. Each is a `gds.sequen
 with the count received and the one expected in its `reason` (`GET /api/v1/records?kind=gds.sequence_gap`,
 the `gds` log), and `sequence_gaps` of the status counts them. Nothing is dropped or put back in order for
 it; the first frame, and the first packet of an application identifier, of a connection follow none.
+A TM frame received twice is kept twice, as by the Python GDS: each record of it is there two times with
+the same flight time, beside the `gds.sequence_gap` records that end with `(repeated or out of order)`.
 
 ### The configuration file
 

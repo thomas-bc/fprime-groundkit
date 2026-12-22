@@ -32,6 +32,16 @@ What `fprime-gk` 0.1.0 does not do. Differences from the Python GDS that are del
   their own. A decoder slower than the packets arrive makes the GDS fall behind the flight software with no
   warning in the status, and what was not decoded when the GDS stops is not stored: with 1 s a packet
   against `Ref`, 35 events were stored in 20 s of about 540, and about 140 records were lost at the stop.
+- With CCSDS framing the sequence count of the Space Packets the GDS sends starts at 0 with each start of
+  the GDS, as with the Python GDS. After a restart beside flight software that kept running, the first
+  command, and the first packet of each other application identifier, raise one
+  `UnexpectedSequenceCount` warning on board ("Transmitted: 0 | Expected on board: 3"). The command runs,
+  and the flight side then follows the count received.
+- With CCSDS framing a file upload beside a downlink raises `UnexpectedSequenceCount` warnings on board
+  (5 to 7 for 200 kB sent to `Ref` during a `SendFile`), as with the Python GDS. The file arrives whole.
+  The cause is on the flight side: `Svc.Ccsds.ApidManager` keeps one count per application identifier
+  for the packets it sends and the ones it receives, so each file packet sent down moves the count
+  expected of the next one sent up.
 - A second Ctrl-C does not shorten the stop.
 - The deadline of a command (`?deadline=`, 10 s) counts from when the GDS reads the request: a GDS process
   that is stopped (`SIGSTOP`, a suspended machine) before it reads a command sends it when it goes on.
