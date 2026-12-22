@@ -101,8 +101,14 @@ First version.
   be read after the stop.
 - A read that storage refuses (`/records`, `/records/latest`, `/runs`, a `/stream` with `after_seq`) answers
   503 `storage_failed` with what storage said, where it answered 500 `internal`. A `/stream` without
-  `after_seq` reads nothing stored and is opened while storage is failed: `events` and `channels` go on
-  following.
+  `after_seq` reads nothing stored and is opened while storage is failed. `events` and `channels` open theirs
+  with `after_seq`, so that no record falls between what is stored and what is live: one started then ends
+  with the 503, and one that was following goes on.
+- `command-send --wait` reads what is stored before it sends, and when storage refuses that read it says so
+  and sends nothing. The command was sent, and then reported with the refusal as if it had no outcome.
+- A read of storage is waited for 10 s at most: `/records`, `/records/latest`, `/runs` and a `/stream` with
+  `after_seq` then answer 503 `storage_failed`, and `events` and `channels` end with that error. On a log file
+  system that takes no write they were held until it took writes again, `--timeout` or not.
 - A run directory, a database or a raw log removed, renamed or replaced during a run is reported: storage is
   `failed` in the status and records are marked as not stored, where they were lost while the status said `ok`.
   A storage failure of any cause is now also listed in the `warnings` of the status, until the GDS stops.

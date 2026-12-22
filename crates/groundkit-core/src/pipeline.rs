@@ -22,6 +22,11 @@ pub(crate) const DEFAULT_LIMIT: u32 = 1_000;
 pub(crate) const MAX_LIMIT: u32 = 10_000;
 /// How often the size of the store and the room left are read for the status (STO-16).
 const INFO_INTERVAL: Duration = Duration::from_secs(5);
+/// How long a read of storage is waited for: beyond it the request is refused, not held (a file system that
+/// takes no write holds a read of SQLite for as long as it lasts).
+const READ_LIMIT: Duration = Duration::from_secs(10);
+/// How many reads of storage run at once: those a stalled storage holds are no more than this.
+const READS: usize = 16;
 /// Sequence numbers reserved in storage ahead of use (STO-14). None can be reserved while storage has failed:
 /// the half always left lasts 500 days at 10,000 records a second. A killed run uses up a whole block, and a
 /// database has 2^63 numbers: enough for 9 million of them.
@@ -73,6 +78,8 @@ struct Inner {
     /// Highest sequence number reserved in storage.
     reserved: AtomicU64,
     status: Status,
+    /// One permit for each read of storage that has not returned, answered or not.
+    reads: Arc<tokio::sync::Semaphore>,
 }
 
 /// Await a call into the storage plugin; a panic there is an error like any other it returns (MNT-7).
@@ -119,6 +126,7 @@ impl Records {
             cursor: AtomicU64::new(run.first_seq.saturating_sub(1)),
             reserved: AtomicU64::new(run.reserved_seq),
             status,
+            reads: Arc::new(tokio::sync::Semaphore::new(READS)),
         }));
         records.0.status.set_storage(if options.read_only { "read-only" } else { "ok" });
         if !options.read_only {
@@ -448,14 +456,38 @@ impl Records {
         self.checked(q).map(|_| ())
     }
 
+    /// A read of storage, waited for `READ_LIMIT` at most. A read that is not answered goes on in a task
+    /// of its own and keeps its permit until storage returns, so a storage that stalls holds `READS` reads
+    /// and no more: the next ones are refused after the same wait, without one more thread held.
+    async fn read<T, F>(&self, read: impl FnOnce(Arc<dyn Storage>) -> F) -> Result<T>
+    where
+        T: Send + 'static,
+        F: std::future::Future<Output = Result<T>> + Send + 'static,
+    {
+        let late = || Error::storage(format!("storage did not answer the read in {} s", READ_LIMIT.as_secs()));
+        let read = read(self.0.storage.clone());
+        let reads = self.0.reads.clone();
+        let answer = async move {
+            let permit = reads.acquire_owned().await.map_err(|_| late())?;
+            let task = tokio::spawn(async move {
+                let _permit = permit;
+                read.await
+            });
+            task.await.unwrap_or_else(|e| Err(Error::storage(format!("storage panicked: {e}"))))
+        };
+        tokio::time::timeout(READ_LIMIT, answer).await.unwrap_or_else(|_| Err(late()))
+    }
+
     /// One page of history. A `limit` of 0 means the default page size.
     pub async fn query(&self, q: Query) -> Result<Page> {
-        self.0.storage.query(&self.checked(q)?).await
+        let q = self.checked(q)?;
+        self.read(|storage| async move { storage.query(&q).await }).await
     }
 
     /// Current state: the latest matching record per entity or identifier.
     pub async fn latest(&self, q: Query) -> Result<Page> {
-        self.0.storage.latest(&self.checked(q)?).await
+        let q = self.checked(q)?;
+        self.read(|storage| async move { storage.latest(&q).await }).await
     }
 
     /// Put the cursor of a read-only pipeline on the last record stored of its run, which nothing
@@ -493,12 +525,12 @@ impl Records {
     }
 
     pub async fn runs(&self) -> Result<Vec<RunInfo>> {
-        self.0.storage.runs().await
+        self.read(|storage| async move { storage.runs().await }).await
     }
 
     /// The dictionary JSON of a run, when the storage keeps it (STO-4).
     pub async fn dictionary(&self, run: u32) -> Result<Option<Vec<u8>>> {
-        self.0.storage.dictionary(run).await
+        self.read(|storage| async move { storage.dictionary(run).await }).await
     }
 }
 

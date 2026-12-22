@@ -342,6 +342,14 @@ impl Subcommand for CommandSend {
                 return Ok(list_commands(args, &dictionary_of(&api, given).await?));
             };
             api.check_version().await?;
+            // The wait reads what is stored of the earlier sends: a storage that refuses that read is said
+            // before the send, not after it, where a command that was sent would be reported as not answered.
+            if wait.is_some() && !dry_run {
+                let stored = [("kind", kinds::COMMAND), ("limit", "1")];
+                api.get("/records", &stored).await.map_err(|refused| {
+                    Error::Server(format!("{refused}: {name} was not sent, since --wait reads what is stored"))
+                })?;
+            }
             let body = json!({"name": name, "args": arguments});
             let deadline = args.get_one::<f64>("deadline").map(f64::to_string);
             let query: &[(&str, &str)] = match &deadline {

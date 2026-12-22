@@ -154,6 +154,10 @@ no overflow, and where it drops them was not found.
   A program that makes these files shorter for a good reason during a run (`VACUUM`,
   `PRAGMA wal_checkpoint(TRUNCATE)` from another connection) ends storage for that run in the same way.
   `gds.db-shm` emptied during a run ends the GDS (a bus error in SQLite's mapped file).
+- While storage does not answer (a file system that takes no write), a read is refused after 10 s, not
+  answered from memory: the records delivered meanwhile are read from a stream only. `events` and `channels`
+  started then end with the error, also with `--timeout`, since they read the stored records first. At most
+  16 reads run at once, so a slow read of a very large database makes the 17th wait, and refuses it after 10 s.
 - Sequence numbers cannot be reserved in a database that has failed. At least 500,000,000,000 are reserved
   before (500 days at 10,000 records a second). When one failure lasts for more records than that, up to the
   end of the GDS, the next run on the database uses their numbers again; a warning in the status and the log
