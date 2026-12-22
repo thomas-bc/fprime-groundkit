@@ -105,6 +105,8 @@ First version.
   a table setting the browser holds in another type is no longer used.
 - CSV export: `-Infinity` is written as the table shows it; it had an apostrophe before it, as a text that a
   spreadsheet would run as a formula has.
+- Commanding: a float `-0.0` keeps its sign in the history, in a loaded row and when it is sent again: the
+  row read `0` and Resend sent `+0.0`.
 - Run selector: any stored run, read only; the tabs that work on the live GDS only say so.
 - Light and dark themes on every tab.
 - The header has two rows, the tabs on the second; the tab shown, and the sub-tab shown within a tab, is
