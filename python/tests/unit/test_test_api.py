@@ -442,6 +442,37 @@ def test_an_uplink_by_cfdp_completes_with_the_event_of_cfdp_manager(gds, api, tm
     assert [event.get_name() for event in api.event_history.retrieve()] == ["a.cfdpManager.RxFileTransferCompleted"]
 
 
+@pytest.mark.parametrize("protocol", ["fprime", "cfdp"])
+@pytest.mark.parametrize("state", ["failed", "sent", "canceled", "removed"])
+def test_an_awaited_uplink_returns_the_end_of_its_own_entry(gds, api, tmp_path, monkeypatch, protocol, state):
+    """Another file is received while each awaited one is on its way: that says nothing of the awaited one."""
+    gds.protocol = protocol
+    monkeypatch.setattr(api, "uplink_sequence", api.uplink_file)  # the compiled sequence is a file as any other
+    other, own = tmp_path / "other.bin", tmp_path / "own.bin"
+    other.write_bytes(b"other")
+    own.write_bytes(b"own")
+    for uplink in (api.uplink_file_and_await_completion, api.uplink_sequence_and_await_completion):
+        queued = []
+        gds.on_uplink = queued.append
+        api.uplink_file(other, "/fsw/other.bin")
+
+        def ends(entry):
+            gds.receive(queued[0])
+            gds.uplink(entry, "transferring")
+            gds.uplink(entry, state, "the reason")
+
+        gds.on_uplink = ends
+        started = time.monotonic()
+        assert uplink(own, "/fsw/own.bin", timeout=60) is False
+        assert time.monotonic() - started < 30, "an uplink that has ended is not waited for"
+        assert f"Uplink of own.bin {state}: the reason" in log_text(api)
+
+        gds.on_uplink = lambda entry: gds.receive(queued[0])
+        assert uplink(own, "/fsw/own.bin", timeout=0.3) is False
+        gds.on_uplink = gds.receive
+        assert uplink(own, "/fsw/own.bin", timeout=60) is True
+
+
 @pytest.mark.parametrize("destination", [None, ""])
 def test_an_uplink_without_a_destination_is_refused_before_any_request(gds, api, tmp_path, destination):
     source = tmp_path / "up.bin"

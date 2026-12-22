@@ -56,6 +56,8 @@ class FakeGds:
         self.uploads, self.downlinked, self.products, self.cooldowns = {}, {}, {}, []
         self.on_command = lambda name, args: None
         self.protocol = "fprime"  # of the files plugin: "cfdp" when CfdpManager receives the files
+        self.on_uplink = self.receive
+        self.uplinks = 0
         self.after_records = None
         self.clock = 100
         fake = self
@@ -94,6 +96,16 @@ class FakeGds:
             connection.shutdown(socket.SHUT_RDWR)
 
     # What the test publishes.
+
+    def receive(self, entry):
+        """The flight software confirms the file, then the GDS ends its uplink."""
+        received = "a.cfdpManager.RxFileTransferCompleted" if self.protocol == "cfdp" else "a.fileUplink.FileReceived"
+        self.event(received, {"file": entry["name"]})
+        self.uplink(entry, "finished")
+
+    def uplink(self, entry, state, reason=None):
+        """The record of the uplink `entry` in this state."""
+        self.publish("fprime.file.uplink", entry["name"], {**entry, "state": state, "reason": reason}, entity=entry["id"])
 
     def publish(self, kind, name, body, seconds=None, entity=None):
         """Store a record and send it to every stream; flight time advances by one second each."""
@@ -154,9 +166,10 @@ class FakeGds:
         elif path == "files/uplink":
             self.uploads[query.get("destination", query["name"])] = body
             self.cooldowns.append(query.get("cooldown"))
-            answer = {"id": "up-1", "name": query["name"], "state": "queued", "protocol": self.protocol}
-            received = "a.cfdpManager.RxFileTransferCompleted" if self.protocol == "cfdp" else "a.fileUplink.FileReceived"
-            self.event(received, {"file": query["name"]})
+            self.uplinks += 1
+            answer = {"id": f"up-{self.uplinks}", "name": query["name"], "state": "queued", "protocol": self.protocol}
+            self.uplink(answer, "queued")
+            self.on_uplink(answer)
         elif path == "files/downlink":
             answer = {"directory": "/fake/downlink", "transfers": [], "files": [{"name": n, "size": len(c)} for n, c in self.downlinked.items()]}
         elif path.startswith("files/downlink/") and urllib.parse.unquote(path.split("/", 2)[2]) in self.downlinked:

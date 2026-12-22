@@ -698,9 +698,11 @@ class TestApi:
         return entry
 
     def uplink_file_and_await_completion(self, file_path: Path, destination: Optional[str] = None, timeout: float = 10, packets: Optional[Sequence[int]] = None) -> bool:
-        start = self.event_history.size()
-        entry = self.uplink_file(file_path, destination, packets)
-        return self.await_event(_receipt(entry), start=start, timeout=timeout) is not None
+        """Queue the file and wait for the end of its own uplink: `True` when it is `finished` (the flight software
+        confirmed the file), `False` when it ended otherwise (`failed`, `sent` without a receipt, canceled) or did
+        not end in time. The test log says which."""
+        start = self.client.cursor()
+        return self.__await_uplink(self.uplink_file(file_path, destination, packets), start, timeout)
 
     def uplink_sequence(self, sequence_path: Path, destination: Optional[str] = None) -> Dict[str, Any]:
         """Compile the sequence with `fprime-gk seqgen` (`$FPRIME_GK` or `fprime-gk` on the path) and queue the binary file."""
@@ -717,9 +719,29 @@ class TestApi:
         return self.uplink_file(binary, destination)
 
     def uplink_sequence_and_await_completion(self, sequence_path: Path, destination: Optional[str] = None, timeout: float = 10) -> bool:
-        start = self.event_history.size()
-        entry = self.uplink_sequence(sequence_path, destination)
-        return self.await_event(_receipt(entry), start=start, timeout=timeout) is not None
+        """`uplink_sequence`, then the wait of `uplink_file_and_await_completion`."""
+        start = self.client.cursor()
+        return self.__await_uplink(self.uplink_sequence(sequence_path, destination), start, timeout)
+
+    def __await_uplink(self, entry, start, timeout):
+        """Whether the uplink `entry`, queued after the record `start`, is `finished` within `timeout`."""
+        def ended(record):
+            return record.get("entity") == entry["id"] and record["body"]["state"] not in ("queued", "transferring")
+
+        found = self.__await_record("fprime.file.uplink", ended, timeout, after=start)
+        if found is None:
+            self.__log(f"Uplink of {entry['name']} did not end in {timeout} s")
+            return False
+        state, reason = found["body"]["state"], found["body"].get("reason")
+        self.__log(f"Uplink of {entry['name']} {state}" + (f": {reason}" if reason else ""))
+        if state != "finished":
+            return False
+        # The reader may be behind the end of the uplink: the test finds the receipt in its history all the same.
+        receipts = [int(record["seq"]) for record in self.client.records("fprime.event", after_seq=start)
+                    if int(record["seq"]) < int(found["seq"]) and record["body"]["name"].endswith("." + _receipt(entry))]
+        if receipts:
+            self.find_history_item(lambda event: event.seq == receipts[-1], self.event_history, timeout=5)
+        return True
 
     # Downlinked files and data products: what the files and data-products plugins of `fprime-gk` stored.
 

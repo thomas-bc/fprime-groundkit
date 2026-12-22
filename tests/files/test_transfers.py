@@ -93,6 +93,19 @@ def test_the_python_client_waits_for_a_second_downlink_of_the_same_name(gds):
     assert read(f"{gds.store}/downlink/twice.bin.1") != read(f"{gds.store}/downlink/twice.bin")
 
 
+def test_the_python_client_returns_the_end_of_its_own_uplink(gds):
+    """Ref receives the file queued before the awaited one, and cannot open the destination of the awaited one."""
+    write(f"{gds.out}/local/before.bin", content("before.bin", 15_000))
+    write(f"{gds.out}/local/own.bin", content("own.bin", 3000))
+    with TestApi(gds.url) as api:
+        api.uplink_file(f"{gds.out}/local/before.bin", "before.bin")
+        assert api.uplink_file_and_await_completion(f"{gds.out}/local/own.bin", "nodir/own.bin", timeout=60) is False
+        api.assert_event("FileReceived", ["before.bin"])
+        assert uplink(gds, "own.bin")["state"] == "failed"
+        assert api.uplink_file_and_await_completion(f"{gds.out}/local/own.bin", "own.bin", timeout=60) is True
+        api.assert_event("FileReceived", ["own.bin"])
+
+
 def test_a_file_and_a_part_of_a_file_come_down_with_the_bytes_of_the_source(gds):
     gds.send("FileHandling.fileDownlink.SendFile", "down-source.bin", "down.bin")
     wait_for("the downlink of down.bin", lambda: downlinked(gds, "down.bin"), 60)

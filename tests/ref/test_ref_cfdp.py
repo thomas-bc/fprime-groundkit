@@ -92,10 +92,13 @@ def test_cfdp_file_uplink_writes_the_file_on_the_flight_side(cfdp, size):
 
 
 def test_the_python_client_sees_a_cfdp_uplink_complete(cfdp):
-    """By the event of CfdpManager: this Ref has no `FileReceived` to wait for."""
+    """By the end of its own uplink: a file queued before it is received, and says nothing of it."""
     name = "python-up.bin"
     write(f"{cfdp.out}/{name}", content(name, 700))
     with TestApi(cfdp.url) as api:
+        api.uplink_file(f"{cfdp.out}/{name}", "flight-before.bin")
+        assert not api.uplink_file_and_await_completion(f"{cfdp.out}/{name}", f"nodir/{name}", timeout=30)
+        assert [f["state"] for f in uplinks(cfdp, name)] == ["finished", "failed"]
         assert api.uplink_file_and_await_completion(f"{cfdp.out}/{name}", f"flight-{name}", timeout=30)
     assert read(f"{cfdp.ref_dir}/flight-{name}") == content(name, 700)
 

@@ -123,6 +123,7 @@ Compared method by method with `fprime_gds.common.testing_fw.api.IntegrationTest
 | A link that stops goes unnoticed until the time-out | A search raises `ConnectionError` when the stream of records cannot be read any more | |
 | A failed `assert_event` or `assert_telemetry` says `F(None)` and the predicate, with the identifier as a number | The same text, after a line with the name asked for and the last five events or samples of that name that did arrive | The wrong argument or value is read in the failure; nothing arrived at all is said as such |
 | `uplink_file`, `uplink_sequence` without `destination` send to `/<file name>` | They raise `ValueError` before anything is sent | As `fprime-gk file-uplink`: no file goes to a place the test did not name. Give the destination |
+| `uplink_file_and_await_completion`, `uplink_sequence_and_await_completion` return `True` at the first `FileReceived`, of any file | They follow their own uplink: `True` when it is `finished`, `False` as soon as it is `failed`, `sent`, `canceled` or `removed`, or when `timeout` ends | The receipt of another file says nothing of this one. `sent` is `False`: every packet left and the flight software did not confirm the file, as `fprime-gk file-uplink` exits 1. The same with CFDP, where the receipt is `RxFileTransferCompleted` |
 | `uplink_file(packets=...)` | `packets` raises `NotImplementedError` | `TestApi` sends every packet of a file. Leaving packets out is in the `packets` of `POST /files/uplink` (`Client.post`) and in `Select Packets` of the Uplink tab |
 
 **Added**
