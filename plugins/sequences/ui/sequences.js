@@ -89,6 +89,14 @@ class SequencesTab extends LitElement {
       lint: { getAnnotations: (text, done) => this.check(text).then(done), async: true, delay: 300 },
     });
     this.editor.on("change", () => { this.built = null; });
+    // Tab indents, so it would never leave the editor (WCAG 2.1.2): after Esc, the next Tab or Shift-Tab
+    // is left to the browser, which moves to the next or the previous control. Esc also closes the list of
+    // completions when it is open.
+    this.editor.on("keydown", (_, event) => {
+      if (event.key === "Tab") event.codemirrorIgnore = this.leaving;
+      else if (event.key !== "Shift") this.leaving = event.key === "Escape";
+    });
+    this.editor.on("blur", () => { this.leaving = false; });
     this.editor.on("inputRead", (editor, change) => {
       if (change.text.length === 1 && /^[\w.]$/.test(change.text[0])) editor.showHint();
     });
@@ -272,6 +280,7 @@ class SequencesTab extends LitElement {
       <div id="sequence-signature" class="mono">${signature ? html`${signature.command.name}
         ${signature.command.params.map((p, i) => html` <span class=${i === signature.index ? "current" : ""}>${p.name}: ${p.type.name}</span>`)}`
         : html`<span class="muted">Ctrl-Space completes a command or an argument</span>`}</div>
+      <div id="sequence-keys" class="muted">Tab indents; Esc then Tab leaves the editor</div>
       <h3>Build</h3>
       <textarea id="sequence-result" rows="4" readonly aria-label="Sequence compilation output" .value=${this.output}></textarea>
       ${this.uplinked ? html`<h3>Events that name ${this.uplinked}</h3>
