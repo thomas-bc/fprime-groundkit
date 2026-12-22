@@ -3,5 +3,3 @@ __pycache__/
 /tests/compare/out/
 logs/
 !/plugins/logs/
-/python/build/
-/python/*.egg-info/

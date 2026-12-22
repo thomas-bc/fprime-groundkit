@@ -84,6 +84,45 @@ workspace as well: minutes, within the limit.
 
 ## Releases
 
-Not decided yet: there is no packaging, no tag and no published binary. Until there is, a release is a
-commit of the default branch with `CHANGELOG.md` up to date and the three levels of `scripts/check.sh`
-passed, `compare` included.
+A release is a tag `v<version>`. `.github/workflows/release.yml` then builds the four wheels, runs each on its
+platform and attaches them with `SHA256SUMS` to a new GitHub release. Nothing goes to PyPI or crates.io.
+
+1. In a pull request: the version in `Cargo.toml` (`[workspace.package]`, its one place), `Cargo.lock` with it
+   (`cargo update --workspace`), and `CHANGELOG.md`. A change of `Cargo.toml` builds and runs the four wheels. For
+   the first release the version is there already: run the workflow by hand on `main` (Actions, release, Run workflow).
+2. Merge it, with the three levels of `scripts/check.sh` passed on that commit, `compare` included (Actions, check,
+   Run workflow).
+3. Tag that commit: `git tag v0.1.0 <commit>`, then `git push origin v0.1.0`. A tag that is not the version of
+   `Cargo.toml` is refused before anything is built.
+4. See the run pass, then install from the release once with the line of the
+   [user guide](user-guide.md#installing). When a job fails for a reason outside the code, run it again; nothing is
+   released before the last one.
+
+Users pin the hashes of the wheels: never replace a file of a release or move a tag, make a new version instead.
+
+### Publishing to PyPI later
+
+Until this is done the name `fprime-groundkit` is unclaimed on PyPI: anyone can take it. The wheels are the ones PyPI
+accepts, and no token is stored: PyPI trusts the workflow itself.
+
+1. On PyPI, Your account, Publishing, add a pending publisher: project `fprime-groundkit`, owner `thomas-bc`,
+   repository `fprime-groundkit`, workflow `release.yml`, environment `pypi`. The first upload takes the name, not
+   this form.
+2. In the settings of the repository, Environments, create `pypi`. A required reviewer there makes each upload wait
+   for a person.
+3. Add this job to `release.yml`, with the action pinned by the commit of its latest release:
+
+   ```yaml
+   pypi:
+     needs: release
+     runs-on: ubuntu-latest
+     environment: pypi
+     permissions:
+       id-token: write
+     steps:
+       - uses: actions/download-artifact@<commit>
+         with: { pattern: wheel-*, path: dist, merge-multiple: true }
+       - uses: pypa/gh-action-pypi-publish@<commit>
+   ```
+
+4. Replace the addresses of [Installing](user-guide.md#installing) and of the README by `pip install fprime-groundkit`.

@@ -1,0 +1,109 @@
+name: release
+
+# The wheel `fprime-groundkit` of each platform, built and run on that platform. A tag `v<version>` attaches the
+# wheels and their checksums to a GitHub release; a pull request that changes the packaging, and a run by hand,
+# do all but that and publish nothing. What the owner does: docs/maintaining.md (Releases).
+#
+# Actions are pinned by commit, as in check.yml.
+on:
+  push:
+    tags: ["v*"]
+  # A new version changes Cargo.toml: its wheels are built before it is tagged.
+  pull_request:
+    paths: [.github/workflows/release.yml, pyproject.toml, Cargo.toml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  wheel:
+    name: wheel (${{ matrix.target }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: x86_64-unknown-linux-gnu, runner: ubuntu-latest }
+          - { target: aarch64-unknown-linux-gnu, runner: ubuntu-24.04-arm }
+          - { target: aarch64-apple-darwin, runner: macos-latest }
+          - { target: x86_64-apple-darwin, runner: macos-26-intel }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: The tag is the version of Cargo.toml
+        if: github.ref_type == 'tag'
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml)
+          [ "$GITHUB_REF_NAME" = "v$version" ] || { echo "::error::the tag is $GITHUB_REF_NAME, the version of Cargo.toml is $version"; exit 1; }
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Rust (rust-toolchain.toml)
+        run: rustup show active-toolchain || rustup toolchain install
+      # On Linux, zig links against glibc 2.17 whatever the runner has, and maturin refuses a wheel that needs a newer one.
+      - name: Build
+        env:
+          MACOSX_DEPLOYMENT_TARGET: "11.0"
+        run: |
+          pip install maturin==1.16.0 ziglang==0.17.1
+          maturin build --release --target ${{ matrix.target }} --out dist ${{ runner.os == 'Linux' && '--zig --compatibility manylinux2014' || '' }}
+      - name: Install in an empty environment and run
+        run: |
+          python -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install dist/*.whl
+          echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
+          cd "$RUNNER_TEMP"
+          venv/bin/fprime-gk --version
+          venv/bin/fprime-gk check --dictionary "$GITHUB_WORKSPACE/tests/data/dictionary.json"
+          venv/bin/python -c "import fprime_groundkit; print(fprime_groundkit.__file__)"
+      - name: Tests of the client and of the command line, on what was installed
+        run: |
+          export FPRIME_GK="$RUNNER_TEMP/venv/bin/fprime-gk"
+          pip install --require-hashes -r tests/requirements.txt
+          pytest -p no:cacheprovider --rootdir python python/tests/unit
+          pytest -c tests/pytest.ini -m fast tests/cli tests/dp
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: wheel-${{ matrix.target }}
+          path: dist/*.whl
+          if-no-files-found: error
+
+  checksums:
+    needs: wheel
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: wheel-*
+          merge-multiple: true
+      - run: sha256sum *.whl | tee SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release
+          path: |
+            *.whl
+            SHA256SUMS
+
+  release:
+    needs: checksums
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --title "$GITHUB_REF_NAME" \
+            --notes "Installing: https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/docs/user-guide.md#installing" \
+            *.whl SHA256SUMS

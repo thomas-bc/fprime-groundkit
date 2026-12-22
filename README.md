@@ -9,9 +9,23 @@ scratch: one process, a database of records, and plugins compiled into the binar
 
 ![The Events tab of fprime-gk connected to Ref](docs/img/page.png)
 
+## Install
+
+Each [release](https://github.com/thomas-bc/fprime-groundkit/releases) has one wheel per platform:
+Linux (x86_64, aarch64) and macOS (Apple silicon, Intel). It holds `fprime-gk`, the Python client and the pytest fixture, and needs Python 3.12 or
+newer. Give pip the address of the wheel of your platform:
+
+```
+pip install https://github.com/thomas-bc/fprime-groundkit/releases/download/v0.1.0/fprime_groundkit-0.1.0-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.whl
+```
+
+The [user guide](docs/user-guide.md#installing) has the four addresses and the lines of a `requirements.txt` with
+hashes. The package is not on PyPI: `pip install fprime-groundkit` does not find it.
+
 ## Build
 
-You need Rust 1.89 or newer ([rustup.rs](https://rustup.rs)) and a C compiler.
+To change the code, or while the releases page is empty, build from source. You need Rust 1.89 or newer
+([rustup.rs](https://rustup.rs)) and a C compiler.
 
 ```
 git clone https://github.com/thomas-bc/fprime-groundkit.git

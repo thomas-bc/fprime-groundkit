@@ -114,6 +114,9 @@ First version.
 - `GET /data-products/<hash>` finds a product of any stored run, also before the live run indexed its file.
 - The option checks `check_directory`, `check_address`, `seconds` and `exposure_warning` are no longer in
   the prelude. They are in `groundkit_core::options`, which is not part of the plugin interface.
+- Releases: one wheel `fprime-groundkit` per platform (Linux x86_64 and aarch64, macOS arm64 and x86_64) with
+  `fprime-gk`, the Python client and the pytest fixture, attached to a GitHub release with `SHA256SUMS`. It replaces
+  the package of `python/`: `pip install ./python` is now `pip install .`, which builds `fprime-gk` too.
 - Python client `fprime_groundkit`, with the integration-test API and the `fprime_test_api` fixture.
 - Plugins as Rust crates compiled into a project binary: adapters, framing layers, decoders, encoders,
   handlers, storages, routes, tabs, dashboard widgets, subcommands.

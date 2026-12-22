@@ -3,9 +3,8 @@
 `python/fprime_groundkit` scripts a running `fprime-gk` over its HTTP and WebSocket API. It needs only the Python
 standard library (Python 3.12 or newer, the version the checks run), not the Rust build and not the Python GDS.
 
-```sh
-pip install ./python            # adds pytest only for the fixture: pip install './python[test]'
-```
+It is in the same package as `fprime-gk` ([Installing](user-guide.md#installing)); the fixture needs `pytest` too.
+From a checkout, without building anything, `PYTHONPATH=<checkout>/python` is enough for a script.
 
 | Module | Holds |
 | --- | --- |

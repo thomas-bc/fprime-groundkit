@@ -29,7 +29,7 @@ Terms used with one meaning throughout:
 - Automatic deployment discovery (`fprime-gds -d`): the dictionary and application paths are given by option or configuration file.
 - Compiling `FpySequencer` sequences (its own compiler is used; the GDS uplinks the result).
 - More than one flight software link per GDS process.
-- `pip install` packaging of the Rust binary (revisit later).
+- Publishing to PyPI or crates.io (PyPI: revisit later, [maintaining.md](maintaining.md#publishing-to-pypi-later)).
 - Loading plugins without compiling (no dynamic libraries, no WebAssembly).
 - Reading the current GDS dashboard file format.
 - Windows without WSL.
@@ -228,4 +228,4 @@ To keep these cheap to add later, the shell is the single place every request pa
 | MNT-7 | A panic in a plugin task shall be caught, recorded and shown in the status (LNK-12); the link, storage and the other plugins shall keep running. | G3, G4 | IT (example plugin that panics) | Met: `crates/groundkit-core/tests/core.rs`, `examples/custom-gds/check.py` (`FaultyPlugin`) |
 | MNT-10 | Every storage plugin shall pass the storage conformance tests provided by the core (ordering, filters, paging, run scoping, replay). | G3, G4 | UT | Met: `plugins/storage-memory/tests/conformance.rs`, `plugins/storage-sqlite/tests/conformance.rs` |
 | MNT-8 | Each extension point shall have one worked example plugin in `examples/` built in CI, and one how-to page. | G4 | INS | Partly. Met: record kind, decoder, handler, route, tab, framing layer, subcommand in `examples/custom-gds`; widget in `examples/browser-gds`; all in [plugins.md](plugins.md). Not met: no example of an adapter, an encoder or a storage; the stock plugins are the models ([known-limitations.md](known-limitations.md#requirements-not-met)) |
-| MNT-9 | The GDS shall build and pass its tests on Linux and macOS. | G4 | UT (CI matrix) | Partly. Met: Linux, `.github/workflows/check.yml`. Not met: macOS is reported to build and is not checked ([known-limitations.md](known-limitations.md#requirements-not-met)) |
+| MNT-9 | The GDS shall build and pass its tests on Linux and macOS. | G4 | UT (CI matrix) | Partly. Met: Linux, `.github/workflows/check.yml`; macOS builds and passes a part of the tests, `.github/workflows/release.yml`. Not met: the other tests on macOS ([known-limitations.md](known-limitations.md#requirements-not-met)) |
