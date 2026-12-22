@@ -128,7 +128,8 @@ def test_the_status_bar_names_the_last_record_and_shows_nothing_of_a_gds_that_is
     bar = page.locator("#status")
     cursor = int(gds.client.status()["cursor"])
     expect(bar).to_contain_text(re.compile(r"Last record\s+\d+"))
-    assert int(re.search(r"Last record\s+(\d+)", bar.inner_text()).group(1)) >= cursor
+    # The bar is of the last status the page asked for, which may be older than the one read here.
+    wait_for("the status bar at the record of the status", lambda: int(re.search(r"Last record\s+(\d+)", bar.inner_text()).group(1)) >= cursor)
     expect(bar).to_contain_text(re.compile(r"Storage\s+ok"))
     expect(bar).not_to_contain_text("Records")
     gds.stop()
