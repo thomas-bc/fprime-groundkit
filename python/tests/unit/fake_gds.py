@@ -18,6 +18,7 @@ DEFINITIONS = {
         {"name": "a.fileUplink.FileReceived", "id": 0x102},
         {"name": "a.b.Stored", "id": 0x103},
         {"name": "a.b.Ratios", "id": 0x104},
+        {"name": "a.cfdpManager.RxFileTransferCompleted", "id": 0x105},
     ],
     "channels": [{"name": "a.b.Count", "id": 7}, {"name": "a.b.Mode", "id": 8}, {"name": "a.b.Usage", "id": 9},
                  {"name": "a.b.Ratio", "id": 10}],
@@ -54,6 +55,7 @@ class FakeGds:
         self.records, self.sockets, self.lock = [], [], threading.Lock()
         self.uploads, self.downlinked, self.products, self.cooldowns = {}, {}, {}, []
         self.on_command = lambda name, args: None
+        self.protocol = "fprime"  # of the files plugin: "cfdp" when CfdpManager receives the files
         self.after_records = None
         self.clock = 100
         fake = self
@@ -152,8 +154,9 @@ class FakeGds:
         elif path == "files/uplink":
             self.uploads[query.get("destination", query["name"])] = body
             self.cooldowns.append(query.get("cooldown"))
-            answer = {"id": "up-1", "name": query["name"], "state": "queued"}
-            self.event("a.fileUplink.FileReceived", {"file": query["name"]})
+            answer = {"id": "up-1", "name": query["name"], "state": "queued", "protocol": self.protocol}
+            received = "a.cfdpManager.RxFileTransferCompleted" if self.protocol == "cfdp" else "a.fileUplink.FileReceived"
+            self.event(received, {"file": query["name"]})
         elif path == "files/downlink":
             answer = {"directory": "/fake/downlink", "transfers": [], "files": [{"name": n, "size": len(c)} for n, c in self.downlinked.items()]}
         elif path.startswith("files/downlink/") and urllib.parse.unquote(path.split("/", 2)[2]) in self.downlinked:

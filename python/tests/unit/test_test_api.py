@@ -67,6 +67,14 @@ def test_non_finite_floats_are_numbers(gds, api):
     assert (ratios[0], math.isnan(ratios[1]), ratios[2], name) == (-math.inf, True, 1.5, "Infinity")
 
 
+def test_arguments_by_name_are_sent_by_name(gds, api):
+    """As `Client.send_command` sends them: the list of a dict is its keys, the names of the parameters."""
+    received = []
+    gds.on_command = lambda name, args: received.append(args)
+    api.send_command("a.b.RUN", {"arg1": "hello"})
+    assert received == [{"arg1": "hello"}]
+
+
 def test_the_arguments_of_a_sent_command_are_numbers(gds, api):
     usage = {"name": "34", "sizes": ["1", "2"], "pair": ["3", "18446744073709551615"]}
     gds.publish("fprime.command", "a.b.STORE", {"args": {"usage": usage, "ratio": "-Infinity"}})
@@ -333,6 +341,15 @@ def test_file_uplink(gds, api, tmp_path):
     assert gds.cooldowns == [None, "0.2"]
     with pytest.raises(NotImplementedError):
         api.uplink_file(source, packets=[0])
+
+
+def test_an_uplink_by_cfdp_completes_with_the_event_of_cfdp_manager(gds, api, tmp_path):
+    """The answer of the GDS names the protocol: `FileReceived` is of `Svc.FileUplink`, which a CFDP deployment has not."""
+    gds.protocol = "cfdp"
+    source = tmp_path / "up.bin"
+    source.write_bytes(b"content")
+    assert api.uplink_file_and_await_completion(source, "/fsw/up.bin", timeout=2)
+    assert [event.get_name() for event in api.event_history.retrieve()] == ["a.cfdpManager.RxFileTransferCompleted"]
 
 
 @pytest.mark.parametrize("destination", [None, ""])

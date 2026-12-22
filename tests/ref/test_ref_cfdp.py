@@ -6,6 +6,7 @@ import random
 
 import pytest
 
+from fprime_groundkit import TestApi
 from lib.gds import EVENT, flight
 from lib.process import wait_for
 
@@ -88,6 +89,15 @@ def test_cfdp_file_uplink_writes_the_file_on_the_flight_side(cfdp, size):
     received = cfdp.wait_for_event("cfdpManager.RxFileTransferCompleted", start)["body"]["args"]
     assert (received["cfdpClass"], received["srcEid"], received["destEid"], received["fileSize"]) == ("CLASS_1", 100, 42, size)
     assert read(f"{cfdp.ref_dir}/flight-{name}") == content(name, size)
+
+
+def test_the_python_client_sees_a_cfdp_uplink_complete(cfdp):
+    """By the event of CfdpManager: this Ref has no `FileReceived` to wait for."""
+    name = "python-up.bin"
+    write(f"{cfdp.out}/{name}", content(name, 700))
+    with TestApi(cfdp.url) as api:
+        assert api.uplink_file_and_await_completion(f"{cfdp.out}/{name}", f"flight-{name}", timeout=30)
+    assert read(f"{cfdp.ref_dir}/flight-{name}") == content(name, 700)
 
 
 def test_cfdp_uplinks_queued_together_all_arrive(cfdp):

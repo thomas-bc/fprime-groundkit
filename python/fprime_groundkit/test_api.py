@@ -202,6 +202,12 @@ class Pipeline:
         return self._api.client.get("files/downlink")["directory"]
 
 
+def _receipt(entry: Dict[str, Any]) -> str:
+    """The event of the flight software that confirms the uplink `entry`: of `FileUplink`, or of `CfdpManager`
+    when the GDS transfers files by CFDP, as `fprime-gk file-uplink` picks it."""
+    return "RxFileTransferCompleted" if entry.get("protocol") == "cfdp" else "FileReceived"
+
+
 class TestApi:
     """Send commands, await and assert events and telemetry against a running `fprime-gk`."""
 
@@ -438,11 +444,12 @@ class TestApi:
             return command
         raise KeyError(f"The command id, {command}, wasn't in the dictionary")
 
-    def send_command(self, command: Union[str, int], args: Optional[Sequence[Any]] = None, dry_run: bool = False,
-                     deadline: Optional[float] = None) -> Dict[str, Any]:
-        """Send a command. With `dry_run` it is only validated and encoded; the answer holds the packet.
+    def send_command(self, command: Union[str, int], args: Union[Sequence[Any], Dict[str, Any], None] = None,
+                     dry_run: bool = False, deadline: Optional[float] = None) -> Dict[str, Any]:
+        """Send a command, its arguments in order (a list) or by the names of its parameters (a dict).
+        With `dry_run` it is only validated and encoded; the answer holds the packet.
         `deadline` is the seconds within which the GDS writes it to the link or drops it (10 at most)."""
-        args = [] if args is None else list(args)
+        args = [] if args is None else dict(args) if isinstance(args, dict) else list(args)
         self.__log(f"Sending Command: {command} {args}" + (" (dry run)" if dry_run else ""))
         opcode = self.translate_command_name(command)
         answer = self.client.send_command(self._dictionaries.command_id[opcode]["name"], args, dry_run=dry_run, deadline=deadline)
@@ -662,8 +669,8 @@ class TestApi:
 
     def uplink_file_and_await_completion(self, file_path: Path, destination: Optional[str] = None, timeout: float = 10, packets: Optional[Sequence[int]] = None) -> bool:
         start = self.event_history.size()
-        self.uplink_file(file_path, destination, packets)
-        return self.await_event("FileReceived", start=start, timeout=timeout) is not None
+        entry = self.uplink_file(file_path, destination, packets)
+        return self.await_event(_receipt(entry), start=start, timeout=timeout) is not None
 
     def uplink_sequence(self, sequence_path: Path, destination: Optional[str] = None) -> Dict[str, Any]:
         """Compile the sequence with `fprime-gk seqgen` (`$FPRIME_GK` or `fprime-gk` on the path) and queue the binary file."""
@@ -681,8 +688,8 @@ class TestApi:
 
     def uplink_sequence_and_await_completion(self, sequence_path: Path, destination: Optional[str] = None, timeout: float = 10) -> bool:
         start = self.event_history.size()
-        self.uplink_sequence(sequence_path, destination)
-        return self.await_event("FileReceived", start=start, timeout=timeout) is not None
+        entry = self.uplink_sequence(sequence_path, destination)
+        return self.await_event(_receipt(entry), start=start, timeout=timeout) is not None
 
     # Downlinked files and data products: what the files and data-products plugins of `fprime-gk` stored.
 
