@@ -8,6 +8,7 @@
 #            (tests/compare/README.md); not run on every push
 #
 # Usage: scripts/check.sh [fast] [ref] [compare]        (no level: all three)
+#        scripts/check.sh setup                         (builds what `fast` and `ref` need; runs no check)
 #
 # `ref` and `compare` need F Prime: the branch scripts/fprime.rev names (devel of nasa/fprime), as it is now.
 # Without FPRIME it is fetched into target/fprime with its tools (scripts/fprime.sh), and fetched again when
@@ -22,7 +23,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 levels=${*:-fast ref compare}
 for level in $levels; do
-    case "$level" in fast | ref | compare) ;; *) echo "usage: scripts/check.sh [fast] [ref] [compare]"; exit 2 ;; esac
+    case "$level" in fast | ref | compare | setup) ;; *) echo "usage: scripts/check.sh [fast] [ref] [compare] | setup"; exit 2 ;; esac
 done
 out=target/check
 rm -rf "$out"
@@ -67,6 +68,15 @@ flight_software() {
     PATH="$venv/bin:$PATH" scripts/build-ref.sh "$FPRIME" target/ref fprime
     ref=$PWD/target/ref-ccsds/TestDeploymentsProject/build-artifacts/Linux/Ref
     ref_fprime=$PWD/target/ref/TestDeploymentsProject/build-artifacts/Linux/Ref
+}
+
+# What `fast` and `ref` build before they check anything, and no check: for a machine prepared ahead of the
+# work (.github/workflows/copilot-setup-steps.yml), so that the first `fast` or `ref` starts on built trees.
+setup() {
+    cargo build --locked --workspace --quiet
+    cargo test --locked --workspace --no-run --quiet
+    "$tools/bin/playwright" install chromium >/dev/null
+    flight_software
 }
 
 fast() {
