@@ -210,6 +210,46 @@ fn the_short_form_of_dictionary_is_d_on_every_subcommand_that_takes_one() {
     assert!(output.status.success() && dir.join("one.bin").exists(), "{stderr}");
 }
 
+/// `seqgen`, `prm-write` and `prm-decode` do not write their output over the file they read: the default
+/// output of a file that has its extension already, the input named again, a link to it.
+#[cfg(unix)]
+#[test]
+fn an_offline_tool_does_not_write_over_the_file_it_reads() {
+    let dir = scratch("same-file");
+    let dictionary = concat!(env!("CARGO_MANIFEST_DIR"), "/../../fixtures/dictionary/RefTopologyDictionary.json");
+    let sequence = "R00:00:00 T.c.NO_OP\n";
+    let parameters = r#"{"Ref.wasmSeq": {"SEQ_BASE_DIR": "/seq"}}"#;
+    std::fs::write(dir.join("prm.json"), parameters).unwrap();
+    let (output, _, stderr) = fprime_gk(&["prm-write", "dat", "prm.json", "-d", dictionary], &dir);
+    assert!(output.status.success(), "{stderr}");
+    let dat = std::fs::read(dir.join("prm.dat")).unwrap();
+    let refused: [(&[&str], &str, &[u8]); 8] = [
+        (&["seqgen", "-d", DICTIONARY, "one.bin"], "one.bin", sequence.as_bytes()),
+        (&["seqgen", "-d", DICTIONARY, "one.seq", "one.seq"], "one.seq", sequence.as_bytes()),
+        (&["seqgen", "-d", DICTIONARY, "one.seq", "./link.bin"], "one.seq", sequence.as_bytes()),
+        (&["prm-write", "seq", "-d", dictionary, "in.json", "-o", "in.json"], "in.json", parameters.as_bytes()),
+        (&["prm-write", "dat", "-d", dictionary, "in.json", "-o", "hard.dat"], "in.json", parameters.as_bytes()),
+        (&["prm-decode", "-d", dictionary, "dat.json"], "dat.json", &dat),
+        (&["prm-decode", "-d", dictionary, "in.dat", "-o", "in.dat"], "in.dat", &dat),
+        (&["prm-decode", "-d", dictionary, "in.dat", "-f", "csv", "-o", "link.csv"], "in.dat", &dat),
+    ];
+    for (name, content) in [("one.bin", sequence.as_bytes()), ("one.seq", sequence.as_bytes())] {
+        std::fs::write(dir.join(name), content).unwrap();
+    }
+    std::fs::write(dir.join("in.json"), parameters).unwrap();
+    std::fs::write(dir.join("dat.json"), &dat).unwrap();
+    std::fs::write(dir.join("in.dat"), &dat).unwrap();
+    std::os::unix::fs::symlink("one.seq", dir.join("link.bin")).unwrap();
+    std::os::unix::fs::symlink("in.dat", dir.join("link.csv")).unwrap();
+    std::fs::hard_link(dir.join("in.json"), dir.join("hard.dat")).unwrap();
+    for (args, input, content) in refused {
+        let (output, stdout, stderr) = fprime_gk(args, &dir);
+        assert_eq!(std::fs::read(dir.join(input)).unwrap(), content, "{args:?} replaced {input}");
+        assert_eq!(output.status.code(), Some(1), "{args:?}: {stdout}{stderr}");
+        assert!(format!("{stdout}{stderr}").contains("is the same file"), "{args:?}: {stdout}{stderr}");
+    }
+}
+
 /// A string parameter the tools cannot keep is named on the error output: a text no sequence holds is
 /// refused by `prm-write seq`, and `prm-decode` warns of bytes that are not UTF-8.
 #[test]

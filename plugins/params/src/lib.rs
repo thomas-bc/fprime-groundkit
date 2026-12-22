@@ -325,6 +325,12 @@ fn begin(verb: &str, name: &str, input: &Path, dictionary: &Path, output: &Path,
         format!("{name} is a dir {}", input.display())
     } else if !dictionary.exists() {
         format!("Unable to find {}", dictionary.display())
+    } else if groundkit_core::offline::same_file(output, input) {
+        format!(
+            "{} is not read: the output {} is the same file; name another with --output",
+            input.display(),
+            output.display()
+        )
     } else {
         groundkit_core::out!("{verb} {} to {} (format: .{format})", input.display(), output.display());
         return None;

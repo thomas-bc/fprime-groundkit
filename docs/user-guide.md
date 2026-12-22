@@ -411,7 +411,8 @@ fprime-gk dp decode -B files/downlink -d RefTopologyDictionary.json      # every
 ```
 
 Without `-d`, `dp decode` reads the dictionary of the configuration file. It refuses to write its JSON over
-the product it reads: a product named `*.json` needs `-o`.
+the product it reads: a product named `*.json` needs `-o`. `seqgen`, `prm-write` and `prm-decode` refuse
+likewise an output that is the file they read (a sequence named `*.bin` needs its output named).
 
 Two dictionaries into one (`--name`, `--prefix`, `--prefer-primary`, `--no-namespace` and `--namespace-all`
 decide the names; `--help` lists them):

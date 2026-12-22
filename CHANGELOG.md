@@ -139,6 +139,9 @@ First version.
   1.7014118e38); a number beyond a double is refused for a string argument too; an integer beyond 64 bits in
   an array or object given to a string argument is refused (it was rounded). The routes compile off the
   threads of the runtime. `parser::Statement` has the fields `wide` and `beyond_double`, one entry for each argument.
+- `seqgen`, `prm-write` and `prm-decode` refuse an output that is the file they read (the default output of
+  an input that has its extension already, the input named again, a link to it), as `dp decode` does; the
+  input was replaced by the output.
 - `fprime-gk command-send`, `commands`, `events`, `channels`, `send-raw`, `file-uplink`, `files`.
 - `fprime-gk commands`, `events --list`, `channels --list` and a `command-send` of an unknown name read each
   definition of the dictionary once: with 30,000 commands they took 24 s.

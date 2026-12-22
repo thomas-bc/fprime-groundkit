@@ -61,6 +61,21 @@ pub fn read_file(path: &Path) -> std::result::Result<Vec<u8>, String> {
     std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))
 }
 
+/// Whether writing `output` would write the file `input`: one path, a link to it, or a hard link.
+pub fn same_file(output: &Path, input: &Path) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        if let (Ok(output), Ok(input)) = (std::fs::metadata(output), std::fs::metadata(input)) {
+            return (output.dev(), output.ino()) == (input.dev(), input.ino());
+        }
+    }
+    match (std::fs::canonicalize(output), std::fs::canonicalize(input)) {
+        (Ok(output), Ok(input)) => output == input,
+        _ => false,
+    }
+}
+
 /// The JSON of a dictionary file for the offline tools. The sections a full dictionary has
 /// and these tools do not use may be absent.
 pub fn read_dictionary_json(path: &Path) -> std::result::Result<serde_json::Value, String> {

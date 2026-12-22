@@ -348,6 +348,14 @@ impl Subcommand for SeqgenCommand {
             Some(output) => PathBuf::from(output),
             None => input.with_extension("bin"),
         };
+        if groundkit_core::offline::same_file(&output, &input) {
+            groundkit_core::out!(
+                "{} is not compiled: the output {} is the same file; name another output",
+                input.display(),
+                output.display()
+            );
+            return Ok(ExitCode::FAILURE);
+        }
         let dictionary = dictionary_path(env)?;
         let result = compile_file(&input, &dictionary, timebase, args.get_flag("all-errors"));
         let binary = match result {

@@ -89,6 +89,8 @@ Stricter than the Python tools:
   64 bits: its JSON text would hold the integer rounded (`fprime-seqgen` keeps the digits).
 - `dp decode` checks the data checksum before it reads the records, and refuses an output that is the
   product it reads, which `fprime-dp` replaces by its JSON.
+- `seqgen`, `prm-write` and `prm-decode` refuse an output that is the file they read, which the Python
+  tools replace by their output.
 
 Output that differs:
 

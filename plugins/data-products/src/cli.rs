@@ -123,21 +123,6 @@ fn resolved(path: &str) -> PathBuf {
     }
 }
 
-/// Whether writing `output` would write the file `input`: one path, a link to it, or a hard link.
-fn same_file(output: &str, input: &str) -> bool {
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::MetadataExt;
-        if let (Ok(output), Ok(input)) = (std::fs::metadata(output), std::fs::metadata(input)) {
-            return (output.dev(), output.ino()) == (input.dev(), input.ino());
-        }
-    }
-    match (std::fs::canonicalize(output), std::fs::canonicalize(input)) {
-        (Ok(output), Ok(input)) => output == input,
-        _ => false,
-    }
-}
-
 /// The start and end of the first `Dp_<digits>_` in `stem`, and the digits.
 fn container_id_in(stem: &str) -> Option<(usize, usize, &str)> {
     stem.match_indices("Dp_").find_map(|(start, _)| {
@@ -248,7 +233,7 @@ fn run_decode(args: &ArgMatches, dictionary: &str, max_bytes: u64) -> std::resul
             failures += 1;
             continue;
         }
-        if same_file(&output, bin_file) {
+        if groundkit_core::offline::same_file(Path::new(&output), Path::new(bin_file)) {
             groundkit_core::err!(
                 "Error: {bin_file} is not decoded: the output {output} is the same file; name another with --output"
             );
