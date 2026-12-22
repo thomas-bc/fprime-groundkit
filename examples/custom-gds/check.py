@@ -224,9 +224,10 @@ for where, sent in (("handler", signal.SIGTERM), ("route", signal.SIGINT), ("dec
         if pid_file.exists():
             subprocess.run(["kill", "-9", pid_file.read_text().strip()], capture_output=True)
     # It ended by itself: by the ordinary stop when the runtime could still run it (0), else by the limit (1),
-    # which is then not before its time. A loaded machine may take seconds more to end the process.
+    # which is then not before its time; 2 s over the 5 s of the requirement for a loaded machine to end the
+    # process.
     forced = gds.returncode == 1
-    assert gds.returncode in (0, 1) and took >= (STOP_WITHIN if forced else 0) and took < STOP_WITHIN + 10, \
+    assert gds.returncode in (0, 1) and took >= (STOP_WITHIN if forced else 0) and took < STOP_WITHIN + 2, \
         f"blocking {where}: the GDS ended {took:.1f} s after the signal with {gds.returncode}"
     assert stopped
     step(f"plugin code blocking in a {where}: the GDS ended {took:.1f} s after {sent.name}{" (forced)" if forced else ""}; the application was stopped")
