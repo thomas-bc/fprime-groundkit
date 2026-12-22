@@ -49,6 +49,9 @@ First version.
 - `fprime-gk command-send`, `commands`, `events`, `channels`, `send-raw`, `file-uplink`, `files`.
 - `fprime-gk command-send --wait [seconds]` waits for the completion or error event of the command and exits
   0 or 1 by it. The event names the opcode only, so sends of one command are answered in order. A name that is not known lists first the one command it is the end of.
+- `events --history` and `channels --history` print the stored history while they read it, in memory that
+  does not grow with it. The order is that of the flight times within 1000 items: an item that arrived after
+  more than 1000 printable items of later flight times is printed after them (it was printed in its place).
 - `-d` is the short form of `--dictionary` on every subcommand that takes a dictionary.
 - `fprime-gk repl` and `fprime-gk tui`.
 - `fprime-gk seqgen`, `prm-write`, `prm-decode`, `merge-dictionary`, `dp decode`, `dp validate`.
