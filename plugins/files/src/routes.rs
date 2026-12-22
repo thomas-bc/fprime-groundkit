@@ -209,9 +209,9 @@ async fn upload(
     Query(upload): Query<Upload>,
     body: Body,
 ) -> Result<Json<Value>, ApiError> {
-    let announced = body.size_hint().lower();
+    let (announced, whole) = (body.size_hint().lower(), body.size_hint().exact());
     let mut content = body.into_data_stream();
-    let answer = staged(&ctx, &shared, &upload, announced, &mut content).await;
+    let answer = staged(&ctx, &shared, &upload, (announced, whole), &mut content).await;
     if answer.is_err() {
         // A client sends the whole file before it reads the answer. Closing the connection on what it
         // still sends would give it a reset in place of the refusal, so the rest is read and dropped.
@@ -228,12 +228,13 @@ async fn upload(
     answer
 }
 
-/// Stage the `content` of an upload that announces `announced` bytes, and queue it.
+/// Stage the `content` of an upload that announces `announced` bytes at least, `whole` when it announces its
+/// size, and queue it.
 async fn staged(
     ctx: &Context,
     shared: &Arc<Shared>,
     upload: &Upload,
-    announced: u64,
+    (announced, whole): (u64, Option<u64>),
     content: &mut BodyDataStream,
 ) -> Result<Json<Value>, ApiError> {
     transfers(ctx)?;
@@ -250,6 +251,21 @@ async fn staged(
         )
     };
     let mut transfer = upload.validated(&options, &directory, fits).map_err(invalid)?;
+    // A list of packets that names one the file does not have: with the size the request announces, and
+    // again with the size that arrived.
+    let chunk = transfer.chunk.unwrap_or(options.chunk);
+    let beyond = |packets: &Option<Vec<u64>>, size: u64| {
+        let count = size.div_ceil(chunk as u64);
+        match packets.iter().flatten().find(|number| **number > count) {
+            Some(number) => Err(invalid(format!(
+                "packets: packet {number} is beyond the end of the file: {size} bytes are {count} data packets of {chunk} bytes"
+            ))),
+            None => Ok(()),
+        }
+    };
+    if let Some(size) = whole {
+        beyond(&transfer.packets, size)?;
+    }
     // Before the content is read, with the size the request announces if it does, and again with its
     // size as it arrives.
     if announced > options.max_upload as u64 {
@@ -274,6 +290,7 @@ async fn staged(
         file.write_all(&part).await.map_err(failed)?;
     }
     file.flush().await.map_err(failed)?;
+    beyond(&transfer.packets, staging.bytes)?;
     transfer.size = staging.bytes;
     staging.queue(&transfer, options.max_upload)?;
     publish(ctx, transfer.record(KIND_UPLINK)).await;

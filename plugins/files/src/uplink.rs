@@ -484,8 +484,8 @@ impl UplinkHandler {
         let cooldown = transfer.cooldown.unwrap_or(self.options.cooldown);
         let mut chunk = vec![0; size];
         // With a list of packets (`Select Packets`): packet `n` is the
-        // chunk at `(n - 1) * chunk size`; the file ends after the last of the list, or at the first one that
-        // lies beyond the end of the file.
+        // chunk at `(n - 1) * chunk size`; the file ends after the last of the list. The route refuses a list
+        // that names a packet beyond the end of the file; one that came here all the same ends the file there.
         let mut listed = transfer.packets.as_ref().map(|list| list.iter());
         let mut sent = 0u64;
         let shared = self.shared.clone();
