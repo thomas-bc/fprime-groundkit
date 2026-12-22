@@ -85,6 +85,7 @@ fprime-gk command-send Ref.cmdSeq.CS_RUN --arguments demo-fsw.bin BLOCK --wait  
 
 `command-send` alone does not wait: exit 0 means the command was written to the link. The flight software
 answers with the events `OpCodeCompleted` or `OpCodeError` of its command dispatcher, within a second or so.
+`InvalidCommand` instead: it has no command of that opcode, the dictionary given to the GDS is not its own.
 
 ```sh
 fprime-gk command-send CdhCore.cmdDisp.CMD_NO_OP --wait        # prints that event; exit 0 completed, 1 error or nothing in 10 s

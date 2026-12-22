@@ -111,6 +111,45 @@ def test_a_wait_takes_the_outcome_of_its_send_among_sends_of_the_same_command(gr
         gds.stop()
 
 
+def test_a_wait_ends_on_the_opcode_the_flight_software_does_not_know(groundkit_bin, out):
+    """A dictionary whose opcodes are not those of the flight software: the dispatcher answers `InvalidCommand`
+    and neither `OpCodeCompleted` nor `OpCodeError`. The wait prints it and fails, well before its time."""
+    dictionary = json.loads((Path(__file__).resolve().parents[1] / "data/dictionary.json").read_text())
+    opcode = {"name": "opcode", "type": {"name": "U32", "kind": "integer", "size": 32, "signed": False}, "ref": False}
+    dictionary["events"].append({"name": "T.d.InvalidCommand", "severity": "WARNING_HI", "formalParams": [opcode],
+                                 "id": 0x303, "format": "Invalid opcode {} received"})
+    Path(out, "dictionary.json").write_text(json.dumps(dictionary))
+
+    def event(ident, value):
+        packet = struct.pack(">HIHBII", 2, ident, 2, 0, 100, 0) + struct.pack(">I", value)
+        head = struct.pack(">II", 0xDEADBEEF, len(packet)) + packet
+        return head + struct.pack(">I", zlib.crc32(head))
+
+    def link_is_up():
+        try:
+            return gds.send("T.c.NO_OP")
+        except Exception:
+            return None
+
+    gds = Gds(groundkit_bin, out, "--framing", "fprime", dictionary=f"{out}/dictionary.json")
+    link = socket.create_connection(("127.0.0.1", gds.link_port))
+    try:
+        wait_for("the link", link_is_up)
+        link.sendall(event(0x303, 0x100))  # the send that found the link up is answered
+        wait_for("its answer", lambda: gds.records(EVENT))
+        command = [gds.binary, "command-send", "--url", gds.url, "T.c.NO_OP", "--wait", "30", "--json"]
+        waiting = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, cwd=out)
+        wait_for("the send", lambda: len([r for r in gds.records(COMMAND) if r["body"]["outcome"] == "sent"]) == 2)
+        # Of another opcode: not the answer.
+        link.sendall(event(0x303, 0x101) + event(0x303, 0x100))
+        printed, errors = waiting.communicate(timeout=20)
+        answer = json.loads(printed)["body"]
+        assert waiting.returncode == 1 and answer["name"] == "T.d.InvalidCommand" and answer["args"]["opcode"] == 0x100, (printed, errors)
+    finally:
+        link.close()
+        gds.stop()
+
+
 def test_listings_and_time_outs(gds):
     assert "CdhCore.cmdDisp.NoOpReceived" in gds.cli("events", "--list").stdout
     assert "CdhCore.cmdDisp.CommandsDispatched" in gds.cli("channels", "--list").stdout
