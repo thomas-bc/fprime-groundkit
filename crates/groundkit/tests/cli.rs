@@ -215,9 +215,7 @@ fn the_fprime_gds_yml_of_a_project_is_named_as_not_read_with_the_options_that_do
     assert_eq!(stderr, format!("{first} --framing fprime\n"));
 
     // `run` says it as `check` does, before anything is started.
-    // On a free port: the default one is taken on a machine where a GDS runs, and here, by this test or by
-    // another program, for as long as this start lasts.
-    let _default_port = std::net::TcpListener::bind("127.0.0.1:5000");
+    // On a free port: the default one is taken on a machine where a GDS runs.
     let run = ["run", "--bind", "127.0.0.1:0", "--deployment", ".", "--no-app", "--comm", "none-such"];
     let (output, _, stderr) = fprime_gk(&run, &dir);
     assert!(!output.status.success() && stderr.starts_with(&first) && stderr.contains("unknown adapter"), "{stderr}");
@@ -315,7 +313,8 @@ fn a_refused_value_of_a_plugin_option_is_shown_as_the_file_holds_it() {
     ] {
         std::fs::write(dir.join("fprime-gk.toml"), table).unwrap();
         for subcommand in ["check", "run"] {
-            let (output, _, stderr) = fprime_gk(&[subcommand, "--dictionary", DICTIONARY], &dir);
+            let (output, _, stderr) =
+                fprime_gk(&[subcommand, "--dictionary", DICTIONARY, "--bind", "127.0.0.1:0"], &dir);
             assert_eq!(output.status.code(), Some(1), "{table}: {stderr}");
             assert!(
                 stderr.contains(said) && !stderr.contains("null") && !stderr.contains("toml_private"),
