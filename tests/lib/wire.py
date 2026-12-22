@@ -8,14 +8,19 @@ import zlib
 
 START_WORD = bytes.fromhex("deadbeef")
 FILE_PACKET = 3
+IDLE_APID, EVENT_PACKET = 0x7FF, b"\x00\x02"
 
 
 class Proxy:
-    """Sits between Ref (a TCP client) and a GDS (a TCP server) and keeps the bytes of both directions."""
+    """Sits between Ref (a TCP client) and a GDS (a TCP server) and keeps the bytes of both directions.
 
-    def __init__(self, gds_port):
-        self.downlink, self.uplink = bytearray(), bytearray()
-        self.gds_port = gds_port
+    `link(data)` stands for a link that is not a clean one: it is given each piece Ref wrote and returns the
+    pieces the GDS gets, each sent on its own. `downlink` is what Ref wrote, `delivered` what the GDS got.
+    """
+
+    def __init__(self, gds_port, link=None):
+        self.downlink, self.uplink, self.delivered = bytearray(), bytearray(), bytearray()
+        self.gds_port, self.link = gds_port, link
         self.server = socket.create_server(("127.0.0.1", 0))
         self.port = self.server.getsockname()[1]
         # Set once Ref has closed its side and every byte it wrote was passed on.
@@ -25,17 +30,21 @@ class Proxy:
     def _run(self):
         ref, _ = self.server.accept()
         gds = socket.create_connection(("127.0.0.1", self.gds_port))
+        # Each piece leaves as it is given: the GDS reads the pieces, not what the system would gather.
+        gds.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
         threading.Thread(target=self._pump, args=(gds, ref, self.uplink), daemon=True).start()
-        self._pump(ref, gds, self.downlink)
+        self._pump(ref, gds, self.downlink, self.link)
         gds.close()
         self.ended.set()
 
-    @staticmethod
-    def _pump(source, sink, log):
+    def _pump(self, source, sink, log, link=None):
         try:
             while data := source.recv(4096):
                 log.extend(data)
-                sink.sendall(data)
+                for piece in link(data) if link else [data]:
+                    sink.sendall(piece)
+                    if link:
+                        self.delivered.extend(piece)
         except OSError:
             pass
 
@@ -106,6 +115,29 @@ def packets(stream):
         found.append(bytes(stream[at + 8:end]))
         at = end + 4
     return found
+
+
+def downlink_packets(stream, framing, frame_size=1024):
+    """The F Prime packets of a downlink stream that nothing damaged, in order, whatever the framing."""
+    if framing != "ccsds":
+        return packets(whole_frames(stream, framing))
+    found = []
+    for frame in frames(stream, "ccsds", frame_size):
+        # Primary header (6 bytes), space packets up to the idle packet, CRC-16.
+        at, end = 6, frame_size - 2
+        while at + 6 <= end:
+            apid = int.from_bytes(frame[at:at + 2], "big") & 0x7FF
+            size = int.from_bytes(frame[at + 4:at + 6], "big") + 1
+            if apid == IDLE_APID:
+                break
+            found.append(bytes(frame[at + 6:at + 6 + size]))
+            at += 6 + size
+    return found
+
+
+def event_ids(stream, framing, frame_size=1024):
+    """The identifiers of the event packets of a downlink stream, in order."""
+    return [int.from_bytes(p[2:6], "big") for p in downlink_packets(stream, framing, frame_size) if p[:2] == EVENT_PACKET]
 
 
 def uplink_packets(stream, framing, scid):

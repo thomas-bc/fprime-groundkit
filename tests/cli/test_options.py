@@ -43,7 +43,7 @@ VALID = {
 }
 
 
-def test_check_and_run_refuse_the_same_option_values(groundkit_bin, dictionary, out):
+def test_check_and_run_refuse_the_same_option_values(groundkit_bin, dictionary_kept, out):
     usage = subprocess.run([groundkit_bin, "run", "--help"], capture_output=True, text=True, check=True).stdout
     options = re.findall(r"^\s+--([a-z0-9-]+)", usage, re.M)
     # The plugin options are those after the options of fprime-gk itself, which end with --bind.
@@ -52,7 +52,7 @@ def test_check_and_run_refuse_the_same_option_values(groundkit_bin, dictionary, 
     assert sorted(plugin) == sorted(INVALID) == sorted(VALID), \
         f"plugin options and this table differ: {sorted(set(plugin) ^ set(INVALID) | set(plugin) ^ set(VALID))}"
 
-    common = ["--dictionary", dictionary, "--bind", f"127.0.0.1:{free_port()}", "--comm-tcp-address", "127.0.0.1:0"]
+    common = ["--dictionary", dictionary_kept, "--bind", f"127.0.0.1:{free_port()}", "--comm-tcp-address", "127.0.0.1:0"]
 
     def run(subcommand, option, value, logs):
         command = [groundkit_bin, subcommand, *(common[:4] if option == "comm-tcp-address" else common), "--logs", logs]

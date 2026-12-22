@@ -13,7 +13,13 @@ from lib.process import start, stop, wait_for
 from transfers import content, read, upload, uplink, write
 
 SIZE = 30_000
-HOLD = 0.03
+# The seconds between two packets, five times those of the GDS as it is given (0.01). Nothing tells the ground
+# that the queue of Ref is full, so the pause is all that keeps it from overflowing: Ref stopped for 0.15 s
+# during an upload at 0.01 (`kill -STOP`, or a machine that gives it no time, as one that runs the checks
+# may) gets the packets of that time at once and ends on the assert. At 0.05 it takes 0.5 s.
+SLOW = ["--files-cooldown", "0.05"]
+# Three packets at once, as with the pause and the delay these checks had before (0.01 and 0.03).
+HOLD = 0.15
 
 
 def relay_to(gds_port):
@@ -73,13 +79,13 @@ def once(groundkit_bin, ref_bin, dictionary, out, relay, options=(), size=SIZE):
 
 
 def test_a_file_arrives_whole_twenty_times_half_of_them_through_a_relay(groundkit_bin, ref_bin, dictionary, out):
-    runs = [once(groundkit_bin, ref_bin, dictionary, f"{out}/{n}", n % 2 == 0) for n in range(20)]
+    runs = [once(groundkit_bin, ref_bin, dictionary, f"{out}/{n}", n % 2 == 0, SLOW) for n in range(20)]
     bad = [(n, run) for n, run in enumerate(runs) if run["crashed"] or not run["equal"] or run["state"] != "finished"]
     assert not bad, f"{len(bad)} of {len(runs)} uploads went wrong: {bad}"
 
 
 def test_a_larger_file_is_sent_at_once_without_a_resume(groundkit_bin, ref_bin, dictionary, out):
-    runs = [once(groundkit_bin, ref_bin, dictionary, f"{out}/{n}", n % 2 == 0, size=100_003) for n in range(3)]
+    runs = [once(groundkit_bin, ref_bin, dictionary, f"{out}/{n}", n % 2 == 0, SLOW, size=100_003) for n in range(3)]
     bad = [run for run in runs if run["crashed"] or not run["equal"] or run["state"] != "finished"]
     assert not bad, f"100003-byte uploads went wrong: {bad}"
 

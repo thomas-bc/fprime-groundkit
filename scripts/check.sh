@@ -9,8 +9,9 @@
 #
 # Usage: scripts/check.sh [fast] [ref] [compare]        (no level: all three)
 #
-# `ref` and `compare` need F Prime at the revision of scripts/fprime.rev. Without FPRIME it is fetched
-# into target/fprime with its tools (scripts/fprime.sh); FPRIME names another checkout that has its
+# `ref` and `compare` need F Prime: the branch scripts/fprime.rev names (devel of nasa/fprime), as it is now.
+# Without FPRIME it is fetched into target/fprime with its tools (scripts/fprime.sh), and fetched again when
+# the branch has moved; FPRIME names another checkout that has its
 # virtual environment in fprime-venv. Ref is built from copies of the checkout, once per revision: as
 # it is (CCSDS framing, under target/ref-ccsds) and with F Prime framing (under target/ref).
 #
@@ -41,12 +42,17 @@ test_tools() {
     fi
 }
 
+# The Chromium the checks of the page run in, fetched once; what the fetch says is shown when it fails.
+chromium() {
+    "$tools/bin/playwright" install chromium > "$out/chromium.log" 2>&1 || { cat "$out/chromium.log"; exit 1; }
+}
+
 # The checks of one level, in parallel: each has its own ports and its own directory under target/check.
 run_tests() {
     "$tools/bin/python" -m pytest -c tests/pytest.ini -q -n "${CHECK_JOBS:-auto}" -m "$1" tests
 }
 
-# F Prime at the pinned revision, and Ref built from it with each framing.
+# F Prime, and Ref built from it with each framing.
 flight_software() {
     [ -n "${ref:-}" ] && return
     if [ -z "${FPRIME:-}" ]; then
@@ -56,9 +62,6 @@ flight_software() {
     export FPRIME
     venv=${FPRIME_VENV:-$FPRIME/fprime-venv}
     revision=$(git -C "$FPRIME" rev-parse HEAD)
-    if [ "$revision" != "$(cat scripts/fprime.rev)" ]; then
-        echo "  note: $FPRIME is at $revision, the checks are made against $(cat scripts/fprime.rev) (scripts/fprime.rev)"
-    fi
     echo "== Ref of F Prime $revision, as it is (CCSDS framing) and with F Prime framing"
     PATH="$venv/bin:$PATH" scripts/build-ref.sh "$FPRIME" target/ref-ccsds ccsds
     PATH="$venv/bin:$PATH" scripts/build-ref.sh "$FPRIME" target/ref fprime
@@ -92,7 +95,7 @@ fast() {
     cargo test --locked -p groundkit-data-products --test robustness --quiet
     echo "  ok: data-products robustness test"
     cargo build --locked --workspace --quiet
-    "$tools/bin/playwright" install chromium >/dev/null
+    chromium
     FPRIME_GK=$fprime_gk PYTHONPATH=python "$tools/bin/python" -m pytest -q -p no:cacheprovider --rootdir python python/tests/unit
     python3 examples/custom-gds/check.py target/debug tests/data/dictionary.json "$PWD/$out/example"
     run_tests fast
@@ -102,17 +105,8 @@ fast() {
 
 ref() {
     flight_software
-    # The `fast` checks read the dictionary kept in the tree: it is the one of this Ref.
-    # (But for the versions in its metadata, which are of the checkout a build is made in.)
-    python3 - fixtures/dictionary/RefTopologyDictionary.json "$ref/dict/RefTopologyDictionary.json" <<'EOF'
-import json, sys
-kept, built = (json.load(open(path)) for path in sys.argv[1:])
-for dictionary in (kept, built):
-    del dictionary["metadata"]["projectVersion"], dictionary["metadata"]["frameworkVersion"]
-sys.exit(0 if kept == built else f"{sys.argv[1]} is not the dictionary of Ref at scripts/fprime.rev: copy {sys.argv[2]} there")
-EOF
     cargo build --locked --workspace --quiet
-    "$tools/bin/playwright" install chromium >/dev/null
+    chromium
     run_tests ref
 }
 

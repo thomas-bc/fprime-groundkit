@@ -46,6 +46,11 @@ for the tests of the page that need no flight software; `ref` and
 `FPRIME=<checkout>` names one that has its virtual environment in `fprime-venv`. The script fails when a check
 leaves a file in the tree or a process running.
 
+The workflow (`.github/workflows/check.yml`) runs `fast`, `ref` and a build with the oldest supported toolchain
+on every pull request and every push to `main`. Each night, and on request, it runs `compare` and `deep`: the
+property test of the framing layers with a hundred thousand cases instead of 256
+(`PROPTEST_CASES=100000 cargo test --locked --release -p groundkit --test hostile`).
+
 `cargo deny check` is part of `scripts/check.sh fast` and of nothing else: it reads the advisory database from
 the network, which `cargo test` must not need. `fast` also writes the licence texts of the crates with
 `cargo about` and fails when [THIRD_PARTY_RUST.txt](THIRD_PARTY_RUST.txt) is not that file
@@ -70,8 +75,8 @@ following; compare each with upstream at each release:
 
 - the vendored JavaScript ([THIRD_PARTY.md](THIRD_PARTY.md));
 - `cargo-deny` and `cargo-about`, whose versions are in `.github/workflows/check.yml` and above;
-- the F Prime revision the checks build `Ref` from (`scripts/fprime.rev`), and its `requirements.txt`, which
-  `scripts/fprime.sh` installs without hashes.
+- the `requirements.txt` of F Prime, which `scripts/fprime.sh` installs without hashes. F Prime itself is not
+  pinned: the checks build `Ref` from the `devel` branch of `nasa/fprime` (`scripts/fprime.rev`).
 
 `fast` also runs `scripts/check-manifests.py` (every dependency is declared in `[workspace.dependencies]`, a
 plugin depends on no other plugin) and `scripts/check-docs.py`: each Rust block of

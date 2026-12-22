@@ -265,10 +265,10 @@ def test_a_link_lost_during_an_uplink_fails_it_and_pauses_the_queue(groundkit_bi
         gds.healthy()
 
 
-def test_an_uplink_the_flight_side_does_not_read_fails_and_the_next_file_is_kept(groundkit_bin, dictionary, out):
+def test_an_uplink_the_flight_side_does_not_read_fails_and_the_next_file_is_kept(groundkit_bin, dictionary_kept, out):
     """FIL-5, with a flight side that connects and never reads: its buffers fill, there is no progress."""
     gds = Gds(groundkit_bin, out, "--framing", "fprime", "--files-directory", f"{out}/store", "--files-timeout", "1.5",
-              "--files-cooldown", "0", dictionary=dictionary)
+              "--files-cooldown", "0", dictionary=dictionary_kept)
     try:
         flight_side = wait_for("the link", lambda: socket.create_connection(("127.0.0.1", gds.link_port)))
         wait_for("the link state", lambda: gds.client.get("files/uplink")["link"] == "connected")

@@ -2,15 +2,18 @@
 # F Prime at the revision the checks are made against (scripts/fprime.rev), with its tools.
 #
 # Usage: fprime.sh [directory]     (default: target/fprime)
-# Clones the revision with its submodules and installs requirements.txt (fprime-util, and
-# fprime-gds for the comparison) in <directory>/fprime-venv. Does nothing when the directory
-# already holds that revision. The revision is one of nasa/fprime;
+# scripts/fprime.rev names a branch of nasa/fprime (devel) or a commit. Clones what it names now, with its
+# submodules, and installs requirements.txt (fprime-util, and fprime-gds for the comparison) in
+# <directory>/fprime-venv. Does nothing when the directory already holds that commit.
 # FPRIME_REPOSITORY names another clone source (a fork, a local checkout).
 set -euo pipefail
 cd "$(dirname "$0")/.."
-rev=$(cat scripts/fprime.rev)
 dir=${1:-target/fprime}
 repository=${FPRIME_REPOSITORY:-https://github.com/nasa/fprime}
+rev=$(cat scripts/fprime.rev)
+# The commit a branch is at; a commit is not a name the repository lists, and is taken as written.
+commit=$(git ls-remote "$repository" "refs/heads/$rev" | cut -f1)
+rev=${commit:-$rev}
 
 if [ "$(git -C "$dir" rev-parse HEAD 2>/dev/null)" != "$rev" ]; then
     rm -rf "$dir"
