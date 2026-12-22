@@ -3,7 +3,6 @@ use groundkit_core::{
     Error, Filter, KindSpec, NewRecord, Query, Record, Records, RunInfo, Status, Storage, StorageConfig, Timestamp,
 };
 use groundkit_storage_sqlite::SqliteStorage;
-use std::path::PathBuf;
 use std::sync::Arc;
 
 fn make() -> Arc<dyn Storage> {
