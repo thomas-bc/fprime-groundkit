@@ -174,7 +174,7 @@ fn log_is_absent(path: &Path) -> bool {
     let mut header = [0u8; 20];
     let in_wal_mode =
         std::fs::File::open(path).and_then(|mut file| file.read_exact(&mut header)).is_ok() && header[18..20] == [2, 2];
-    in_wal_mode && !PathBuf::from(format!("{}-wal", path.display())).metadata().is_ok_and(|m| m.len() > 0)
+    in_wal_mode && !has_wal(path)
 }
 
 /// The file of the database: the one given, or `gds.db` in the run's log directory (STO-3).
@@ -569,8 +569,8 @@ impl Open {
             reader.prepare("SELECT 1 FROM meta").map_err(|_| match log_is_absent(&path) {
                 true => at(&format!(
                     "not a GDS database: it holds no table, and what a GDS that was killed or still runs \
-                     has stored is in {}, which is not beside it: copy the two files together",
-                    wal.display()
+                     has stored is in {}-wal, which is not beside it: copy the two files together",
+                    path.display()
                 )),
                 false => at(&"not a GDS database"),
             })?;
