@@ -38,6 +38,7 @@ impl Plugin for P {
         let option = |name| OptionSpec { name, help: "", default: None, secret: false };
         let options = match self.0 {
             "read" => vec![option("only")],
+            "no" => vec![option("app")],
             name if name.starts_with("opt") => vec![option("shared-option")],
             _ => vec![],
         };
@@ -103,6 +104,9 @@ fn duplicate_registrations_fail_naming_both_plugins() {
     let message = conflict(P("first", nothing), P("read", nothing));
     assert!(message.starts_with("argument \"read-only\""), "{message}");
     assert!(message.contains("plugin \"core\" and plugin \"read\""), "{message}");
+    // So are the arguments of `run` and `check`.
+    let message = conflict(P("first", nothing), P("no", nothing));
+    assert_eq!(message, "argument \"no-app\" is registered by both plugin \"core\" and plugin \"no\"");
     let run: Register = |r| r.add_subcommand(Arc::new(Sub("run")));
     assert!(conflict(P("first", nothing), P("second", run)).contains("plugin \"core\" and plugin \"second\""));
     // `help` is the command line's own, and `skill` the binary's: neither reaches the parser twice.

@@ -600,3 +600,44 @@ async fn interrupted() {
     #[cfg(not(unix))]
     groundkit_core::interrupt().await;
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use groundkit_core::{Manifest, OptionSpec, Plugin};
+
+    struct Named(&'static str, &'static str);
+
+    impl Plugin for Named {
+        fn manifest(&self) -> Manifest {
+            let options = vec![OptionSpec { name: self.1, help: "", default: None, secret: false }];
+            Manifest { name: self.0, version: "0", options, ..Manifest::default() }
+        }
+        fn register(&self, _: &mut Registry) -> Result<()> {
+            Ok(())
+        }
+    }
+
+    /// `--no-app` of a plugin "no" would be the `--no-app` of `run`: given twice, the command line panics (CUS-10).
+    #[test]
+    fn no_plugin_option_can_take_the_name_of_an_option_of_the_core_or_of_run_and_check() {
+        let command = command(&Registry::new());
+        let of = |c: &Command| c.get_arguments().map(|a| a.get_id().to_string()).collect::<Vec<_>>();
+        let mut names = of(&command);
+        for subcommand in ["run", "check"] {
+            names.extend(of(command.find_subcommand(subcommand).unwrap()));
+        }
+        assert!(names.iter().any(|name| name == "no-app") && names.iter().any(|name| name == "read-only"));
+        for name in names {
+            for (at, _) in name.match_indices('-') {
+                let (plugin, option): (&'static str, &'static str) =
+                    (name[..at].to_string().leak(), name[at + 1..].to_string().leak());
+                let refused = Registry::new().register(&Named(plugin, option)).map(|_| ()).unwrap_err().to_string();
+                let said = format!(
+                    "conflict: argument \"{name}\" is registered by both plugin \"core\" and plugin \"{plugin}\""
+                );
+                assert_eq!(refused, said);
+            }
+        }
+    }
+}

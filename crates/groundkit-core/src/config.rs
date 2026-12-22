@@ -141,6 +141,15 @@ impl Config {
         toml::from_str(&text).map_err(|e| at(&syntax_error(&text, &e, registry)))
     }
 
+    /// Refuse a value of a key of the file with which no GDS works.
+    pub fn check(&self) -> Result<()> {
+        // Every commit would be over its limit: records delivered and not stored (STO-9).
+        if self.commit_timeout_ms == 0 {
+            return Err(Error::Config("commit_timeout_ms = 0: a time in milliseconds, 1 or more".into()));
+        }
+        Ok(())
+    }
+
     /// The options given for `plugin`, as given; empty when there are none.
     pub fn plugin(&self, plugin: &str) -> PluginConfig {
         self.plugins.get(plugin).cloned().unwrap_or_default()

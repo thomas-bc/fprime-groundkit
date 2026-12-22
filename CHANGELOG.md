@@ -94,6 +94,10 @@ First version.
 - The text of a channel that is an array or a structure (`display_text`, which `fprime-gk channels`, the
   REPL and the TUI print) has each member without a format string as the record has it: `[0,1]`, where it
   was `["0","1"]`. A 64-bit integer stays text, as in the value.
+- `commit_timeout_ms = 0` in the configuration file is refused at start and by `check`: it was accepted, every
+  commit was then over its limit, and records were delivered and not stored.
+- A plugin whose option has the name of an option of `run` or `check` (`--no-app` for an option `app` of a
+  plugin `no`) is refused at start as a conflict with `core`; the command line panicked.
 
 ### Page
 

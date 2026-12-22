@@ -379,6 +379,22 @@ fn mistakes_stop_startup_with_a_message() {
     }
 }
 
+/// A commit limit of 0 would put every commit over its limit: records delivered and not stored (STO-9).
+#[test]
+fn a_commit_timeout_of_zero_is_refused_by_check_and_run() {
+    let dir = scratch("commit-zero");
+    std::fs::write(dir.join("fprime-gk.toml"), "commit_timeout_ms = 0\n").unwrap();
+    for subcommand in ["check", "run"] {
+        let (output, _, stderr) = fprime_gk(&[subcommand, "--dictionary", DICTIONARY], &dir);
+        assert_eq!(output.status.code(), Some(1), "{subcommand}: {stderr}");
+        let said = "error: configuration: commit_timeout_ms = 0: a time in milliseconds, 1 or more\n";
+        assert!(stderr.ends_with(said), "{subcommand}: {stderr}");
+        assert!(!dir.join("logs").exists(), "{subcommand} left a run directory");
+    }
+    std::fs::write(dir.join("fprime-gk.toml"), "commit_timeout_ms = 1\n").unwrap();
+    assert!(fprime_gk(&["check", "--dictionary", DICTIONARY], &dir).0.status.success());
+}
+
 #[test]
 fn a_refused_option_of_run_leaves_no_run_directory() {
     let dir = scratch("refused");
