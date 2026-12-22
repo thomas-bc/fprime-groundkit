@@ -15,12 +15,40 @@ What `fprime-gk` 0.1.0 does not do. Differences from the Python GDS that are del
 - `fprime-gk run --deployment` starts one application. It does not read `settings.ini` and has no `--root`.
 - `disabled_plugins`, `framing_layers` and `[tab_order]` can be set in the configuration file only.
 - The `tcp-server` adapter keeps listening while the link is disabled.
-- A file uplink has no flow control: packets leave every `--files-cooldown` seconds (0.01) whether or not the
-  flight software has read the ones before. Flight software that stops reading for longer than its file
-  uplink queue covers (10 packets in `Ref`, so 0.1 s) gets them at once and may end on an assert, as `Ref`
-  does. A longer cooldown widens the margin.
 - A second Ctrl-C does not shorten the stop.
 - The log of the GDS itself goes to the terminal, not to a file.
+
+## Uplink bursts
+
+The uplink has no flow control. A file leaves one packet every `--files-cooldown` seconds (0.01) and a command
+when it is asked for, whether or not the flight software has read the ones before; a packet counts as sent once
+it is written to the link. What is written while the flight software or the link is held arrives at once. `Ref`
+queues 10 file packets and 10 commands and ends with an assert when one does not fit; the upload is then shown
+as failed, and the flight software has to be started again. Measured on `Ref`, on one machine:
+
+- File, `Ref` stopped during the upload: 0.05 s and 0.1 s, no assert in 6 runs each; 0.2 s,
+  `FileUplinkComponentAc.cpp:718` in 3 runs of 6.
+- Commands: 50 sent while a relay held the link 0.3 s, an assert in `CommandDispatcherComponentAc.cpp`
+  (`CmdDispatcher`) in 2 runs of 2; 20 sent, 10 run and 10 dropped with `CommandDroppedQueueOverflow`.
+- The Python GDS (cooldown 0, 87 packets per second against 100) does the same. Runs with the assert, of runs,
+  for an upload held by a relay:
+
+| GDS | Held 1 s | Held 2 s | Held 3 s |
+|---|---|---|---|
+| Python `fprime-gds` 4.4.2a3 | 1 of 3 | 4 of 4 | 0 of 1 |
+| `fprime-gk` | 1 of 2 | 2 of 4 | 1 of 1 |
+
+- A longer cooldown makes it rarer and the upload slower; 0.05 s does not remove the assert for a `Ref`
+  stopped 1 s or more. A small send buffer with a short write timeout (tried, not in `fprime-gk`) does not
+  help. Runs with the assert, of 4, for 100 kB:
+
+| `--files-cooldown` | Upload | Relay holds 0.3 s | 1 s | 3 s | `Ref` stopped 0.3 s | 1 s | 3 s |
+|---|---|---|---|---|---|---|---|
+| 0.01 | 5.5 s | 0 | 0 | 3 | 2 | 4 | 3 |
+| 0.02 | 9.5 s | 2 | 0 | 2 | 1 | 2 | 3 |
+| 0.05 | 21.5 s | 0 | 1 | 1 | 0 | 4 | 3 |
+| 0.1 | 40.5 s | 0 | 0 | 2 | 0 | 0 | 1 |
+| 0.01, send buffer 4 kB, write timeout 0.1 s | 5.5 s | 1 | 2 | 1 | 0 | 1 | 3 |
 
 ## Storage
 
