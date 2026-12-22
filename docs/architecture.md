@@ -165,8 +165,9 @@ and sends packets with `Uplink::send_packet`; a raw send is recorded as `raw.sen
 
 ## Start, stop and faults
 
-Start order: configuration and dictionary; `register` of every plugin and the conflict checks; storage open and
-a new run; handlers; the web server; the link, last; then the flight application, when one is named. Stop is the
+Start order: configuration and dictionary; `register` of every plugin and the conflict checks; the addresses of
+the web server and of the link adapter are taken; storage open and a new run; handlers; the web server; the
+link, last; then the flight application, when one is named. A start that is refused leaves no run directory. Stop is the
 reverse and ends with a storage flush. `fprime-gk check` does everything up to the conflict checks and prints what
 would start.
 
