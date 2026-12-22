@@ -8,7 +8,7 @@ class GroundkitUplink extends FilesTab {
   kind = "fprime.file.uplink";
   path = "/files/uplink";
 
-  static properties = { ...FilesTab.properties, staged: { state: true }, refused: { state: true }, notices: { state: true }, editing: { state: true }, packetError: { state: true }, cooldownError: { state: true } };
+  static properties = { ...FilesTab.properties, staged: { state: true }, refused: { state: true }, notices: { state: true }, editing: { state: true }, uploading: { state: true }, packetError: { state: true }, cooldownError: { state: true } };
 
   constructor() {
     super();
@@ -50,14 +50,24 @@ class GroundkitUplink extends FilesTab {
 
   // "Begin Uplink": every staged file goes to the queue of the GDS, which sends at once.
   async upload() {
-    const directory = this.renderRoot.querySelector("#directory").value.trim();
+    // A second press while files are being sent would post the first staged file again.
+    if (this.uploading) return;
     const cooldown = this.cooldown();
     if (cooldown === null) return;
     this.notices = [];
+    this.uploading = true;
+    try {
+      await this.uploadStaged(cooldown);
+    } finally {
+      this.uploading = false;
+    }
+  }
+
+  async uploadStaged(cooldown) {
     while (this.staged.length) {
       const file = this.staged[0].file;
-      // The destination is the name joined to the directory as typed (`uplink_destination`).
-      const query = { name: file.name, directory };
+      // The destination is the name joined to the directory its row shows (`uplink_destination`).
+      const query = { name: file.name, directory: this.staged[0].destination };
       if (cooldown !== "") query.cooldown = cooldown;
       if (this.staged[0].packets.length) query.packets = this.staged[0].packets.join(",");
       let answer;
@@ -98,7 +108,7 @@ class GroundkitUplink extends FilesTab {
         <span class="error-text" id="cooldown-error" role="alert">${this.cooldownError}</span>
         <button id="files-add" title="Select files to upload" @click=${() => this.renderRoot.querySelector("#files").click()}>Add Files</button>
         <input id="files" type="file" multiple hidden @change=${(e) => this.stage(e.target)}>
-        <button class="action" id="begin" title="Begin uplinking all uploaded files" @click=${() => this.act(() => this.upload())}>Begin Uplink</button>
+        <button class="action" id="begin" title="Begin uplinking all uploaded files" ?disabled=${this.uploading} @click=${() => this.act(() => this.upload())}>Begin Uplink</button>
         ${data.paused
           ? html`<button id="unpause" title="Resume file uplink" ?disabled=${data.link !== "connected"} @click=${post("/resume")}>Unpause</button>`
           : html`<button id="pause" title="Pause file uplink" @click=${post("/pause")}>Pause</button>`}
@@ -106,7 +116,7 @@ class GroundkitUplink extends FilesTab {
       </div>
       <div class="toolbar">
         <span>Queue: <strong>${data.paused ? "paused" : "running"}</strong>, link: ${data.link}</span>
-        <span class="error-text" role="alert">${this.error}</span>
+        <span class="error-text" role="alert">${this.error || this.readError}</span>
       </div>
       ${(this.notices || []).map((notice) => html`<p class="note uplink-notice">${notice}</p>`)}
       ${this.refused.map((item, n) => html`<p class="error-text uplink-refused">REFUSED, not uplinked: ${item.name}: ${item.reason}
