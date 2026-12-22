@@ -136,6 +136,12 @@ no overflow, and where it drops them was not found.
   next bytes of the link are written, not before: an idle GDS goes on saying `ok`. Only the database file itself
   is watched, not the `-wal` and `-shm` files beside it. On a system without device and file numbers (not
   Unix), a file replaced by another under the same name is not noticed.
+- A database or a write-ahead log made shorter during a run is noticed at the next record, and damage that
+  only SQLite sees (bytes written over in place) at the next read and then the next record: until then the
+  status says `ok`. What the database held is not repaired, and a clean stop does not make it readable.
+  A program that makes these files shorter for a good reason during a run (`VACUUM`,
+  `PRAGMA wal_checkpoint(TRUNCATE)` from another connection) ends storage for that run in the same way.
+  `gds.db-shm` emptied during a run ends the GDS (a bus error in SQLite's mapped file).
 - Sequence numbers cannot be reserved in a database that has failed. At least 500,000,000,000 are reserved
   before (500 days at 10,000 records a second). When one failure lasts for more records than that, up to the
   end of the GDS, the next run on the database uses their numbers again; a warning in the status and the log

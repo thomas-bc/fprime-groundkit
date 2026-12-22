@@ -513,6 +513,92 @@ async fn a_database_no_longer_at_its_path_takes_no_record() {
     storage.close().await.unwrap();
 }
 
+/// SQLite writes on without an error to a database or a write-ahead log that someone emptied, and what is
+/// stored then cannot be read (STO-9): the next commit is refused, and so is every read and commit after it.
+#[tokio::test]
+async fn a_database_or_a_log_made_shorter_takes_no_record_and_is_not_read_again() {
+    for emptied in ["gds.db", "gds.db-wal"] {
+        let dir = tempfile::tempdir().unwrap();
+        // A run of an earlier GDS, as with `--database`: the file holds it once that GDS has stopped.
+        let storage = make();
+        let run = storage.open(&config(&dir)).await.unwrap();
+        storage.append(&[record(run.first_seq, run.run)]).await.unwrap();
+        storage.close().await.unwrap();
+
+        let storage = make();
+        let run = storage.open(&config(&dir)).await.unwrap();
+        storage.append(&[record(run.first_seq, run.run)]).await.unwrap();
+        let all = Query { limit: 10, all_runs: true, ..Default::default() };
+        assert_eq!(storage.query(&all).await.unwrap().records.len(), 2);
+
+        let file = dir.path().join(emptied);
+        std::fs::OpenOptions::new().write(true).open(&file).unwrap().set_len(0).unwrap();
+        let refused = |said: Error| {
+            assert!(matches!(said, Error::Storage(_)), "{said:?}");
+            let said = said.to_string();
+            assert!(said.contains(file.to_str().unwrap()) && said.contains("made shorter"), "{said}");
+        };
+        refused(storage.append(&[record(run.first_seq + 1, run.run)]).await.expect_err("a commit"));
+        refused(storage.append(&[record(run.first_seq + 2, run.run)]).await.expect_err("a later commit"));
+        refused(storage.query(&all).await.expect_err("a query"));
+        refused(storage.latest(&all).await.expect_err("the latest"));
+        refused(storage.runs().await.expect_err("the runs"));
+        let _ = storage.close().await;
+    }
+}
+
+/// SQLite moves the write-ahead log into the database many times in a long run, and starts the log again
+/// from its beginning: neither file is made shorter by it, and no commit is refused.
+#[tokio::test]
+async fn a_run_long_enough_for_the_log_to_be_moved_into_the_database_is_stored_whole() {
+    let dir = tempfile::tempdir().unwrap();
+    let storage = make();
+    let run = storage.open(&config(&dir)).await.unwrap();
+    let size = |name: &str| std::fs::metadata(dir.path().join(name)).unwrap().len();
+    let (mut seq, mut moved) = (run.first_seq, 0);
+    // A commit a record, as a slow link gives: the log grows by pages, not by records.
+    while moved < 3 {
+        let before = size("gds.db");
+        storage.append(&[record(seq, run.run)]).await.unwrap();
+        seq += 1;
+        moved += usize::from(size("gds.db") > before);
+        assert!(seq < run.first_seq + 20_000, "the log was never moved into the database");
+    }
+    let all = Query { limit: 1, ..Default::default() };
+    assert_eq!(storage.query(&all).await.unwrap().records.len(), 1);
+    storage.append(&[record(seq, run.run)]).await.unwrap();
+    storage.close().await.unwrap();
+}
+
+/// A read that SQLite refuses because the file is not a database any more is the failure of storage, not
+/// of that request alone: the commits after it are refused, and the records are delivered unstored.
+#[tokio::test]
+async fn a_read_that_finds_the_database_damaged_fails_the_commits_after_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let storage = make();
+    let run = storage.open(&config(&dir)).await.unwrap();
+    let records: Vec<Record> = (0..2000).map(|n| record(run.first_seq + n, run.run)).collect();
+    storage.append(&records).await.unwrap();
+    storage.close().await.unwrap();
+
+    let storage = make();
+    let run = storage.open(&config(&dir)).await.unwrap();
+    // Written over, at the same length: no file is shorter.
+    let file = dir.path().join("gds.db");
+    let length = std::fs::metadata(&file).unwrap().len() as usize;
+    let mut database = std::fs::OpenOptions::new().write(true).open(&file).unwrap();
+    std::io::Write::write_all(&mut database, &vec![0x5a; length]).unwrap();
+    drop(database);
+
+    let all = Query { limit: 10, all_runs: true, ..Default::default() };
+    let said = storage.query(&all).await.expect_err("a query of a file written over").to_string();
+    assert!(said.contains("sqlite: ") && said.contains("is damaged"), "{said}");
+    let next = storage.append(&[record(run.first_seq, run.run)]).await.expect_err("a commit after it");
+    assert_eq!(next.to_string(), said);
+    assert_eq!(storage.query(&all).await.expect_err("a later query").to_string(), said);
+    let _ = storage.close().await;
+}
+
 /// The write-ahead log of a database that is no longer at its path would be applied, by the next program to
 /// open it, to whatever database was put there: it is renamed, and the database put there keeps its records.
 #[tokio::test]

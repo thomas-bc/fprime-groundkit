@@ -192,6 +192,7 @@ A request that fails answers with its HTTP status and
 | 503 | `link_down` | Nothing is connected |
 | 503 | `stopped` | An upload that ends while the GDS stops: the file is not queued |
 | 504 | `not_sent_in_time` | The command could not be written to the link within its deadline: it is dropped, not sent later |
+| 503 | `storage_failed` | Storage refused the read (a damaged database, a disk error): `message` is what it said. `GET /stream` without `after_seq` reads nothing stored and is not refused |
 | 503 | `too_many_streams` | `GET /stream` while 128 streams are open |
 | 500 | `internal` | A fault of the GDS; the handler that failed is reported as a problem |
 

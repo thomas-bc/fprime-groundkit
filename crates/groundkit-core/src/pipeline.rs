@@ -438,6 +438,11 @@ impl Records {
         Ok(q)
     }
 
+    /// Whether `q` is one this GDS answers (its kinds exist), without reading storage.
+    pub fn check(&self, q: Query) -> Result<()> {
+        self.checked(q).map(|_| ())
+    }
+
     /// One page of history. A `limit` of 0 means the default page size.
     pub async fn query(&self, q: Query) -> Result<Page> {
         self.0.storage.query(&self.checked(q)?).await

@@ -83,6 +83,15 @@ First version.
   the raw log is written by a thread of its own, the link, the API and commanding go on, and storage is `failed`
   after 2 s as for any commit that does not finish. Up to 16 MiB of raw log lines wait for the file; the lines
   beyond are dropped and counted in `raw log not written`, and a stop waits at most 2 s for those that wait.
+- A database or its write-ahead log emptied during a run (`: > gds.db-wal`, `truncate -s 0 gds.db`), or one
+  SQLite reports as damaged or unreadable (a malformed file, a disk I/O error), is a failed storage for the
+  rest of the run: the status and a warning name the file, records are marked as not stored, and the database
+  is neither read nor written again. The commits went on, the status said `ok`, and what was stored could not
+  be read after the stop.
+- A read that storage refuses (`/records`, `/records/latest`, `/runs`, a `/stream` with `after_seq`) answers
+  503 `storage_failed` with what storage said, where it answered 500 `internal`. A `/stream` without
+  `after_seq` reads nothing stored and is opened while storage is failed: `events` and `channels` go on
+  following.
 - A run directory, a database or a raw log removed, renamed or replaced during a run is reported: storage is
   `failed` in the status and records are marked as not stored, where they were lost while the status said `ok`.
   A storage failure of any cause is now also listed in the `warnings` of the status, until the GDS stops.

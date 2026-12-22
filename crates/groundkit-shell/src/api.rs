@@ -239,8 +239,13 @@ async fn stream(
     if let Some((key, _)) = params.iter().find(|(key, _)| key != "kind" && key != "after_seq") {
         return Err(ApiError::bad_request(format!("the stream does not take \"{key}\"")));
     }
-    // Checks the kinds exist before the upgrade, so a mistake is a 400 answer.
-    core.records.query(Query { kinds: q.kinds.clone(), limit: 1, ..Default::default() }).await?;
+    // Checks the kinds exist before the upgrade, so a mistake is a 400 answer. Only a stream that starts in
+    // the stored records reads storage: one of new records is opened while storage is failed.
+    let first = Query { kinds: q.kinds.clone(), limit: 1, ..Default::default() };
+    match q.after_seq {
+        Some(_) => drop(core.records.query(first).await?),
+        None => core.records.check(first)?,
+    }
     let upgrade = upgrade.map_err(|_| ApiError::bad_request("the stream is a WebSocket"))?;
     let open = streams.open.try_acquire_owned().map_err(|_| {
         let message = "too many record streams are open: close a page or a client that follows records";
