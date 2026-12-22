@@ -60,6 +60,7 @@ kill <pid>                 # SIGTERM to the GDS: it stops, and the flight softwa
 | Uplink a file and wait for the receipt | `fprime-gk file-uplink <file> <destination path>` (about 5 kB a second) |
 | Downlink a file | `fprime-gk command-send FileHandling.fileDownlink.SendFile --arguments <source> <destination> --wait` |
 | Downlink a file over CFDP | `fprime-gk command-send FileHandlingCfdp.cfdpManager.SendFile --arguments 0 100 CLASS_1 KEEP 0 <source> <destination>` |
+| Wait until a downlinked file is whole | `fprime-gk files list --wait <destination> --timeout 60` (exit 0 when `finished`; the `--wait` of `SendFile` ends on the command, before the file is down) |
 | List and fetch downlinked files | `fprime-gk files list` (a line per downlink, `finished` when whole), `fprime-gk files download <name>` (the destination name, into the current directory) |
 | Build a command sequence | `fprime-gk seqgen <file.seq> -d <dictionary.json>` (writes `<file>.bin`) |
 | Decode or check a data product | `fprime-gk dp decode -b <file.fdp> -d <dictionary.json>` (writes `<file>.json`), `fprime-gk dp validate -b <file.fdp> -d <dictionary.json>` |
