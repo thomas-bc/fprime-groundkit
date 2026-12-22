@@ -85,7 +85,7 @@ Verification: **UT** unit test, **IT** integration test against the `Ref` deploy
 
 | ID | Requirement | Trace | Verif. | Status |
 |---|---|---|---|---|
-| FIL-1 | The GDS shall uplink files with a queue that supports pause, resume, remove and cancel, a configurable chunk size and cooldown, and progress reporting. | G2 | IT | Met: `plugins/files/tests/routes.rs`, `tests/files/test_transfers.py` |
+| FIL-1 | The GDS shall uplink files with a queue that supports pause, resume, remove and cancel, a configurable chunk size and cooldown, and progress reporting. An uplink that fails after its start packet shall be followed by a cancel packet, and the next file shall start only when the flight software has answered for the last one or 2 s have passed, so that no event about one file ends another. | G2 | IT | Met: `plugins/files/tests/routes.rs`, `tests/files/test_transfers.py` |
 | FIL-4 | The uplink queue shall be paused whenever the link is not connected, including at start; when the link drops, the active uplink shall end as failed. The queue shall stay paused until an operator resumes it with the link connected. | G2 | IT | Met: `tests/files/test_transfers.py` |
 | FIL-5 | An uplink that makes no progress for a configurable time (default 20 s) shall end as failed and visible, and the queue shall continue with the next file. | G2 | IT | Met: `tests/files/test_transfers.py` |
 | FIL-2 | The GDS shall receive downlinked files, report progress, and end a transfer that receives no data for a configurable time (default 20 s) as failed and visible. | G2 | IT | Met: `plugins/files/tests/routes.rs`, `tests/files/test_transfers.py` |
