@@ -42,13 +42,13 @@ impl Plugin for CcsdsFramingPlugin {
             options: vec![
                 option(
                     "scid",
-                    "Spacecraft identifier [default: ComCfg.SpacecraftId of the dictionary, else 0x44]",
+                    "Spacecraft identifier, 1 to 1023 [default: ComCfg.SpacecraftId of the dictionary, else 0x44]",
                     None,
                 ),
-                option("vcid", "Virtual channel identifier", Some("1")),
+                option("vcid", "Virtual channel identifier, 0 to 7", Some("1")),
                 option(
                     "frame-size",
-                    "Size of TM frames in bytes [default: ComCfg.TmFrameFixedSize of the dictionary, else 1024]",
+                    "Size of TM frames in bytes, 9 to 1048576 [default: ComCfg.TmFrameFixedSize of the dictionary, else 1024]",
                     None,
                 ),
             ],
@@ -57,8 +57,9 @@ impl Plugin for CcsdsFramingPlugin {
     }
 
     fn register(&self, reg: &mut Registry) -> Result<()> {
-        // Also when another framing is in use: an option that is wrong is refused, not ignored.
-        reg.add_option_check(Arc::new(|cfg, startup| SpaceDataLinkLayer::new(cfg, startup.dictionary).map(|_| ())));
+        // Also when another framing is in use: an option that is wrong is refused, not ignored. The constants
+        // of the dictionary are checked when the layer is built: another framing does not read them.
+        reg.add_option_check(Arc::new(|cfg, _| Options::new(cfg).map(|_| ())));
         reg.add_framing_layer("ccsds-tm-tc", Arc::new(|cfg, dict| Ok(Arc::new(SpaceDataLinkLayer::new(cfg, dict)?))))?;
         // One count for the framers and deframers of the run, as the Python GDS.
         for (name, stream) in [("ccsds-space-packet", false), ("ccsds-space-packet-stream", true)] {
@@ -79,8 +80,18 @@ fn constant(dict: &Dictionary, name: &str) -> Option<u64> {
     constants.iter().find(|c| c["qualifiedName"] == name)?["value"].as_u64()
 }
 
-/// A numeric option, decimal or `0x` hexadecimal, from `min` to `max`.
-fn option(cfg: &PluginConfig, name: &str, min: u64, max: u64) -> Result<Option<u64>> {
+/// The largest TM frame (LNK-9): the deframer holds the bytes of one frame while it waits for its end.
+const MAX_FRAME: u64 = 1 << 20;
+/// Ten bits in the TM frame (CCSDS 132.0-B) and in the TC frame (CCSDS 232.0-B).
+const MAX_SCID: u64 = 0x3FF;
+/// Three bits in the TM frame, six in the TC frame: one value serves both directions.
+const MAX_VCID: u64 = 7;
+const SCID_RANGE: &str =
+    "a TM frame (CCSDS 132.0-B) and a TC frame (CCSDS 232.0-B) carry a spacecraft identifier from 0 to 1023";
+const VCID_RANGE: &str = "the virtual channel is the same in both directions: a TM frame carries 0 to 7 (CCSDS 132.0-B), a TC frame 0 to 63 (CCSDS 232.0-B)";
+
+/// A numeric option, decimal or `0x` hexadecimal, from `min` to `max`. `why` says where the range comes from.
+fn option(cfg: &PluginConfig, name: &str, min: u64, max: u64, why: &str) -> Result<Option<u64>> {
     let Some(text) = cfg.get(name) else { return Ok(None) };
     let parsed = match text.strip_prefix("0x").or(text.strip_prefix("0X")) {
         Some(hex) => u64::from_str_radix(hex, 16),
@@ -88,7 +99,17 @@ fn option(cfg: &PluginConfig, name: &str, min: u64, max: u64) -> Result<Option<u
     };
     match parsed {
         Ok(value) if (min..=max).contains(&value) => Ok(Some(value)),
-        _ => Err(Error::Config(format!("{name}: \"{text}\" is not a number from {min} to {max}"))),
+        _ => Err(Error::Config(format!("{name}: \"{text}\" is not a number from {min} to {max}: {why}"))),
+    }
+}
+
+/// A constant of the dictionary, refused above `max`: no frame has it. `option` is the one that replaces it.
+fn bounded(dict: &Dictionary, name: &str, max: u64, why: &str, option: &str) -> Result<Option<u64>> {
+    match constant(dict, name) {
+        Some(value) if value > max => Err(Error::Config(format!(
+            "{name} of the dictionary is {value}: {why}; --framing-ccsds-{option} sets another"
+        ))),
+        value => Ok(value),
     }
 }
 
@@ -99,17 +120,43 @@ pub struct SpaceDataLinkLayer {
     frame_size: usize,
 }
 
+/// The options `scid`, `vcid` and `frame-size`, each within what a frame can have.
+struct Options {
+    scid: Option<u64>,
+    vcid: u8,
+    frame_size: Option<u64>,
+}
+
+const SMALLEST_FRAME: u64 = (stage::TM_HEADER + stage::TM_TRAILER + 1) as u64;
+
+impl Options {
+    fn new(cfg: &PluginConfig) -> Result<Options> {
+        let frame = "the size of a TM frame in bytes";
+        Ok(Options {
+            scid: option(cfg, "scid", 1, MAX_SCID, SCID_RANGE)?,
+            vcid: option(cfg, "vcid", 0, MAX_VCID, VCID_RANGE)?.map_or(stage::DEFAULT_VCID, |vcid| vcid as u8),
+            frame_size: option(cfg, "frame-size", SMALLEST_FRAME, MAX_FRAME, frame)?,
+        })
+    }
+}
+
 impl SpaceDataLinkLayer {
     /// Each value is the option, else what the dictionary has, else the fallback of the Python GDS.
     pub fn new(cfg: &PluginConfig, dict: &Dictionary) -> Result<SpaceDataLinkLayer> {
-        let smallest = (stage::TM_HEADER + stage::TM_TRAILER + 1) as u64;
-        let scid = option(cfg, "scid", 1, 0x3FF)?.or(constant(dict, "ComCfg.SpacecraftId").filter(|scid| *scid != 0));
-        let frame_size =
-            option(cfg, "frame-size", smallest, u32::MAX as u64)?
-                .or(constant(dict, "ComCfg.TmFrameFixedSize").filter(|size| *size >= smallest));
+        let options = Options::new(cfg)?;
+        let frame_range = format!("a TM frame is from {SMALLEST_FRAME} to {MAX_FRAME} bytes");
+        let scid = match options.scid {
+            None => bounded(dict, "ComCfg.SpacecraftId", MAX_SCID, SCID_RANGE, "scid")?.filter(|scid| *scid != 0),
+            scid => scid,
+        };
+        let frame_size = match options.frame_size {
+            None => bounded(dict, "ComCfg.TmFrameFixedSize", MAX_FRAME, &frame_range, "frame-size")?
+                .filter(|size| *size >= SMALLEST_FRAME),
+            size => size,
+        };
         Ok(SpaceDataLinkLayer {
             scid: scid.map_or(stage::FALLBACK_SCID, |scid| scid as u16),
-            vcid: option(cfg, "vcid", 0, 0x3F)?.map_or(stage::DEFAULT_VCID, |vcid| vcid as u8),
+            vcid: options.vcid,
             frame_size: frame_size.map_or(stage::FALLBACK_FRAME_SIZE, |size| size as usize),
         })
     }
@@ -375,5 +422,68 @@ mod tests {
         assert!(packets.is_empty());
         let lengths: Vec<(usize, &str)> = discarded.iter().map(|(bytes, reason)| (bytes.len(), &reason[..])).collect();
         assert_eq!(lengths, [(2731 * 24, "spanned packet above the maximum packet size")]);
+    }
+
+    fn layer(options: &[(&str, &str)], constant: Option<(&str, u64)>) -> Result<SpaceDataLinkLayer> {
+        let mut cfg = PluginConfig::default();
+        for (name, value) in options {
+            cfg.set(name, value);
+        }
+        let constants = constant.map_or(String::new(), |(name, value)| {
+            format!(r#"{{"kind":"constant","qualifiedName":"{name}","type":{{"name":"U64","kind":"integer","size":64,"signed":false}},"value":{value}}}"#)
+        });
+        let text = format!(
+            r#"{{"typeDefinitions":[],"commands":[],"events":[],"telemetryChannels":[],"constants":[{constants}]}}"#
+        );
+        SpaceDataLinkLayer::new(&cfg, &Dictionary::parse("dictionary.json", &text).unwrap())
+    }
+
+    fn refusal(options: &[(&str, &str)], constant: Option<(&str, u64)>) -> String {
+        layer(options, constant).err().unwrap_or_else(|| panic!("{options:?} {constant:?} is accepted")).to_string()
+    }
+
+    /// LNK-9: the deframer waits for a whole frame, so a size no frame has would keep every byte received.
+    #[test]
+    fn a_tm_frame_size_above_one_mebibyte_is_refused_when_the_layer_is_built() {
+        for size in ["1048577", "4294967295"] {
+            let refused = refusal(&[("frame-size", size)], None);
+            assert!(refused.contains("frame-size") && refused.contains("from 9 to 1048576"), "{refused}");
+        }
+        let refused = refusal(&[], Some(("ComCfg.TmFrameFixedSize", 1 << 40)));
+        assert!(
+            refused.contains("ComCfg.TmFrameFixedSize") && refused.contains("from 9 to 1048576 bytes"),
+            "{refused}"
+        );
+        assert!(refused.contains("--framing-ccsds-frame-size"), "{refused}");
+
+        assert_eq!(layer(&[("frame-size", "1048576")], None).unwrap().frame_size, 1 << 20);
+        assert_eq!(layer(&[], Some(("ComCfg.TmFrameFixedSize", 1 << 20))).unwrap().frame_size, 1 << 20);
+        // The option takes precedence over the dictionary, a wrong one included.
+        assert_eq!(
+            layer(&[("frame-size", "512")], Some(("ComCfg.TmFrameFixedSize", 1 << 40))).unwrap().frame_size,
+            512
+        );
+    }
+
+    /// One identifier of each kind serves both directions: it has to fit the TM frame and the TC frame.
+    #[test]
+    fn an_identifier_that_a_frame_cannot_carry_is_refused_when_the_layer_is_built() {
+        for vcid in ["8", "9", "63"] {
+            let refused = refusal(&[("vcid", vcid)], None);
+            assert!(refused.contains("vcid") && refused.contains("from 0 to 7"), "{refused}");
+            assert!(refused.contains("TM frame") && refused.contains("CCSDS 132.0-B"), "{refused}");
+            assert!(refused.contains("0 to 63") && refused.contains("CCSDS 232.0-B"), "{refused}");
+        }
+        let refused = refusal(&[], Some(("ComCfg.SpacecraftId", 0x444)));
+        assert!(refused.contains("ComCfg.SpacecraftId") && refused.contains("1092"), "{refused}");
+        assert!(refused.contains("from 0 to 1023") && refused.contains("--framing-ccsds-scid"), "{refused}");
+        assert!(refused.contains("CCSDS 132.0-B") && refused.contains("CCSDS 232.0-B"), "{refused}");
+        let refused = refusal(&[("scid", "0x400")], None);
+        assert!(refused.contains("from 1 to 1023") && refused.contains("CCSDS 132.0-B"), "{refused}");
+
+        assert_eq!(layer(&[("vcid", "7")], None).unwrap().vcid, 7);
+        assert_eq!(layer(&[("scid", "0x3FF")], None).unwrap().scid, 0x3FF);
+        assert_eq!(layer(&[], Some(("ComCfg.SpacecraftId", 0x3FF))).unwrap().scid, 0x3FF);
+        assert_eq!(layer(&[("scid", "0x44")], Some(("ComCfg.SpacecraftId", 0x444))).unwrap().scid, 0x44);
     }
 }
