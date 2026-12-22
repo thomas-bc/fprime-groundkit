@@ -58,6 +58,7 @@ impl From<SendError> for ApiError {
             SendError::UnknownKind(_) => (StatusCode::NOT_FOUND, "unknown_kind"),
             SendError::Invalid(_) => (StatusCode::UNPROCESSABLE_ENTITY, "invalid"),
             SendError::LinkDown => (StatusCode::SERVICE_UNAVAILABLE, "link_down"),
+            SendError::ReadOnly => (StatusCode::SERVICE_UNAVAILABLE, "read_only"),
             SendError::Failed(_) => (StatusCode::BAD_GATEWAY, "send_failed"),
             SendError::NotInTime(_) => (StatusCode::GATEWAY_TIMEOUT, "not_sent_in_time"),
         };

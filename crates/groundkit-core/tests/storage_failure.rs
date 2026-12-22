@@ -334,3 +334,23 @@ async fn a_batch_of_transient_records_only_is_no_recovery() {
     let gap = live.next().await.unwrap();
     assert_eq!((gap.kind.as_str(), &gap.body), (KIND_STORAGE_GAP, &json!({"first_seq": "1", "last_seq": "3"})));
 }
+
+#[tokio::test(start_paused = true)]
+async fn an_uplink_over_a_read_only_pipeline_refuses_as_a_replay() {
+    let storage = Arc::new(FaultyStorage::default());
+    let run = storage.open(&StorageConfig::default()).await.unwrap();
+    let options = PipelineOptions { read_only: true, ..Default::default() };
+    let records = Records::start_with(storage, &run, &[], Status::default(), options);
+    let link = groundkit_core::Link::new(Vec::new(), Status::default());
+    let uplink = groundkit_core::Uplink::new(
+        Vec::new(),
+        Arc::new(groundkit_core::testing::empty_dictionary()),
+        link,
+        records,
+        run.run,
+    );
+    assert!(uplink.read_only());
+    let refused = uplink.send_packet(&[1], &Default::default(), "tester", false).await.unwrap_err();
+    assert_eq!(refused, groundkit_core::SendError::ReadOnly);
+    assert!(refused.to_string().contains("replays a stored run"), "{refused}");
+}

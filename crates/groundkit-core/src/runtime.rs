@@ -42,6 +42,9 @@ pub struct Context {
     /// The log directory of this run: where a plugin keeps the files it writes. `None` when the GDS
     /// has no log directory or is read-only.
     pub run_dir: Option<PathBuf>,
+    /// Of a read-only GDS (`--replay`, `--read-only`), the directory of the database it serves: the log
+    /// directory of the stored run when the database is the one of a run. To read from, never to write to.
+    pub stored_dir: Option<PathBuf>,
     pub shutdown: ShutdownToken,
 }
 
@@ -186,6 +189,10 @@ impl Core {
             // Checked at start, so this cannot fail for a registered plugin.
             config: self.config.plugin_config(&self.registry, plugin).unwrap_or_default(),
             run_dir: self.run_dir.clone(),
+            stored_dir: match (&self.config.database, self.config.read_only) {
+                (Some(database), true) => database.parent().map(PathBuf::from),
+                _ => None,
+            },
             shutdown: ShutdownToken(self.stop.subscribe()),
         }
     }

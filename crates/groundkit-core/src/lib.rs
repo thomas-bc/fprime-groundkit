@@ -56,7 +56,7 @@ pub use runtime::{framing_layers, named, open_read_only, preflight, stored_dicti
 pub use status::{LinkState, Status, StatusHandle};
 pub use supervisor::{report_fault, spawn_supervised};
 pub use text::{hex, print_line, unhex, visible, visible_lines};
-pub use uplink::{SendError, Sent, Uplink, SEND_WITHIN};
+pub use uplink::{SendError, Sent, Uplink, READ_ONLY, SEND_WITHIN};
 
 // Third-party types that appear in the extension-point interface (CUS-11).
 pub use async_trait::async_trait;

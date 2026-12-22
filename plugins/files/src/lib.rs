@@ -117,10 +117,11 @@ impl Options {
         })
     }
 
-    /// Without a directory of their own, the files of a run are kept with its logs: `<run>/files`.
+    /// Without a directory of their own, the files of a run are kept with its logs: `<run>/files`. A GDS
+    /// that replays a stored run reads them beside its database, where that run kept them.
     pub fn in_run(&mut self, ctx: &Context) {
         if self.directory.is_none() {
-            self.directory = ctx.run_dir.as_ref().map(|run| run.join("files"));
+            self.directory = ctx.run_dir.as_ref().or(ctx.stored_dir.as_ref()).map(|run| run.join("files"));
         }
     }
 
