@@ -24,6 +24,9 @@ INVALID = {
     "files-directory": ["", "/etc/passwd", "/etc/passwd/under"],
     # 998: one more than the CCSDS framing carries (tests/files/test_chunk.py has both framings against Ref).
     "files-chunk-size": ["x", "0", "70000", "-1", "1.5", "998", ""],
+    "files-protocol": ["x", "CFDP", "class2", ""],
+    "files-cfdp-ground-entity": ["x", "-1", "1.5", "4294967296", ""],
+    "files-cfdp-flight-entity": ["x", "-1", "1.5", "4294967296", ""],
     "files-cooldown": ["x", "-1", "nan", "inf", "1e19", ""],
     "files-timeout": ["x", "0", "-1", "nan", "1e19", ""],
     "files-max-upload-bytes": ["x", "-1", "1.5", "4294967296", ""],
@@ -39,6 +42,7 @@ VALID = {
     "comm-udp-recv-port": "50001", "framing-ccsds-scid": "0x44", "framing-ccsds-vcid": "0",
     "framing-ccsds-frame-size": "1024", "framing-fprime-flight-frame-size": "2048", "files-directory": "/tmp/groundkit-not-made/files", "files-chunk-size": "997",
     "files-cooldown": "0", "files-timeout": "0.5", "files-max-upload-bytes": "0",
+    "files-protocol": "cfdp", "files-cfdp-ground-entity": "0", "files-cfdp-flight-entity": "4294967295",
     "data-products-dir": "/tmp/groundkit-not-made/dp", "data-products-settle-ms": "0", "data-products-max-bytes": "0",
 }
 
