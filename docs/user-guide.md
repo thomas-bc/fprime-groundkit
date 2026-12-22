@@ -513,6 +513,10 @@ About the database:
   and a power loss.
 - The file is checked when it is opened. A damaged file is refused by name and left as it is; so is one
   that holds a view or a trigger, which no GDS writes (`not a database written by a GDS: it holds the view ...`).
+  So is one whose tables are not those a GDS writes: a table or a column that is missing, added, declared
+  as another type or in another order (`not a database this GDS reads: the table `records` has no column
+  `body`; it is left as it is: restore a copy or name another file`). A table that is missing is not made
+  again. Tables and indexes of yours beside those of the GDS are accepted.
 - A database of an earlier version of `fprime-gk` is copied to `<file>.bak`, then migrated; one of a later version
   is refused.
 - The status reports the size of the database and the free space of its disk, and warns below

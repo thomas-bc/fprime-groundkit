@@ -17,6 +17,8 @@ First version.
 - `--replay` serves the runs of a database without a link.
   The cursor of a GDS that only serves a database (`--replay`, `--read-only`) is the last record stored of
   its run, so `fprime-gk events --history --no-follow` prints the run.
+- A database whose tables are not those a GDS writes (a table or a column missing, added or declared
+  otherwise) is refused when it is opened, with what differs; a missing table is no longer made again.
 - A request body sent slower than 8 KiB a second, however regularly, is refused: slow senders no longer
   hold the connections of the API.
 - Configuration file `fprime-gk.toml`; `fprime-gk check` prints what would start, and takes `--deployment`,

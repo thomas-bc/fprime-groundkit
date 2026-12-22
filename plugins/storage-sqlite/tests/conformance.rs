@@ -193,6 +193,78 @@ async fn a_database_that_holds_a_view_or_a_trigger_is_refused_by_name_and_left_a
     }
 }
 
+/// A table that is not as a GDS writes it made the routes that read it answer 500 for the whole run, and
+/// a missing one was made again, empty, by a GDS that writes.
+#[tokio::test]
+async fn a_database_whose_tables_are_not_those_of_a_gds_is_refused_by_name_and_left_as_it_is() {
+    let retyped = "CREATE TABLE r AS SELECT * FROM records; DROP TABLE records; ALTER TABLE r RENAME TO records";
+    let hostile = [
+        ("DROP TABLE records", "has no table `records`"),
+        ("DROP TABLE runs", "has no table `runs`"),
+        ("DROP TABLE dictionaries", "has no table `dictionaries`"),
+        ("ALTER TABLE records DROP COLUMN body", "the table `records` has no column `body`"),
+        ("ALTER TABLE records ADD COLUMN evil TEXT", "the table `records` has the column `evil`"),
+        ("ALTER TABLE records RENAME COLUMN entity TO thing", "the table `records` has no column `entity`"),
+        (retyped, "the column `seq` of the table `records` is `INT`, not `INTEGER PRIMARY KEY`"),
+        (
+            "DROP TABLE dictionaries; CREATE TABLE dictionaries (hash TEXT PRIMARY KEY, json BLOB) WITHOUT ROWID",
+            "the column `json` of the table `dictionaries` is `BLOB`, not `BLOB NOT NULL`",
+        ),
+        (
+            "DROP TABLE runs; CREATE TABLE runs (run INTEGER PRIMARY KEY, gds_version TEXT NOT NULL, \
+             started INTEGER NOT NULL, dictionary_version TEXT NOT NULL, dictionary_hash TEXT NOT NULL, \
+             plugins TEXT NOT NULL, first_seq INTEGER NOT NULL)",
+            "the columns of the table `runs` are not in the order",
+        ),
+    ];
+    for (statements, reason) in hostile {
+        let dir = tempfile::tempdir().unwrap();
+        let storage = make();
+        storage.open(&config(&dir)).await.unwrap();
+        storage.close().await.unwrap();
+        drop(storage);
+        let path = dir.path().join("gds.db");
+        rusqlite::Connection::open(&path).unwrap().execute_batch(statements).unwrap();
+        let before = std::fs::read(&path).unwrap();
+        for read_only in [true, false] {
+            let opened = make().open(&StorageConfig { read_only, ..config(&dir) }).await;
+            let refused = opened.map(|_| ()).expect_err(statements).to_string();
+            assert!(refused.contains("gds.db: not a database this GDS reads: "), "{refused}");
+            assert!(refused.contains(reason) && refused.contains("it is left as it is"), "{refused}");
+            assert_eq!(std::fs::read(&path).unwrap(), before, "{statements}");
+        }
+    }
+    // The table of the schema version is the one that says a file is of a GDS: without it the file is
+    // not made one by a GDS that writes, when it holds another of the tables.
+    let dir = tempfile::tempdir().unwrap();
+    let storage = make();
+    storage.open(&config(&dir)).await.unwrap();
+    storage.close().await.unwrap();
+    drop(storage);
+    let path = dir.path().join("gds.db");
+    rusqlite::Connection::open(&path).unwrap().execute_batch("DROP TABLE meta").unwrap();
+    let before = std::fs::read(&path).unwrap();
+    for read_only in [true, false] {
+        let opened = make().open(&StorageConfig { read_only, ..config(&dir) }).await;
+        let refused = opened.map(|_| ()).expect_err("no table meta").to_string();
+        assert!(refused.contains("gds.db") && refused.contains("not a"), "{refused}");
+        assert_eq!(std::fs::read(&path).unwrap(), before);
+    }
+    // A database that holds other tables and indexes beside those of the GDS is opened as before.
+    let dir = tempfile::tempdir().unwrap();
+    let storage = make();
+    storage.open(&config(&dir)).await.unwrap();
+    storage.close().await.unwrap();
+    drop(storage);
+    let own = "CREATE TABLE notes (text TEXT); CREATE INDEX records_entity ON records (entity)";
+    rusqlite::Connection::open(dir.path().join("gds.db")).unwrap().execute_batch(own).unwrap();
+    for read_only in [true, false] {
+        let storage = make();
+        storage.open(&StorageConfig { read_only, ..config(&dir) }).await.unwrap();
+        storage.close().await.unwrap();
+    }
+}
+
 #[tokio::test]
 async fn a_database_of_a_newer_gds_is_refused() {
     let dir = tempfile::tempdir().unwrap();
