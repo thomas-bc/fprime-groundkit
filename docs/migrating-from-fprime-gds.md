@@ -6,7 +6,9 @@ This page lists what a user of `fprime-gds` meets.
 
 Kept equal, and checked against the Python GDS by `scripts/check.sh compare`: the bytes sent to the flight
 software (frames, command packets, file packets), the binary files written (sequences, parameter databases),
-and the data decoded from the bytes received (events, channels, files, data products).
+and the data decoded from the bytes received (events, channels, files, data products). One exception: a fraction of
+a second in a sequence is exact to the microsecond, where `fprime-seqgen` writes one microsecond less for about
+half of the values (`R00:00:01.2` gives 1.199999 s), so the two binaries of such a sequence differ.
 
 ## Starting it
 
@@ -36,6 +38,12 @@ separate communication process.
 The link listens on `127.0.0.1:50000` and the page on `127.0.0.1:5000`: both take this machine only unless
 another address is named. The link of `fprime-gds` listens on every interface (`0.0.0.0`).
 
+The flight application runs in the directory `fprime-gk run` is started from; `fprime-gds` runs it in the directory of
+the application (`bin/` of the deployment). What it opens by a relative path is therefore looked for elsewhere: with
+`Ref`, the parameters saved in `bin/PrmDb.dat` under `fprime-gds` are not loaded (`PrmFileReadError`, and every
+parameter has its default), nor are the sequences and data products there. Start `fprime-gk run` from a directory
+these files are copied to.
+
 Options that do not exist, with the reason:
 
 - `--no-zmq`, `--zmq-transport`, `--tts-port`, `--tts-addr`, `--data-transport-selection`: there is no bus.
@@ -59,8 +67,12 @@ Options that do not exist, with the reason:
 | `fprime-dp decode`, `validate` | `fprime-gk dp decode`, `fprime-gk dp validate` |
 | none | `fprime-gk commands`, `fprime-gk repl` ([repl.md](repl.md)), `fprime-gk tui` ([tui.md](tui.md)), `fprime-gk files`, `fprime-gk check` |
 
+`-d` of `fprime-cli` and `fprime-seqgen` is the deployment; of the `fprime-gk` tools it is `--dictionary`, and there
+is no `--deployment`. The tools that talk to a running GDS need neither.
+
 Stricter than the Python tools:
 
+- `file-uplink` needs the destination; `fprime-cli` takes `/<file name>` when there is none.
 - A command with the wrong number of arguments, a string longer than its type, a float beyond `F32`, or a
   number with a fraction for an integer is refused and nothing is sent. `command-send` with the link down is an
   error.
@@ -76,10 +88,13 @@ Output that differs:
   item that matches, and exit 1 when there is none. A negative value is refused; `fprime-cli` follows until interrupted for zero and below. Leave the option out to follow.
 - `events --json` and `channels --json` print the record of the API ([api.md](api.md#records)); the severity
   of an event is its name (`ACTIVITY_HI`).
-- Arrays and structures are written as JSON (`["ONE","BLUE"]`, `{"x":1}`) wherever a value is shown.
+- Arrays and structures are written as JSON (`["ONE","BLUE"]`, `{"x":1}`) wherever a value is shown, and floats that
+  are not finite as `Infinity`, `-Infinity` and `NaN`, in quotes inside an array or a structure (`inf`, `-inf`
+  and `nan` in the Python GDS).
 - `dp decode` writes values: a scalar is its value, an array a list, a structure an object, where `fprime-dp`
   wraps each in a description of its type. Type names are FPP names (`U32`).
-- `prm-decode` writes the values in the shape `prm-write` reads.
+- `prm-decode` writes the values in the shape `prm-write` reads, and the text of a string parameter, which
+  `fprime-prm-decode` (4.4.2a3) writes as an empty string.
 - `prm-write` and `prm-decode` give the parameter identifier the size of `FwPrmIdType` in the dictionary; the
   Python tools always use 4 bytes, which `Svc::PrmDb` reads only where that type has 32 bits.
 - `prm-write seq --save` puts a time tag on each `_PRM_SAVE` line, so the sequence compiles (the Python tool
@@ -114,8 +129,8 @@ Dashboard, Advanced. What differs:
 
 | `fprime-gds` | `fprime-gk` |
 |---|---|
-| `<logs>/<date>/` with `event.log`, `channel.log`, `command.log`, `recv.bin`, `send.bin` | `<logs>/<start time>/` with `gds.db` (every record), `raw.log` (bytes of the link), `app.log` (output of the application) |
-| Text logs as files | Made from the records: the Logs tab, `GET /api/v1/logs/<name>?format=text` |
+| `<logs>/fprime-gds-<date>/` with `event.log`, `channel.log`, `command.log`, `recv.bin`, `sent.bin` | `<logs>/<start time>/` with `gds.db` (every record), `raw.log` (bytes of the link), `app.log` (output of the application) |
+| Text logs as files, in CSV | Made from the records, in another line format: the Logs tab, `GET /api/v1/logs/<name>?format=text`. The names are `fprime.event`, `fprime.channel` and `fprime.command`. One answer has the 1,000 oldest lines, or up to 10,000 with `limit` (as `Download` of the tab). `fprime-gk events --history --no-follow` and `fprime-gk channels --history --no-follow` print them all |
 | `<file storage>/fprime-downlink/`, `fprime-uplink/` | `<run directory>/files/downlink/`, `files/uplink/`, or under `--files-directory` |
 | A downlinked file is named by its flight path with `_` for each `/`: `./DpCat/a.fdp` is `._DpCat_a.fdp`, a hidden file | The same without a leading `./` or `/`: `DpCat_a.fdp`. A name that would still start with a dot takes a `_` before it |
 
@@ -136,11 +151,12 @@ What the items of a test hold also differs in places. A test that uses one of th
 | In the Python GDS | In `fprime_groundkit` |
 |---|---|
 | An array or a structure is a wrapper object | A `list` or a `dict` |
-| `time_a - time_b` is a time, with `.seconds` and `.get_float()` | The seconds between the two, a `float` |
+| `time_a - time_b` is a time, with `.seconds` and `.get_float()`; `time + 1` is a time | The seconds between the two, a `float`; nothing is added to a time (`TypeError`) |
 | `time.timeBase` (an enumeration), `time.timeContext`, `time.compare(a, b)` | `time.base` and `time.context`, both numbers; `<`, `==` and `>` |
 | `get_display_text()` of telemetry is the value | Always text; `get_val()` is the value |
 | An array in the text of an event is `['RED', 'BLUE']` | `["RED","BLUE"]` |
 | `EventSeverity` and `EnumType` values of `fprime_gds` in a predicate | `groundkit_api` raises `TypeError`: use `fprime_groundkit.EventSeverity`, and the name of the constant |
+| `send_command` with an argument the command does not take raises `CommandArgumentsException` | It raises `ApiError` of `fprime_groundkit` (a name that is not in the dictionary is a `KeyError` in both) |
 | `item.template` is the entry of the dictionary | It has the names and the identifier: `get_id`, `get_name`, `get_comp_name`, `get_full_name` |
 | `fprime_gds.common.testing_fw.api`, `fprime_gds.common.data_types` and other modules | Only `testing_fw.predicates` and `utils.event_severity` are there without the Python GDS |
 

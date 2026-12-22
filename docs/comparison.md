@@ -45,7 +45,7 @@ command packets, file packets, sequence binaries and parameter files of the two 
 | `fprime-cli events`, `channels` | `fprime-gk events`, `fprime-gk channels` | `fprime-gk` adds `--history`, `--no-follow`, `--list` |
 | `fprime-cli file-uplink` | `fprime-gk file-uplink` | Waits until the flight software confirms the file |
 | `fprime-cli send-raw` | `fprime-gk send-raw` | |
-| `fprime-seqgen` | `fprime-gk seqgen` | Same binary; errors name file, line and column |
+| `fprime-seqgen` | `fprime-gk seqgen` | Same binary, but for a microsecond `fprime-seqgen` loses in some fractions of a second; errors name file, line and column |
 | `fprime-prm-write`, `fprime-prm-decode` | `fprime-gk prm-write`, `fprime-gk prm-decode` | Same files |
 | `fprime-merge-dictionary` | `fprime-gk merge-dictionary` | |
 | `fprime-dp decode`, `fprime-dp validate` | `fprime-gk dp decode`, `fprime-gk dp validate` | Same options. `dp decode` writes plain values where `fprime-dp` wraps each in a description of its type |
@@ -98,7 +98,7 @@ ZeroMQ bus.
 | | `fprime-gds` | `fprime-gk` |
 |---|---|---|
 | History | In memory, for the life of the processes | SQLite, one database per run or one across runs (`--database`); `--storage memory` for none |
-| On disk | `event.log`, `channel.log`, `command.log`, `recv.bin`, `send.bin` in the log directory | `gds.db` (every record), `raw.log`, `app.log` in the run directory; the text logs are made from the records on request |
+| On disk | `event.log`, `channel.log`, `command.log`, `recv.bin`, `sent.bin` in the log directory | `gds.db` (every record), `raw.log`, `app.log` in the run directory; the text logs are made from the records on request |
 | After a restart | The text logs remain; the page starts empty | The runs remain and are browsed in the page; `fprime-gk run --replay <database>` serves them without a link |
 | Retention | The log directories are kept | `--storage-sqlite-keep-runs`, at start; no size limit |
 
