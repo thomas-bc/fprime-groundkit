@@ -28,6 +28,29 @@ with TestApi("http://127.0.0.1:5000", logpath="logs") as api:
     print(update.get_val())
 ```
 
+## Records as they come
+
+```python
+from fprime_groundkit import Client
+
+client = Client("http://127.0.0.1:5000")
+with client.stream("fprime.event", after_seq=client.cursor()) as stream:
+    for record in stream:
+        print(record["seq"], record["body"]["name"])
+```
+
+| What happens | What the loop does |
+| --- | --- |
+| `stream.close()`, from this thread or another one | Ends, without an exception |
+| The GDS stops (Ctrl-C, SIGTERM), is killed, or its machine closes the connection | Raises `StreamLost`, a `ConnectionError`. A normal stop is not told apart: no record can come any more in either case |
+| The script did not read for 10 s and the GDS dropped it | Raises `StreamLost`, once the records already received are read |
+| The GDS says that the script fell behind | Raises `Lagged` |
+
+`last_seq` of both exceptions is the last record received (of `StreamLost`, the `after_seq` given when no record came,
+`None` without one): `client.stream(..., after_seq=error.last_seq)` goes on from there with nothing lost and nothing
+twice. A GDS started again with a new database numbers its records from 1: when `client.cursor()` is below `last_seq`,
+start again from 0. `TestApi` connects again by itself, and its searches raise `ConnectionError` in that last case.
+
 ## pytest
 
 Installing the package registers the plugin. A test asks for `groundkit_api`, or for `fprime_test_api`, which is the

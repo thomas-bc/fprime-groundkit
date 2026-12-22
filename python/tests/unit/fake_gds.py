@@ -80,8 +80,14 @@ class FakeGds:
         """Forget the records and cut the streams, as a GDS started again does."""
         with self.lock:
             self.records.clear()
+        self.cut()
+
+    def cut(self, last=b""):
+        """End every stream, after the bytes `last`."""
+        with self.lock:
             sockets, self.sockets = self.sockets, []
         for _, connection in sockets:
+            connection.sendall(last)
             connection.shutdown(socket.SHUT_RDWR)
 
     # What the test publishes.

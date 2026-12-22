@@ -38,6 +38,14 @@ class Lagged(Exception):
         self.last_seq = last_seq
 
 
+class StreamLost(ConnectionError):
+    """A stream ended and `close()` was not called; resume after `last_seq` (`None`: no record came, and no start was given)."""
+
+    def __init__(self, reason: str, last_seq: Optional[int]) -> None:
+        super().__init__(f"stream lost: {reason}; " + ("no record came" if last_seq is None else f"resume after record {last_seq}"))
+        self.last_seq = last_seq
+
+
 class Client:
     """One `fprime-gk` server. `url` is its address, with or without the `/api/v1` suffix."""
 
@@ -191,12 +199,14 @@ class Client:
         """Yield records after `after_seq` (history, then live) with no gap and no repeat.
 
         Without `after_seq` only records created from now on are delivered. The
-        returned `Stream` is iterated; it ends when the server or `close()` closes
-        it and raises `Lagged` when the server dropped this client for being too slow.
+        returned `Stream` is iterated; it ends after `close()` only. It raises `Lagged`
+        when the server says this client fell behind, and `StreamLost` when the connection
+        ends in any other way: the GDS stopped or was killed, or it dropped a client that
+        did not read for 10 s.
         """
         kinds = ",".join(kind) if isinstance(kind, (list, tuple)) else kind
         params = [(k, v) for k, v in (("kind", kinds), ("after_seq", after_seq)) if v is not None]
-        return Stream(WebSocket(self.api + "/stream", params, self.timeout))
+        return Stream(WebSocket(self.api + "/stream", params, self.timeout), after_seq)
 
     # Commands (SCR-1).
 
@@ -230,16 +240,20 @@ class Client:
 class Stream:
     """The records of one stream connection; `close()` may be called from another thread."""
 
-    def __init__(self, socket_: "WebSocket") -> None:
-        self.socket = socket_
+    def __init__(self, socket_: "WebSocket", after_seq: Optional[int] = None) -> None:
+        self.socket, self.last_seq = socket_, after_seq
 
     def __iter__(self) -> Iterator[Json]:
-        for text in self.socket:
-            message = json.loads(text)
-            if message.get("type") == "record":
-                yield message["record"]
-            elif message.get("type") == "lagged":
-                raise Lagged(int(message["last_seq"]))
+        try:
+            for text in self.socket:
+                message = json.loads(text)
+                if message.get("type") == "record":
+                    self.last_seq = int(message["record"]["seq"])
+                    yield message["record"]
+                elif message.get("type") == "lagged":
+                    raise Lagged(int(message["last_seq"]))
+        except ConnectionError as error:
+            raise StreamLost(str(error), self.last_seq) from error
 
     def close(self):
         self.socket.close()
@@ -291,6 +305,7 @@ class WebSocket:
             except (ValueError, KeyError, TypeError, IndexError):
                 raise ConnectionError(f"WebSocket upgrade refused: {status}") from None
         self.sock.settimeout(None)
+        self.closed = False
 
     def __enter__(self):
         return self
@@ -299,6 +314,7 @@ class WebSocket:
         self.close()
 
     def close(self):
+        self.closed = True
         try:
             self.sock.shutdown(socket.SHUT_RDWR)
         except OSError:
@@ -309,7 +325,7 @@ class WebSocket:
         while len(self.buffer) < count:
             chunk = self.sock.recv(65536)
             if not chunk:
-                return None
+                raise ConnectionError("the server closed it")
             self.buffer += chunk
         data, self.buffer = self.buffer[:count], self.buffer[count:]
         return data
@@ -320,26 +336,26 @@ class WebSocket:
         self.sock.sendall(bytes([0x80 | opcode, 0x80 | len(payload)]) + mask + masked)
 
     def __iter__(self) -> Iterator[str]:
-        """Yield each text message until the connection closes."""
+        """Yield each text message until `close()`; `ConnectionError` when the connection ends otherwise."""
         message = b""
         while True:
             try:
                 head = self._read(2)
-                if head is None:
-                    return
                 opcode, length = head[0] & 0x0F, head[1] & 0x7F
                 if length == 126:
                     length = struct.unpack(">H", self._read(2))[0]
                 elif length == 127:
                     length = struct.unpack(">Q", self._read(8))[0]
                 payload = self._read(length)
-            except (OSError, TypeError, struct.error):
-                return
-            if payload is None or opcode == 0x8:
-                return
-            if opcode == 0x9:
-                self._send(0xA, payload[:125])
-            elif opcode in (0x0, 0x1, 0x2):
+                if opcode == 0x8:
+                    raise ConnectionError("the server closed it")
+                if opcode == 0x9:
+                    self._send(0xA, payload[:125])
+            except OSError as error:
+                if self.closed:
+                    return
+                raise ConnectionError(str(error)) from error
+            if opcode in (0x0, 0x1, 0x2):
                 message += payload
                 if head[0] & 0x80:
                     yield message.decode()

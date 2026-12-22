@@ -5,7 +5,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import pytest
 
-from fprime_groundkit import ApiError, ChData, Client, EventData, EventSeverity, History, Time, VersionMismatch, predicates
+from fprime_groundkit import ApiError, ChData, Client, EventData, EventSeverity, History, StreamLost, Time, VersionMismatch, predicates
 
 
 def record(seq, kind, identifier, seconds, body):
@@ -116,3 +116,24 @@ def test_the_api_version_is_the_one_of_the_server():
     source = pathlib.Path(__file__).parents[3] / "crates/groundkit-core/src/lib.rs"
     served = re.search(r"pub const API_VERSION: u32 = (\d+);", source.read_text())
     assert served and int(served.group(1)) == fprime_groundkit.API_VERSION
+
+
+def test_a_stream_that_is_cut_raises_and_one_closed_here_ends(gds):
+    gds.event("a.b.Done")
+    client = Client(gds.url)
+    records = iter(client.stream("fprime.event", after_seq=0))
+    assert next(records)["seq"] == "1"
+    gds.cut()
+    with pytest.raises(StreamLost, match="resume after record 1") as lost:
+        next(records)
+    assert isinstance(lost.value, ConnectionError) and lost.value.last_seq == 1
+
+    records = iter(client.stream("fprime.event", after_seq=0))
+    next(records)
+    gds.cut(b"\x88\x02\x03\xe9")  # a close frame: a GDS that says it stops
+    with pytest.raises(StreamLost, match="the server closed it; resume after record 1"):
+        next(records)
+
+    with client.stream("fprime.event", after_seq=0) as stream:
+        for _ in stream:
+            stream.close()
