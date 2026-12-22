@@ -123,6 +123,25 @@ def test_a_file_chosen_in_a_page_that_shows_a_run_that_is_over_as_live_is_not_qu
     assert seen == [str(live)] and len(gds.client.get("/files/uplink")["files"]) == queued
 
 
+def test_the_status_bar_names_the_last_record_and_shows_nothing_of_a_gds_that_is_gone(page, gds):
+    """`Records` was the last sequence number, not a count; peer, storage and it stayed as if current."""
+    bar = page.locator("#status")
+    cursor = int(gds.client.status()["cursor"])
+    expect(bar).to_contain_text(re.compile(r"Last record\s+\d+"))
+    assert int(re.search(r"Last record\s+(\d+)", bar.inner_text()).group(1)) >= cursor
+    expect(bar).to_contain_text(re.compile(r"Storage\s+ok"))
+    expect(bar).not_to_contain_text("Records")
+    gds.stop()
+    expect(page.locator("#gds-state .badge")).to_have_text("unreachable", timeout=10000)
+    for label in ("Link peer", "Storage", "Run", "Last record", "Received", "Decode problems"):
+        expect(bar).to_contain_text(re.compile(label + r"\s+unknown"))
+    expect(bar).to_contain_text("Dictionary Version")
+    gds.start()
+    expect(bar).to_contain_text(re.compile(r"Storage\s+ok"), timeout=30000)
+    expect(bar).to_contain_text(re.compile(r"Run\s+\d+"))
+    expect(bar).not_to_contain_text("unknown")
+
+
 def test_a_sequence_being_written_is_still_there_after_a_restart(page, gds):
     """The page is loaded again when the GDS was restarted: the text and the name of the editor were lost."""
     text = "; not saved yet\nR00:00:00 CdhCore.cmdDisp.CMD_NO_OP\n"
