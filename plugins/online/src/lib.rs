@@ -134,7 +134,7 @@ impl Subcommand for Records {
                     .value_name("SECONDS")
                     .value_parser(groundkit_core::clap::value_parser!(f64))
                     .allow_negative_numbers(true)
-                    .help("Wait at most this long for the next matching item, print it and exit; 0 does not wait [default: follow until interrupted]"),
+                    .help("Wait at most this long for the next matching item, print it and exit; 0 takes it from what the GDS already holds or fails [default: follow until interrupted]"),
             )
     }
 
@@ -178,6 +178,19 @@ impl Subcommand for Records {
             if args.get_flag("no-follow") {
                 api::history(&api, self.kind, &mut after, Some(now), &accepts, &mut on_record).await?;
                 return Ok(ExitCode::SUCCESS);
+            }
+            if timeout.is_some() {
+                // What the GDS already holds is read whole, whatever the time given: the time is for what
+                // has not arrived yet, and zero waits for nothing.
+                let mut first = |record: &Value| {
+                    if !shown.get() {
+                        on_record(record);
+                    }
+                };
+                api::history(&api, self.kind, &mut after, None, &accepts, &mut first).await?;
+                if shown.get() {
+                    return Ok(ExitCode::SUCCESS);
+                }
             }
             let mut taken = |record: &Value| {
                 on_record(record);

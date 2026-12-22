@@ -120,9 +120,27 @@ def test_listings_and_time_outs(gds):
     assert done.returncode == 1 and done.stdout == ""
 
 
-def test_a_time_out_of_zero_does_not_wait_and_a_negative_one_is_refused(gds):
-    for tool in ("events", "channels"):
+def test_a_time_out_of_zero_takes_what_is_stored_and_does_not_wait(gds):
+    start = gds.client.cursor()
+    gds.cli("command-send", NO_OP)
+    gds.wait_for_event("OpCodeCompleted", start)
+    wait_for("a sample", lambda: gds.records("fprime.channel", limit=1))
+    for tool, stored in (("events", "OpCodeCompleted"), ("channels", "CdhCore.cmdDisp.CommandsDispatched")):
+        # With the history, the first stored item that matches is printed, alone.
+        done = gds.cli(tool, "--history", "--timeout", "0", "--search", stored, timeout=10)
+        assert done.stdout.count("\n") == 1 and stored in done.stdout and done.stderr == ""
+        # Without it, the item is one that comes after the tool started: a stored one is not printed, and a
+        # time lets the next one come.
+        command = [gds.binary, tool, "--url", gds.url, "--timeout", "60", "--search", stored]
+        waiting = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, cwd=gds.out)
+        wait_for("the item", lambda: gds.cli("command-send", NO_OP) and waiting.poll() is not None)
+        printed, errors = waiting.communicate(timeout=60)
+        assert waiting.returncode == 0 and printed.count("\n") == 1 and stored in printed, (printed, errors)
+        done = gds.cli(tool, "--timeout", "0", "--search", stored, check=False, timeout=10)
+        assert done.returncode in (0, 1) and done.stdout.count("\n") == 1 - done.returncode and done.stderr == ""
         done = gds.cli(tool, "--timeout", "0", "--components", "no.such.component", check=False, timeout=10)
+        assert done.returncode == 1 and done.stdout == "" and done.stderr == ""
+        done = gds.cli(tool, "--history", "--timeout", "0", "--components", "no.such.component", check=False, timeout=10)
         assert done.returncode == 1 and done.stdout == "" and done.stderr == ""
         done = gds.cli(tool, "--timeout=-1", check=False, timeout=10)
         assert done.returncode == 1 and done.stdout == "" and "--timeout: -1 is not between 0 and" in done.stderr
