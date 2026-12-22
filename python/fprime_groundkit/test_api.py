@@ -738,6 +738,8 @@ class TestApi:
 
         def accept(items, _first):
             if history.by_time:
+                if isinstance(start, Time):
+                    items = [item for item in items if item.get_time() >= start]
                 items = sorted(items, key=History.time_key)
                 if items and searched and History.time_key(items[0]) < History.time_key(searched[-1]):
                     # An item of an earlier flight time arrived late: search again, in the order of the history.

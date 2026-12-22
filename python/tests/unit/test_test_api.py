@@ -161,6 +161,14 @@ def test_an_awaited_sequence_is_in_flight_time_order(gds, api):
         assert found == api.await_telemetry_sequence(order, history, start=0, timeout=0)
 
 
+def test_an_awaited_sequence_has_nothing_before_its_start_time(gds, api):
+    gds.channel("a.b.Count", 1, seconds=80)
+    start = api.await_telemetry("a.b.Count", start=0, timeout=5).get_time()
+    later(api, gds.channel, "a.b.Mode", "IDLE", 70)
+    assert len(api.await_telemetry_sequence(["Mode", "Count"], start=start, timeout=0.5)) == 0
+    assert api.telemetry_history.size() == 2
+
+
 def test_histories_clear_and_report_new_items(gds, api):
     gds.event("a.b.Done", {"code": 1}, seconds=50)
     gds.event("a.b.Done", {"code": 2}, seconds=40)
