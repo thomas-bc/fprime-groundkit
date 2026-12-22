@@ -436,8 +436,6 @@ First version.
   member was ignored, so `"dry_run": true` in the body sent the command (a dry run is `?dry_run=true`).
 - A JSON `true` or `false` for an integer or float argument is refused (`POST /commands` 422, `seqgen`,
   `prm-write`), as `command-send` refuses the word; it was sent as 1 or 0.
-- `POST /commands` answers 400 to a body with a member written twice, at any depth (`name`, `args`, an
-  argument name, a member of a structure), and sends nothing; the last value was sent and the first dropped.
 - `Dictionary::packet_sets` names the telemetry packet sets of the dictionary.
 - `GET /api` lists the API versions served; `/version` has `revision`; `from` and `to` take ISO 8601.
 - A plugin route prefix is one segment of `a-z`, `0-9`, `-` that is no core route; record kinds under `gds.`
