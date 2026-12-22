@@ -105,6 +105,8 @@ impl App {
             .stdin(Stdio::null())
             .stdout(out)
             .stderr(err)
+            // A group of its own: what the application starts is stopped with it (LNK-13).
+            .process_group(0)
             .kill_on_drop(true)
             .spawn()
             .map_err(at)?;
@@ -123,14 +125,18 @@ impl App {
                     Err(e) => tracing::error!(app = %name, error = %e, "the flight application is lost"),
                 },
                 _ = stopped => {
+                    let deadline = tokio::time::Instant::now() + STOP_APP;
                     let pid = child.id().and_then(|pid| i32::try_from(pid).ok()).and_then(rustix::process::Pid::from_raw);
                     if let Some(pid) = pid {
-                        let _ = rustix::process::kill_process(pid, rustix::process::Signal::TERM);
+                        let _ = rustix::process::kill_process_group(pid, rustix::process::Signal::TERM);
                     }
                     if tokio::time::timeout(STOP_APP, alive.0.wait(child)).await.is_err() {
                         tracing::warn!(app = %name, "the flight application did not end when asked: killed");
                         let _ = child.start_kill();
                         let _ = alive.0.wait(child).await;
+                    }
+                    if let Some(group) = pid {
+                        end_group(group, deadline, &name).await;
                     }
                 }
             }
@@ -161,7 +167,8 @@ impl Alive {
     pub(crate) fn kill(&self) -> bool {
         let mut process = self.0.lock().unwrap_or_else(|e| e.into_inner());
         let pid = process.take().and_then(|pid| i32::try_from(pid).ok()).and_then(rustix::process::Pid::from_raw);
-        pid.is_some_and(|pid| rustix::process::kill_process(pid, rustix::process::Signal::KILL).is_ok())
+        // The group, of which it is the leader: what it started is killed with it.
+        pid.is_some_and(|pid| rustix::process::kill_process_group(pid, rustix::process::Signal::KILL).is_ok())
     }
 
     /// `child.wait()`, which forgets the process in the step that ends the wait.
@@ -185,6 +192,19 @@ struct Forget(Alive);
 impl Drop for Forget {
     fn drop(&mut self) {
         *(self.0).0.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    }
+}
+
+/// Wait until no process is left in the group of the application, and kill what is left at `deadline`:
+/// a script that started the application ends before it.
+async fn end_group(group: rustix::process::Pid, deadline: tokio::time::Instant, name: &str) {
+    while rustix::process::test_kill_process_group(group).is_ok() {
+        if tokio::time::Instant::now() >= deadline {
+            tracing::warn!(app = %name, "a process the flight application started did not end when asked: killed");
+            let _ = rustix::process::kill_process_group(group, rustix::process::Signal::KILL);
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
     }
 }
 
@@ -255,7 +275,8 @@ mod tests {
     #[tokio::test]
     async fn the_application_is_stopped_and_its_output_is_kept() {
         let dir = scratch("app", &["x"]);
-        let script = "echo started; trap 'echo ended; exit 0' TERM; while :; do sleep 0.05; done";
+        // No `sleep` in the loop: the group is signalled, and the shell would log that its `sleep` was terminated.
+        let script = "echo started; trap 'echo ended; exit 0' TERM; while :; do :; done";
         let app = App::start(Path::new("/bin/sh"), &["-c".into(), script.into()], Some(&dir)).unwrap();
         let log = || std::fs::read_to_string(dir.join("app.log")).unwrap_or_default();
         while log() != "started\n" {
@@ -301,5 +322,44 @@ mod tests {
         app.task.abort();
         assert!(app.task.await.unwrap_err().is_cancelled());
         assert!(!alive.kill());
+    }
+
+    /// The state of a process in `/proc`; `None` once it is gone or only waits to be read by its parent.
+    fn running(pid: &str) -> Option<String> {
+        let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+        let state = stat.rsplit(") ").next()?.chars().next()?;
+        (state != 'Z').then_some(stat)
+    }
+
+    #[tokio::test]
+    async fn what_the_application_started_is_stopped_with_it() {
+        // A script that starts the application, as a wrapper does: it ends at once when asked, and the
+        // second one leaves a process that ignores the request.
+        for (name, ignore, restore) in [("wrapper", "", ""), ("deaf", "trap '' TERM; ", "trap - TERM; ")] {
+            let dir = scratch(name, &["x"]);
+            let pid_file = dir.join("pid");
+            let script = format!("{ignore}sleep 600 & echo $! > {}; {restore}wait", pid_file.display());
+            let app = App::start(Path::new("/bin/sh"), &["-c".into(), script], None).unwrap();
+            let started = || std::fs::read_to_string(&pid_file).ok().filter(|text| text.ends_with('\n'));
+            let pid = loop {
+                match started() {
+                    Some(text) => break text.trim().to_string(),
+                    None => tokio::time::sleep(Duration::from_millis(10)).await,
+                }
+            };
+            assert!(running(&pid).is_some());
+            let asked = std::time::Instant::now();
+            app.stop().await;
+            // The signal was sent before `stop` returned; the process ends on it without a wait of ours.
+            while let Some(stat) = running(&pid) {
+                if asked.elapsed() > STOP_APP + Duration::from_secs(10) {
+                    let _ = std::process::Command::new("kill").args(["-KILL", &pid]).status();
+                    panic!("{name}: process {pid}, started by the application, still runs: {stat}");
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+            // Killed only when it did not end by itself in the time allowed.
+            assert_eq!(asked.elapsed() >= STOP_APP, name == "deaf", "{name}");
+        }
     }
 }

@@ -32,6 +32,8 @@ What `fprime-gk` 0.1.0 does not do. Differences from the Python GDS that are del
 - The deadline of a command (`?deadline=`, 10 s) counts from when the GDS reads the request: a GDS process
   that is stopped (`SIGSTOP`, a suspended machine) before it reads a command sends it when it goes on.
   `send-raw` (`POST /raw`) and the packets of a file uplink have no deadline.
+- An application that ends by itself while the GDS runs (a script that starts the flight software and does
+  not wait for it) is no longer stopped with the GDS: what it started keeps running.
 - A GDS that is killed (`kill -9`, the out-of-memory killer) cannot stop the application it started: the
   application keeps running, and the next `run --deployment` starts a second one. Stop it by hand
   (`pkill -f bin/<name>`) before starting again.
@@ -64,6 +66,10 @@ What `fprime-gk` 0.1.0 does not do. Differences from the Python GDS that are del
 - `POST /raw` refuses a packet whose type the framing does not know with the message of the Python GDS
   (`Value <n> out of range!`), which does not name the packet type.
 - `GET /commands/definitions`, `/events/definitions` and `/channels/definitions` give no argument types.
+
+## Command line
+
+- `fprime-gk --help` still lists the subcommands of a plugin named in `disabled_plugins`; running one is refused.
 
 ## Uplink bursts
 

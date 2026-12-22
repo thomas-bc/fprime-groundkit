@@ -268,6 +268,22 @@ fn a_plugin_can_be_disabled_in_the_configuration() {
     assert!(!stdout.contains("charts 0.1.0") && stdout.contains("channels 0.1.0"));
 }
 
+/// The command line is built before the file is read: the subcommand is still parsed, then refused.
+#[test]
+fn a_subcommand_of_a_disabled_plugin_is_refused_naming_the_plugin() {
+    let dir = scratch("disabled-subcommand");
+    std::fs::write(dir.join("fprime-gk.toml"), "disabled_plugins = [\"online\", \"repl\"]\n").unwrap();
+    for subcommand in ["events", "channels", "commands"] {
+        let (output, _, stderr) = fprime_gk(&[subcommand, "--url", "127.0.0.1:1"], &dir);
+        assert_eq!(output.status.code(), Some(1), "{subcommand}: {stderr}");
+        let said = format!(
+            "error: configuration: `fprime-gk {subcommand}` is a subcommand of plugin \"online\", \
+             which is in disabled_plugins\n"
+        );
+        assert!(stderr.ends_with(&said) && !stderr.contains("panicked"), "{subcommand}: {stderr}");
+    }
+}
+
 #[test]
 fn an_option_of_a_disabled_plugin_is_refused_saying_it_is_disabled() {
     let dir = scratch("disabled-option");
@@ -419,6 +435,38 @@ fn an_application_that_cannot_start_leaves_no_run_in_the_database() {
     assert!(!output.status.success() && stderr.contains("--app no-such-application: "), "{stderr}");
     assert_eq!((listing(&dir), listing(&dir.join("logs"))), (before.1, before.2), "{stderr}");
     assert!(std::fs::read(dir.join("kept.db")).unwrap() == before.0, "the database was written");
+}
+
+/// A GDS that only reads a database has no link: `--app` is refused as with `--replay`, whether the
+/// command line or the file asks for read-only, and by `check` as by `run`.
+#[test]
+fn a_read_only_gds_refuses_a_flight_application() {
+    let dir = scratch("read-only-app");
+    let deployment = dir.join("build-artifacts/Linux/Demo");
+    for part in ["dict", "bin"] {
+        std::fs::create_dir_all(deployment.join(part)).unwrap();
+    }
+    std::fs::copy(DICTIONARY, deployment.join("dict/DemoTopologyDictionary.json")).unwrap();
+    std::fs::write(deployment.join("bin/Demo"), "").unwrap();
+    std::fs::write(dir.join("reads.toml"), "read_only = true\n").unwrap();
+    let app: &[&str] = &["--dictionary", DICTIONARY, "--app", "/bin/true"];
+    let found: &[&str] = &["--deployment", dir.to_str().unwrap()];
+    // No database is there: a `run` that is not refused for the application ends on the database, not here.
+    for subcommand in ["run", "check"] {
+        for read_only in [&["--read-only"][..], &["--config", "reads.toml"]] {
+            for (application, option) in [(app, "--app"), (found, "--deployment")] {
+                let arguments = [&[subcommand, "--database", "none.db"], read_only, application].concat();
+                let (output, _, stderr) = fprime_gk(&arguments, &dir);
+                assert_eq!(output.status.code(), Some(1), "{arguments:?}: {stderr}");
+                let said = format!("error: configuration: {option} starts a flight application, which a read-only GDS");
+                assert!(stderr.contains(&said), "{arguments:?}: {stderr}");
+            }
+        }
+    }
+    // The dictionary of a deployment can still be used.
+    let arguments = [&["check", "--read-only", "--no-app"], found].concat();
+    let (output, stdout, stderr) = fprime_gk(&arguments, &dir);
+    assert!(output.status.success() && stdout.contains("application: none"), "{stdout}{stderr}");
 }
 
 /// SEC-11: an address that is not a loopback one is said at start and in `/status`; the default is not.

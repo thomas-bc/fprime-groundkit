@@ -124,6 +124,16 @@ impl GdsBuilder {
         self.plugins.iter().position(|p| p.manifest().name == name)
     }
 
+    /// The plugin that registers the subcommand `name`, disabled or not.
+    fn subcommand_owner(&self, name: &str) -> Option<&'static str> {
+        let registers = |plugin: &dyn Plugin| {
+            let mut alone = Registry::new();
+            let _ = alone.register(plugin);
+            alone.subcommands.iter().any(|s| s.command().get_name() == name)
+        };
+        self.plugins.iter().find(|plugin| registers(plugin.as_ref())).map(|plugin| plugin.manifest().name)
+    }
+
     /// Register every plugin not in `disabled`, note the overrides and check for
     /// conflicts (CUS-10). Decoders are built, and their match rules checked, when the
     /// configuration is known (`Registry::build_decoders`). No I/O happens here.
