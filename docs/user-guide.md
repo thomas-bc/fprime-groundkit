@@ -154,7 +154,8 @@ only one taken: a frame under another word is discarded as bytes without a start
 anything else (the length field, the checksum) is a framing layer of a project binary ([plugins.md](plugins.md)).
 
 A link that drops is tried again every second. The header of the page and
-`GET /api/v1/status` show its state and last error.
+`GET /api/v1/status` show its state and last error. The status also has the time data was last received
+(`link.last_received`), and `fprime-gk files queue` prints it beside the link state; the page does not show it.
 
 ### The configuration file
 

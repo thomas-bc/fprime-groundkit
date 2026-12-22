@@ -36,6 +36,7 @@ def test_a_file_given_before_the_link_is_sent_once_ref_connects(groundkit_bin, r
     try:
         queue = gds.client.get("files/uplink")
         assert not queue["paused"] and queue["link"] != "connected", queue
+        assert gds.cli("files", "queue").stdout.splitlines()[0] == f"queue: running, link: {queue['link']}, last received: never"
         with pytest.raises(ApiError) as refused:
             gds.client.post("files/uplink/resume", {})
         assert refused.value.status == 503, "resume must be refused without a link"
@@ -67,7 +68,9 @@ def test_files_queued_while_paused_are_sent_in_order_and_reach_ref_whole(gds):
         upload(gds, f"local/{name}", "--destination", name)
     names = [name for name, _ in UPLINKS]
     assert [f["state"] for f in gds.client.get("files/uplink")["files"] if f["name"] in names] == ["queued"] * len(UPLINKS)
-    assert "paused" in gds.cli("files", "queue").stdout
+    shown = gds.cli("files", "queue").stdout.splitlines()[0]
+    last = re.fullmatch(r"queue: paused, link: connected, last received: (\S+)", shown)
+    assert last and last[1] <= gds.client.status()["link"]["last_received"], shown
     gds.cli("files", "resume")
     for name, size in UPLINKS:
         done = finished(gds, name)

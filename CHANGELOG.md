@@ -172,3 +172,6 @@ First version.
   `groundkit_api` raises `TypeError` for an enumeration value of `fprime-gds`, also in a predicate (it never matched).
 - Plugins as Rust crates compiled into a project binary: adapters, framing layers, decoders, encoders,
   handlers, storages, routes, tabs, dashboard widgets, subcommands.
+- `link` of `GET /status` has `last_received`: the time bytes were last read from the link in this run, `null`
+  before the first. `GET /files/uplink` has it too and `fprime-gk files queue` prints it; `Status::received`,
+  `Status::last_received` and `StatusHandle::last_received` for a plugin.

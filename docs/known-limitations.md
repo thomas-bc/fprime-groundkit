@@ -177,6 +177,7 @@ meets in part:
 | CUS-11 | No tool checks that a change of the plugin interface comes with a new version |
 | LNK-9 | A downlinked file has no maximum size. It takes the disk space of the bytes received |
 | LNK-9, MNT-6 | There is no fuzzing target |
+| LNK-12 | The page does not show the time of last received data. `link.last_received` of `GET /api/v1/status` and `fprime-gk files queue` have it |
 | LNK-15 | No check shows that the UDP adapter keeps to one peer |
 | CLI-4 | There is no bridge (`fprime-comm-bridge`) |
 | CLI-6 | `fprime-gk --version` prints the version of the GDS only |

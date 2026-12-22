@@ -1,4 +1,4 @@
-use crate::StorageInfo;
+use crate::{StorageInfo, Timestamp};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
@@ -35,6 +35,7 @@ struct Data {
     link: LinkState,
     peer: Option<String>,
     link_error: Option<String>,
+    last_received: Option<Timestamp>,
     storage: String,
     gap: Option<(u64, u64)>,
     unstored: u64,
@@ -71,6 +72,19 @@ impl Status {
 
     pub fn link(&self) -> LinkState {
         self.with(|d| d.link)
+    }
+
+    /// `n` bytes were read from the link now: the count, and the time of the last received data.
+    pub fn received(&self, n: u64) {
+        self.with(|d| {
+            *d.counters.entry("bytes_received".to_string()).or_default() += n;
+            d.last_received = Some(Timestamp::now());
+        });
+    }
+
+    /// When bytes were last read from the link in this run; `None` before the first.
+    pub fn last_received(&self) -> Option<Timestamp> {
+        self.with(|d| d.last_received)
     }
 
     pub fn set_storage(&self, state: &str) {
@@ -120,7 +134,12 @@ impl Status {
                 })
                 .collect();
             json!({
-                "link": {"state": d.link.as_str(), "peer": d.peer, "error": d.link_error},
+                "link": {
+                    "state": d.link.as_str(),
+                    "peer": d.peer,
+                    "error": d.link_error,
+                    "last_received": d.last_received.map(Timestamp::to_iso),
+                },
                 "storage": {
                     "state": d.storage,
                     "gap": d.gap.map(|(first, last)| json!({"first_seq": first.to_string(), "last_seq": last.to_string()})),
@@ -152,6 +171,11 @@ impl StatusHandle {
     /// The link state, for a plugin that acts on it (FIL-4).
     pub fn link(&self) -> LinkState {
         self.status.link()
+    }
+
+    /// When data was last received from the flight side in this run (LNK-12).
+    pub fn last_received(&self) -> Option<Timestamp> {
+        self.status.last_received()
     }
 
     /// A condition the operator should know about: one of the warnings of the status.
