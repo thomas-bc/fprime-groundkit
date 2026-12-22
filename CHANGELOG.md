@@ -315,6 +315,9 @@ First version.
   their bound; the history ended there.
 - `GET /records/latest` from SQLite gives the entity `""` and no entity one record each, as memory storage does.
 - SQLite storage answers a query of more than 32,766 identifiers.
+- A record of a database whose stored `body` is not JSON, or whose `meta` is not a JSON object, is served with
+  `{"storage_error": "..."}` in its place and counted in one warning when the database is opened; it was
+  served with the body `null` or the meta `{}`.
 - `groundkit_params::Param::id` is a `u64` (it was a `u32`): a parameter identifier has the size of
   `FwPrmIdType`, up to 64 bits.
 - `groundkit_dictionary::Type::Enum::constants` holds `i128` values (they were `i64`): a dictionary whose `U64`

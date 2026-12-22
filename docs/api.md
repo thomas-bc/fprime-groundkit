@@ -57,6 +57,12 @@ Everything the GDS receives, sends or reports is a record:
 In a body, an integer of 64 bits is a string, a float that is not finite is `"NaN"`, `"Infinity"` or
 `"-Infinity"`, an enumeration is the name of its constant, an array is a list and a structure an object.
 
+A record of a database whose stored `body` is not JSON is served with the body
+`{"storage_error": "the stored body is not JSON"}`, and one whose stored `meta` is not a JSON object with the
+meta `{"storage_error": "the stored meta is not a JSON object"}`: no GDS writes such a value, so the file was
+changed by something else. The other fields of the record are as stored. The GDS counts these records in one
+warning of its log when it opens the database (`--replay`, `--read-only`, `--database`).
+
 The kinds of the stock binary: `fprime.event`, `fprime.channel`, `fprime.command`, `fprime.file.packet`,
 `fprime.file.uplink`, `fprime.file.downlink`, `fprime.file.problem`, `fprime.data_product`, `raw.sent`,
 `raw.discarded`, `gds.status`, `gds.decode_error`, `gds.unknown_packet`, `gds.plugin_fault`, `gds.storage_gap`,
