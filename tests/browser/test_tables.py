@@ -2,6 +2,7 @@
 
 No Ref: the check is the flight side of the link, so that it sends what it needs.
 """
+import binascii
 import csv
 import json
 import re
@@ -464,6 +465,30 @@ def test_a_cleared_mark_the_browser_holds_that_is_not_a_number_is_not_used(page,
         page.wait_for_selector("body[data-ready=true]")
         show(page, "advanced")
         expect(page.locator("#advanced-problems tbody tr").first).to_be_visible()
+
+
+def test_advanced_lists_a_tm_frame_count_that_does_not_follow_the_last_one(browser, groundkit_bin, dictionary_kept, tmp_path):
+    def idle(count):
+        """A TM frame of 32 bytes (spacecraft 0x44, virtual channel 1) that holds idle data only."""
+        frame = bytes([0x04, 0x42, 0, count]) + struct.pack(">H", 0x1800 | 0x7FE) + bytes(24)
+        return frame + struct.pack(">H", binascii.crc_hqx(frame, 0xFFFF))
+
+    options = ("--framing-ccsds-scid", "0x44", "--framing-ccsds-vcid", "1", "--framing-ccsds-frame-size", "32")
+    gds = Gds(groundkit_bin, tmp_path, *options, dictionary=dictionary_kept)
+    try:
+        with socket.create_connection(("127.0.0.1", gds.link_port)) as link:
+            link.sendall(idle(5) + idle(6) + idle(10))
+            page = browser.new_page()
+            page.goto(gds.url)
+            page.wait_for_selector("body[data-ready=true]")
+            show(page, "advanced")
+            expect(page.locator("#advanced-problems tbody tr")).to_have_count(1)
+            found = rows(page, "#advanced-problems")
+            assert [(r["kind"], r["problem"], r["bytes"]) for r in found] == [
+                ("gds.sequence_gap", "TM frames of virtual channel 1: count 10 received, 7 expected (3 missing)", "")], found
+            page.close()
+    finally:
+        gds.stop()
 
 
 def test_a_stored_run_is_shown_read_only_with_its_records(page, gds):

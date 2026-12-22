@@ -3,7 +3,7 @@
 import { LitElement, html } from "/ui/lit.js";
 
 // The record kinds that tell of a problem: the error list.
-const PROBLEMS = ["gds.decode_error", "gds.unknown_packet", "raw.discarded", "gds.plugin_fault", "gds.storage_gap"];
+const PROBLEMS = ["gds.decode_error", "gds.unknown_packet", "raw.discarded", "gds.plugin_fault", "gds.storage_gap", "gds.sequence_gap"];
 const KEEP = 200000; // problems kept in the page; older ones stay in the record API
 
 class AdvancedTab extends LitElement {
