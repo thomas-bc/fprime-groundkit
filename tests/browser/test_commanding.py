@@ -247,27 +247,6 @@ def test_markup_in_a_string_is_shown_as_text_and_a_history_row_loads_and_resends
     page.wait_for_function(f"() => document.querySelectorAll('#command-history tbody tr').length === {len(history) + 1}")
 
 
-def test_a_resent_minus_zero_keeps_its_sign(page, gds):
-    """`-0.0` was shown as `0` in the history and in the form, and Resend sent `+0.0`: JSON has no -0."""
-    line = "Ref.SG1.Settings, 1, -0.0, -0.0, SINE"
-    page.fill("#command-string", line)
-    page.press("#command-string", "Enter")
-    before = len(gds.records(COMMAND))
-    page.click("#command-send")
-    wait_for("the command", lambda: len(gds.records(COMMAND)) > before, 10)
-    first = last_command(gds)
-    assert base64.b64decode(first["raw"]).endswith(struct.pack(">IffI", 1, -0.0, -0.0, 2)), first
-    expect(page.locator("#command-history tbody tr:first-child td[data-col=string]")).to_have_text(
-        "Ref.SG1.Settings, 1, -0, -0, SINE")
-    page.click("#command-history tbody tr:first-child button[data-action=resend]")
-    wait_for("the command sent again", lambda: last_command(gds)["seq"] != first["seq"], 10)
-    assert last_command(gds)["raw"] == first["raw"], (first, last_command(gds))
-    page.click("#command-clear")
-    page.click("#command-history tbody tr:first-child button[data-action=load]")
-    expect(page.locator('[data-arg="Amplitude"]')).to_have_value("-0")
-    expect(page.locator('[data-arg="Phase"]')).to_have_value("-0")
-
-
 def test_a_32_bit_float_is_shown_in_the_history_as_it_was_typed(page, gds):
     """`0.1` and `-3.4e38` sent as F32 were shown as `0.10000000149011612` and `-3.3999999521443642e+38`, the
     digits of the 64-bit number that carries them. What is sent, and sent again, is the same value."""

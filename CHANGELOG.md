@@ -131,8 +131,6 @@ First version.
 - A telemetry packet with a channel that does not decode keeps its other channels; that channel is one
   `gds.decode_error` record. A packet whose values are not the size of its channels in the dictionary is a
   decode error, and a dictionary with several packet sets is a warning of the status: the first is used.
-- An event, channel or telemetry packet identifier beyond 32 bits is a decode error; it was read as the
-  identifier of its low 32 bits.
 - The time base and the time context of a flight time are kept up to 32 bits (`FwTimeBaseStoreType`,
   `FwTimeContextStoreType`); a value beyond 32 bits is a decode error, and a data product with such a value
   is listed as not valid, with that error.
@@ -184,8 +182,6 @@ First version.
   `(cannot be shown)`, the other rows stay, and the console of the browser has the error once.
 - CSV export: `-Infinity` is written as the table shows it; it had an apostrophe before it, as a text that a
   spreadsheet would run as a formula has.
-- Commanding: a float `-0.0` keeps its sign in the history, in a loaded row and when it is sent again: the
-  row read `0` and Resend sent `+0.0`.
 - Commanding: an `F32` argument is shown in the history with the digits of 32 bits, as it was typed (`0.1`,
   `-3.4e+38`), not with those of the 64-bit number that carries it (`0.10000000149011612`,
   `-3.3999999521443642e+38`). The value sent, and sent again, is unchanged.
@@ -286,8 +282,7 @@ First version.
   dictionary with a time base field of 8 bits no longer has every sequence refused; the size printed is
   that of the records whatever the width of the field, and a sequence without a command no longer panics.
 - `seqgen`, `POST /sequences/check` and `/sequences/compile`: a point of a number is followed by a digit, as
-  for `fprime-seqgen` (`100.` and `5.e1` are a syntax error); a whole number beyond 64 bits is taken by a
-  float member of an array or struct argument (it was refused as text that cannot keep it).
+  for `fprime-seqgen` (`100.` and `5.e1` are a syntax error).
 - `seqgen`, `prm-write` and `prm-decode` refuse an output that is the file they read (the default output of
   an input that has its extension already, the input named again, a link to it), as `dp decode` does; the
   input was replaced by the output.
@@ -399,8 +394,7 @@ First version.
 - `Records::unwritten()`: how many records are accepted and not yet written by the storage.
 - HTTP and WebSocket API version 1 under `/api/v1`.
 - `POST /commands`: the JSON text of an array or a structure takes each member as a JSON value does, as a
-  number or as text. An integer beyond 64 bits given as a number is refused as out of range; the message
-  was `is not an integer`.
+  number or as text.
 - `GET /logs/<name>?format=text` without `limit` answers the whole log, sent as it is read, and so does `Download`
   of the Logs tab: they gave the oldest 1,000 and 10,000 lines without saying so.
 - `limit=0` of `GET /records` and `/records/latest` answers 400; it gave the default page of 1,000 records.

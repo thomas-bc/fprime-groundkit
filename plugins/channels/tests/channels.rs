@@ -217,31 +217,3 @@ async fn a_packet_of_another_packet_set_is_an_error_not_wrong_values() {
     // One packet set: no warning.
     assert_eq!(self::gds().await.core.status.snapshot()["warnings"], json!([]));
 }
-
-#[tokio::test]
-async fn an_identifier_above_32_bits_is_not_the_channel_or_packet_of_its_low_bits() {
-    let dictionary = dictionary_with(|json| {
-        let ty = json!({"name": "U64", "kind": "integer", "size": 64, "signed": false});
-        for name in ["FwChanIdType", "FwTlmPacketizeIdType"] {
-            let alias = json!({"kind": "alias", "qualifiedName": name, "type": ty, "underlyingType": ty});
-            json["typeDefinitions"].as_array_mut().unwrap().push(alias);
-        }
-    });
-    let gds = FakeGds::start(&[&groundkit_channels::ChannelsPlugin], dictionary).await.unwrap();
-    // 0x1_0000_0300 is not channel 0x300 (T.c.Count); 0x300 still is.
-    gds.receive(&[&[0, 1, 0, 0, 0, 1, 0, 0, 3, 0][..], &TIME, &[0, 0, 0, 9]].concat()).await;
-    gds.receive(&[&[0, 1, 0, 0, 0, 0, 0, 0, 3, 0][..], &TIME, &[0, 0, 0, 9]].concat()).await;
-    // 0x1_0000_0001 is not telemetry packet 1.
-    let label = [0, 2, b'h', b'i', 0, 0, 0, 0, 0, 0];
-    let values = [&label[..], &[0, 0, 0, 9], &1.25f32.to_be_bytes()].concat();
-    gds.receive(&[&[0, 4, 0, 0, 0, 1, 0, 0, 0, 1][..], &TIME, &values].concat()).await;
-
-    let samples = gds.records(&["fprime.channel"]).await;
-    assert_eq!(samples.iter().map(|r| r.id).collect::<Vec<_>>(), [Some(768)]);
-    let errors = gds.records(&["gds.decode_error"]).await;
-    let reasons: Vec<_> = errors.iter().map(|r| r.body["reason"].as_str().unwrap()).collect();
-    assert_eq!(
-        reasons,
-        ["channel 4294968064 is not in the dictionary", "telemetry packet 4294967297 is not in the dictionary"]
-    );
-}

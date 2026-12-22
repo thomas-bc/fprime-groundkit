@@ -22,20 +22,6 @@ function initial(type, cleared = false) {
   }
 }
 
-// The text of a value of a record. A float -0 keeps its sign: `String(-0)` is "0".
-function text(value) {
-  return Object.is(value, -0) ? "-0" : String(value);
-}
-
-// The arguments of a record as they are sent again. JSON has no -0 (`JSON.stringify(-0)` is "0"), so it goes
-// as the text the form sends.
-function again(args) {
-  if (Object.is(args, -0)) return "-0";
-  if (Array.isArray(args)) return args.map(again);
-  if (args !== null && typeof args === "object") return Object.fromEntries(Object.entries(args).map(([k, v]) => [k, again(v)]));
-  return args;
-}
-
 const DECIMAL = /^[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i;
 // The texts a number input holds: the others (`+1.5`, `5.`, `inf`) it shows as nothing.
 const HELD = /^-?(\d+|\d*\.\d+)(e[+-]?\d+)?$/i;
@@ -73,8 +59,8 @@ function fromRecord(type, value) {
       }));
     // A text of the Command String stays as typed (`TRUE`, `yes`, `1`), as in the input of the Python page.
     case "bool": return String(value);
-    case "float": return value === FILL_NEEDED ? null : floatText(text(value));
-    default: return value === FILL_NEEDED && type.kind !== "string" ? null : text(value);
+    case "float": return value === FILL_NEEDED ? null : floatText(String(value));
+    default: return value === FILL_NEEDED && type.kind !== "string" ? null : String(value);
   }
 }
 
@@ -190,11 +176,11 @@ function shown(type, value) {
       if (type.bits === 32 && typeof value === "number" && value !== 0 && Number.isFinite(value) && Math.fround(value) === value) {
         for (let digits = 1; digits <= 9; digits++) {
           const short = Number(value.toPrecision(digits));
-          if (Math.fround(short) === value) return text(short);
+          if (Math.fround(short) === value) return String(short);
         }
       }
-      return text(value);
-    default: return text(value);
+      return String(value);
+    default: return String(value);
   }
 }
 
@@ -332,7 +318,7 @@ class CommandsTab extends LitElement {
         <button class="action secondary" type="button" data-action="load" title="Put this command and its arguments in the form"
           @click=${() => this.loadRecord(r)}>Load</button>
         <button class="action secondary" type="button" data-action="resend" title="Send this command again as it was sent"
-          ?disabled=${!this.gds.run.live || this.sending} @click=${() => this.send({ name: r.body.name, args: again(r.body.args || {}) })}>Resend</button>` },
+          ?disabled=${!this.gds.run.live || this.sending} @click=${() => this.send({ name: r.body.name, args: r.body.args || {} })}>Resend</button>` },
     ];
     this.stop = this.gds.records.follow({ kinds: [KIND], afterSeq: 0 }, (records) => this.sent(records));
     this.stop.ready.then(() => { this.dataset.history = "loaded"; });
