@@ -180,7 +180,7 @@ would start.
 | Link lost | State `disconnected`, a new attempt every second; sends are refused |
 | Link disabled by an operator | Adapter closed, state `disabled`, no attempt until enabled |
 | Storage failure, full disk, commit that hangs | The failure path of the pipeline, above |
-| Plugin code that blocks without yielding | A handler stalls itself only. A decoder or framing layer stalls the link; this is not detected |
+| Plugin code that blocks without yielding | Not detected. A handler or a route holds one thread of the runtime; a decoder or framing layer stalls the link, and the API with it when the thread it holds is the one that serves the sockets. The stop is bounded all the same: 5 s after the signal the process ends, the flight application is killed when it has not ended and the records not written are counted in the log (LNK-14). The 5 s are over the bounds of the steps of a stop (connections 2 s, plugin tasks 2 s, storage 3 s, application 2 s), so they also cut a stop that is slow with no plugin at fault |
 
 With `--read-only` (and `fprime-gk run --replay`) the storage is opened without starting a run, the link and the
 handlers are not started, and publishing is refused.

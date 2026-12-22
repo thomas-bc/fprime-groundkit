@@ -438,6 +438,11 @@ impl Records {
         Ok(())
     }
 
+    /// How many records were accepted and are not yet given to storage.
+    pub fn unwritten(&self) -> usize {
+        self.0.state.lock().unwrap_or_else(|e| e.into_inner()).pending.len()
+    }
+
     /// Highest sequence number broadcast so far; of a read-only pipeline, the last one stored of its run.
     pub fn cursor(&self) -> u64 {
         self.0.cursor.load(Ordering::SeqCst)

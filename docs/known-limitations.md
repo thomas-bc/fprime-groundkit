@@ -25,6 +25,8 @@ What `fprime-gk` 0.1.0 does not do. Differences from the Python GDS that are del
   (`pkill -f bin/<name>`) before starting again.
 - The plugin `files` cannot be left out alone: `sequences` uses its routes, so `disabled_plugins = ["files"]`
   is refused, for every subcommand, until `sequences` is in the list too.
+- Plugin code that blocks is not detected while the GDS runs: a decoder or a framing layer that does not return
+  stalls the link and may stall the API ([plugins.md](plugins.md#a-handler)). Only the stop is bounded.
 - The log of the GDS itself goes to the terminal, not to a file.
 
 ## Command line

@@ -2,8 +2,10 @@
 //! `--deployment`) and the browser (`--open`).
 
 use groundkit_core::{Error, Result};
+use std::future::Future;
 use std::path::{Path, PathBuf};
-use std::process::Stdio;
+use std::process::{ExitStatus, Stdio};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::sync::oneshot;
 use tokio::task::JoinHandle;
@@ -66,6 +68,7 @@ fn not_one(dir: &Path, what: &str, found: &[PathBuf]) -> Error {
 
 /// The flight application, running as a child of the GDS.
 pub struct App {
+    alive: Alive,
     stop: oneshot::Sender<()>,
     task: JoinHandle<()>,
 }
@@ -79,7 +82,7 @@ impl App {
             Some(dir) => (Stdio::from(output(dir).map_err(at)?), Stdio::from(output(dir).map_err(at)?)),
             None => (Stdio::null(), Stdio::null()),
         };
-        let mut child = tokio::process::Command::new(path)
+        let child = tokio::process::Command::new(path)
             .args(arguments)
             .stdin(Stdio::null())
             .stdout(out)
@@ -88,12 +91,16 @@ impl App {
             .spawn()
             .map_err(at)?;
         tracing::info!(app = %path.display(), ?arguments, "flight application started");
+        let alive = Alive(Arc::new(Mutex::new(child.id())));
         let (stop, stopped) = oneshot::channel();
         let name = path.display().to_string();
+        // In this order, which is the one they are dropped in: a task that is dropped forgets the process first.
+        let mut held = (Forget(alive.clone()), child);
         let task = tokio::spawn(async move {
+            let (alive, child) = (&held.0, &mut held.1);
             tokio::select! {
                 // The GDS keeps running: its records stay readable and the link waits for an application.
-                status = child.wait() => match status {
+                status = alive.0.wait(child) => match status {
                     Ok(status) => tracing::error!(app = %name, %status, "the flight application ended"),
                     Err(e) => tracing::error!(app = %name, error = %e, "the flight application is lost"),
                 },
@@ -102,20 +109,64 @@ impl App {
                     if let Some(pid) = pid {
                         let _ = rustix::process::kill_process(pid, rustix::process::Signal::TERM);
                     }
-                    if tokio::time::timeout(STOP_APP, child.wait()).await.is_err() {
+                    if tokio::time::timeout(STOP_APP, alive.0.wait(child)).await.is_err() {
                         tracing::warn!(app = %name, "the flight application did not end when asked: killed");
-                        let _ = child.kill().await;
+                        let _ = child.start_kill();
+                        let _ = alive.0.wait(child).await;
                     }
                 }
             }
         });
-        Ok(App { stop, task })
+        Ok(App { alive, stop, task })
     }
 
     /// Ask the application to end and wait until it has, at most `STOP_APP` (LNK-14).
     pub async fn stop(self) {
         let _ = self.stop.send(());
         let _ = self.task.await;
+    }
+
+    /// What kills the application from a thread that cannot wait for `stop` (LNK-14).
+    pub(crate) fn alive(&self) -> Alive {
+        self.alive.clone()
+    }
+}
+
+/// The process of the application for as long as it has not been waited for: after that its number may be
+/// the one of another process, and is forgotten. The wait and the kill hold the same lock, so a kill never
+/// reaches a process that was waited for.
+#[derive(Clone)]
+pub(crate) struct Alive(Arc<Mutex<Option<u32>>>);
+
+impl Alive {
+    /// Kill the application at once, when it still runs. Says whether a signal was sent.
+    pub(crate) fn kill(&self) -> bool {
+        let mut process = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        let pid = process.take().and_then(|pid| i32::try_from(pid).ok()).and_then(rustix::process::Pid::from_raw);
+        pid.is_some_and(|pid| rustix::process::kill_process(pid, rustix::process::Signal::KILL).is_ok())
+    }
+
+    /// `child.wait()`, which forgets the process in the step that ends the wait.
+    async fn wait(&self, child: &mut tokio::process::Child) -> std::io::Result<ExitStatus> {
+        std::future::poll_fn(|context| {
+            let mut process = self.0.lock().unwrap_or_else(|e| e.into_inner());
+            let ended = std::pin::pin!(child.wait()).poll(context);
+            if ended.is_ready() {
+                *process = None;
+            }
+            ended
+        })
+        .await
+    }
+}
+
+/// Forgets the process when the task that waits for it is dropped with the runtime: the runtime then kills
+/// the application and waits for it.
+struct Forget(Alive);
+
+impl Drop for Forget {
+    fn drop(&mut self) {
+        *(self.0).0.lock().unwrap_or_else(|e| e.into_inner()) = None;
     }
 }
 
@@ -192,5 +243,33 @@ mod tests {
         app.stop().await;
         assert!(started.elapsed() < STOP_APP + Duration::from_secs(1));
         assert!(App::start(Path::new("/no/such/app"), &[], None).is_err());
+    }
+
+    #[tokio::test]
+    async fn an_application_that_has_ended_is_not_killed_its_number_may_be_of_another_process() {
+        // It still runs: the kill of a stop that takes too long reaches it, once.
+        let mut app = App::start(Path::new("/bin/sh"), &["-c".into(), "sleep 60".into()], None).unwrap();
+        let alive = app.alive();
+        assert!(alive.kill());
+        (&mut app.task).await.unwrap();
+        assert!(!alive.kill());
+
+        // It ended by itself and was waited for: nothing is sent to its number.
+        let mut app = App::start(Path::new("/bin/sh"), &["-c".into(), "exit 3".into()], None).unwrap();
+        let alive = app.alive();
+        (&mut app.task).await.unwrap();
+        assert_eq!(*alive.0.lock().unwrap(), None);
+        assert!(!alive.kill());
+
+        // The same after an ordinary stop, and when the task is dropped before the application ends.
+        let app = App::start(Path::new("/bin/sh"), &["-c".into(), "sleep 60".into()], None).unwrap();
+        let alive = app.alive();
+        app.stop().await;
+        assert!(!alive.kill());
+        let app = App::start(Path::new("/bin/sh"), &["-c".into(), "sleep 60".into()], None).unwrap();
+        let alive = app.alive();
+        app.task.abort();
+        assert!(app.task.await.unwrap_err().is_cancelled());
+        assert!(!alive.kill());
     }
 }
