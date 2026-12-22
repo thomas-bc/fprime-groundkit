@@ -47,7 +47,8 @@ for the tests of the page that need no flight software; `ref` and
 `FPRIME=<checkout>` names one that has its virtual environment in `fprime-venv`. `Ref` is built once per commit
 of that checkout, and at every run while it holds changes that are not committed. `target/fprime` is replaced
 when the branch moves: `scripts/fprime.sh` stops instead when it holds a change that is not committed or a
-commit that is on no remote, so work goes in a checkout of your own. The script fails when a check
+commit that is on no remote, so work goes in a checkout of your own. Without network it uses the
+`target/fprime` a run before made, and says so. The script fails when a check
 leaves a file in the tree or a process running.
 
 The workflow (`.github/workflows/check.yml`) runs `fast`, `ref` and a build with the oldest supported toolchain

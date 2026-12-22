@@ -6,9 +6,10 @@
 # scripts/fprime.rev names a branch of nasa/fprime (devel) or a commit. Clones what it names now, with its
 # submodules, and installs requirements.txt (fprime-util, and fprime-gds for the comparison) in
 # <directory>/fprime-venv. Does nothing when the directory already holds that commit, its submodules and the
-# tools. A directory at another commit is a clone this script made before and is replaced; one that holds work
-# (a change that is not committed, a commit on no remote, files that are not a checkout) is kept, and the
-# script fails.
+# tools. When the source cannot be read (no network), a directory that holds a checkout and its tools is used as
+# it is, with a line that says so. A directory at another commit is a clone this script made before and is
+# replaced; one that holds work (a change that is not committed, a commit on no remote, files that are not a
+# checkout) is kept, and the script fails.
 # FPRIME_REPOSITORY names another clone source (a fork, a local checkout).
 set -euo pipefail
 dir=${1:-}
@@ -18,8 +19,20 @@ dir=${dir:-target/fprime}
 repository=${FPRIME_REPOSITORY:-https://github.com/nasa/fprime}
 rev=$(cat scripts/fprime.rev)
 # The commit a branch is at; a commit is not a name the repository lists, and is taken as written.
-commit=$(git ls-remote "$repository" "refs/heads/$rev" | cut -f1)
-rev=${commit:-$rev}
+if listed=$(git ls-remote "$repository" "refs/heads/$rev" 2>&1); then
+    commit=$(cut -f1 <<< "$listed")
+    rev=${commit:-$rev}
+elif git -C "$dir" rev-parse --quiet --verify HEAD > /dev/null 2>&1 &&
+    cmp -s "$dir/requirements.txt" "$dir/fprime-venv/requirements.txt"; then
+    # No network: the checkout a run before made, with its tools, is used as it is.
+    echo "fprime.sh: cannot read $repository ($(tail -n 1 <<< "$listed")): uses the checkout in $dir as it is" >&2
+    rev=$(git -C "$dir" rev-parse HEAD)
+else
+    echo "fprime.sh: cannot read $repository, and $dir holds no complete checkout with its tools:" >&2
+    echo "  ${listed//$'\n'/$'\n'  }" >&2
+    echo "  Run it again with network, or name an F Prime checkout that has its tools: FPRIME=<directory> scripts/check.sh ref" >&2
+    exit 1
+fi
 
 kept() {
     echo "fprime.sh: $dir is not at $rev and $1: it is not replaced." >&2

@@ -2,9 +2,13 @@
 each on a small tree written by the test: no F Prime, no network."""
 import os
 import re
+import signal
 import subprocess
 import sys
+import zipfile
 from pathlib import Path
+
+from lib.process import wait_for
 
 ROOT = Path(__file__).resolve().parents[2]
 GIT = ["git", "-c", "user.name=check", "-c", "user.email=check@example.invalid", "-c", "protocol.file.allow=always"]
@@ -192,6 +196,66 @@ def test_fprime_sh_installs_again_the_tools_a_run_before_did_not_finish(out):
     tool.chmod(0o755)
     done = fprime_sh(out / "checkout", out / "upstream", PIP_NO_INDEX="1")
     assert done.returncode != 0, "fprime.sh exited 0 on an environment that lacks packages of requirements.txt"
+
+
+def wheel(directory, name, files, requires=(), script=None):
+    """A wheel written by hand: no build tool, no network."""
+    info = f"{name}-1.dist-info"
+    with zipfile.ZipFile(directory / f"{name}-1-py3-none-any.whl", "w") as archive:
+        for path, text in files.items():
+            archive.writestr(path, text)
+        archive.writestr(f"{info}/METADATA", f"Metadata-Version: 2.1\nName: {name}\nVersion: 1\n" + "".join(f"Requires-Dist: {r}\n" for r in requires))
+        archive.writestr(f"{info}/WHEEL", "Wheel-Version: 1.0\nGenerator: test\nRoot-Is-Purelib: true\nTag: py3-none-any\n")
+        if script:
+            archive.writestr(f"{info}/entry_points.txt", f"[console_scripts]\n{script} = {name}:main\n")
+        archive.writestr(f"{info}/RECORD", "")
+
+
+def test_fprime_sh_installs_again_after_a_pip_that_was_interrupted(out):
+    """requirements.txt names a large package that needs a small one with the script `fprime-util` (as fprime-gds
+    needs fprime-tools); the run is interrupted once pip has written the script and still unpacks the large one."""
+    out = Path(out)
+    (out / "wheels").mkdir(parents=True)
+    wheel(out / "wheels", "tools", {"tools/__init__.py": "def main():\n    pass\n"}, script="fprime-util")
+    wheel(out / "wheels", "large", {f"large/m{n}.py": "x = 1\n" * 200 for n in range(30000)}, requires=["tools"])
+    repository(out / "upstream", {"requirements.txt": "large\n"})
+    env = {**os.environ, **FILE, "FPRIME_REPOSITORY": str(out / "upstream"), "PIP_NO_INDEX": "1", "PIP_FIND_LINKS": str(out / "wheels")}
+    command = [ROOT / "scripts/fprime.sh", out / "checkout"]
+    tool = out / "checkout/fprime-venv/bin/fprime-util"
+    first = subprocess.Popen(command, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    try:
+        wait_for("pip to write fprime-util", lambda: tool.exists() or first.poll() is not None, 240)
+        assert first.poll() is None, "the test is wrong: the install ended before it could be interrupted"
+        os.killpg(first.pid, signal.SIGINT)
+        assert first.wait(timeout=60) != 0, "the test is wrong: the interrupted run exited 0"
+    finally:
+        if first.poll() is None:
+            os.killpg(first.pid, signal.SIGKILL)
+    python = out / "checkout/fprime-venv/bin/python"
+
+    def large():
+        return subprocess.run([python, "-c", "import large.m29999"], capture_output=True).returncode == 0
+
+    assert tool.exists() and not large(), "the test is wrong: the large package was installed whole before the interrupt"
+    second = subprocess.run(command, env=env, capture_output=True, text=True, timeout=300)
+    assert second.returncode == 0 and large(), f"exit {second.returncode}, the large package is {'' if large() else 'not '}installed: {second.stderr.strip()}"
+
+
+def test_fprime_sh_uses_the_checkout_it_made_when_the_source_cannot_be_read(out):
+    out = Path(out)
+    repository(out / "upstream", {"requirements.txt": ""})
+    first = fprime_sh(out / "checkout", out / "upstream")
+    assert first.returncode == 0, "the test is wrong: " + first.stderr
+    # No network: the source cannot be reached any more.
+    (out / "upstream").rename(out / "gone")
+    second = fprime_sh(out / "checkout", out / "upstream")
+    assert second.returncode == 0 and "fprime.sh: cannot read" in second.stderr and "uses the checkout" in second.stderr, \
+        f"exit {second.returncode}: {second.stderr.strip()!r}"
+    # Without a complete checkout there is nothing to go on with: the script says what to do.
+    third = fprime_sh(out / "other", out / "upstream")
+    assert third.returncode == 1 and "fprime.sh: cannot read" in third.stderr and "FPRIME=" in third.stderr, \
+        f"exit {third.returncode}: {third.stderr.strip()!r}"
+    assert not (out / "other").exists()
 
 
 def fprime_util(directory):
