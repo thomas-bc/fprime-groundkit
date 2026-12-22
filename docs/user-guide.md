@@ -260,6 +260,155 @@ fprime-gk command-send DataProducts.dpCat.START_XMIT_CATALOG --arguments NO_WAIT
 3. `START_XMIT_CATALOG` sends the products of the catalog down. The Downlink tab shows the transfer, and when
    it is finished the file is in `files/downlink/` and the product is in the Data Products tab, decoded.
 
+## File transfer over CFDP
+
+By default files are transferred with `Fw::FilePacket`, the protocol of `Svc.FileUplink` and
+`Svc.FileDownlink`. A deployment built with `Svc.Ccsds.CfdpManager` in their place (the subtopology
+`FileHandlingCfdp`) speaks CFDP (CCSDS 727.0-B-5) instead: choose `cfdp` for it, and only for it. The GDS does
+not guess the protocol from what it receives.
+The transfers are class 1 (unacknowledged); what is not supported is in
+[known-limitations.md](known-limitations.md#cfdp).
+
+### Configuration
+
+```sh
+fprime-gk run --deployment <directory> --files-protocol cfdp
+```
+
+```toml
+[plugins.files]
+protocol = "cfdp"
+cfdp-ground-entity = 100
+cfdp-flight-entity = 42
+```
+
+The options of the `files` plugin, `--files-<name>` on the command line and `<name>` under `[plugins.files]`:
+
+| Option | Default | Meaning |
+|---|---|---|
+| `directory` | `files` in the directory of the run | Where uplinked and downlinked files are kept |
+| `protocol` | `fprime` | `fprime` (`Fw::FilePacket`) or `cfdp` (CFDP class 1) |
+| `chunk-size` | 256; 981 with `cfdp` | Bytes of file data per uplink packet. A size whose packet the framing does not carry is refused at start |
+| `cooldown` | 0.01 | Seconds between two uplink packets |
+| `timeout` | 20 | Seconds without progress after which a transfer fails, uplink or downlink |
+| `max-upload-bytes` | 67108864 | Largest file accepted for uplink |
+| `cfdp-ground-entity` | 100 | CFDP entity id of the ground: the source of an uplink, and the destination a downlink must name |
+| `cfdp-flight-entity` | 42 | CFDP entity id of the flight software: the destination of an uplink |
+
+The defaults of the two entity ids and of the chunk size with `cfdp` are those of `CfdpManager`
+(`FileInDefaultDestEntityId`, `LocalEid`, `OutgoingFileChunkSize`).
+
+### Uplink
+
+The command, the Uplink tab and the routes are those of the other protocol:
+
+```sh
+fprime-gk file-uplink few.bin uplink-few.bin
+```
+
+The ground sends one Metadata PDU, the file data and one EOF PDU, then watches the events of `CfdpManager` for
+2 s; the next file of the queue is sent meanwhile. `CfdpManager` receives at most five files at a time, so the
+queue holds the next file back while five ended in the last 5 s.
+
+Two things of the other protocol are refused: `Select Packets` (the `packets` of an upload) and the cancel
+packet (`POST /files/uplink/cancel-packet`). An uplink is canceled in the queue; the ground then sends an EOF
+PDU that says so.
+
+### Downlink
+
+There is no command-line tool or button that starts a downlink: the flight software is commanded to send the
+file, and the Downlink tab and `fprime-gk files` show it as it arrives.
+
+```sh
+fprime-gk command-send FileHandlingCfdp.cfdpManager.SendFile --arguments 0 100 CLASS_1 KEEP 0 few.bin downlink/few.bin
+```
+
+The arguments are the CFDP channel, the destination entity (the ground: `cfdp-ground-entity`), the class, `KEEP`
+or `DELETE` for the file on board, the priority, the source name and the destination name. The file is stored
+under the base name of the destination name. `CLASS_1` must be asked for: a class 2 transfer is refused. A PDU for
+another entity is reported as a problem (`fprime.file.problem`) and starts nothing.
+
+The ground builds each file from the PDUs of one source entity and transaction, in whatever order they come and
+with duplicates, and finishes it when the EOF PDU has come and size and checksum agree.
+
+### States
+
+| State | Uplink | Downlink |
+|---|---|---|
+| `queued` | Waiting in the queue | |
+| `transferring` | PDUs are being sent | PDUs are being received |
+| `finished` | `CfdpManager` reported `RxFileTransferCompleted` for the transaction | EOF received, size and checksum agree |
+| `sent` | Every PDU is sent and no event about the transaction came within 2 s: nothing says the file arrived | |
+| `failed` | `CfdpManager` reported `RxFileTransferFailed` or `RxTransactionLimitReached` for the transaction, or a fatal event; the link dropped; no PDU could be sent for `timeout` | No PDU for `timeout` while EOF or file data is missing; wrong size or checksum type; class 2; the flight side ended the transfer with an error |
+| `canceled` | Canceled in the queue while it was sent | The flight side canceled the transfer |
+| `removed` | Taken out of the queue before it was sent | |
+
+`fprime-gk file-uplink` exits 0 for `finished` only.
+
+### When a PDU is lost
+
+Class 1 has no retransmission: a transfer that lost a PDU is started again by the operator.
+
+| Lost | Uplink | Downlink |
+|---|---|---|
+| File Data | `failed`: `CfdpManager` reports `RxCrcMismatch`, then `RxFileTransferFailed` | `failed` once no PDU came for `timeout`: `checksum is ..., the EOF PDU says ..., file data was lost` |
+| EOF | `sent`; `CfdpManager` reports `RxInactivityTimeout` after its own timer (120 s) | `failed` once no PDU came for `timeout`: `no data for 20 s and no EOF PDU` |
+| Metadata | `sent`: no file is written and no `RxFileTransferFailed` comes | `finished`: the name is not known, so the file is kept as `cfdp-<source entity>-<transaction>` and a problem says so |
+
+The uplink column is what `Ref` did when the PDU was withheld; the partial file stays on board. A failed or
+canceled downlink leaves no file on the ground. After `sent`, `fprime-gk file-uplink` prints
+`Error: no 'FileReceived' or 'RxFileTransferCompleted' event received for '<name>'; uplink unconfirmed` and
+exits 1.
+
+### On the wire
+
+In both directions a PDU travels where an `Fw::FilePacket` would. The framing plugins do not look inside the
+Space Packet; the `files` plugin puts the packet type before each PDU it sends and skips it on each it
+receives.
+
+| Layer | Content |
+|---|---|
+| Frame | TM frame down, TC frame up (profile `ccsds`) |
+| Space Packet | APID 3, the one of file packets |
+| Packet type | `FwPacketDescriptorType`, value `FW_PACKET_FILE` (3): 2 bytes unless the dictionary says otherwise |
+| CFDP PDU | Metadata, File Data or EOF |
+
+The Metadata PDU of a downlink of the 11 bytes of `few.bin`, as `Ref` sent it (`fixtures/cfdp/`). It writes
+entity ids and transaction number in the fewest bytes that hold them:
+
+```
+00 03 c0 00 00 27      Space Packet: TM, APID 3, unsegmented, count 0, 40 bytes of data
+00 03                  packet type: FW_PACKET_FILE
+24                     CFDP version 1, file directive, toward the receiver, unacknowledged, no CRC, 32-bit sizes
+00 1f                  31 bytes follow the header
+00                     entity ids of 1 byte, transaction number of 1 byte, no segment metadata
+2a 02 64               source entity 42, transaction 2, destination entity 100
+07                     directive: Metadata
+00                     closure not requested, modular checksum
+00 00 00 0b            file size 11
+07 "few.bin"           source name
+10 "downlink/few.bin"  destination name; no options
+```
+
+The EOF PDU of an uplink of the same file, as the ground sent it. It writes entity ids and transaction number
+in 4 bytes each, and starts its transaction numbers at the time of the start of the GDS:
+
+```
+20 44 04 28 00         TC frame header
+10 03 c0 02 00 1b      Space Packet: TC, APID 3, unsegmented, count 2, 28 bytes of data
+00 03                  packet type: FW_PACKET_FILE
+24 00 0a               as above; 10 bytes follow the header
+33                     entity ids of 4 bytes, transaction number of 4 bytes
+00 00 00 64            source entity 100
+6b 29 e0 97            transaction
+00 00 00 2a            destination entity 42
+04                     directive: EOF
+00                     condition: no error
+1b d5 b9 b2            modular checksum of the file
+00 00 00 0b            file size 11
+cc 7b                  TC frame error control
+```
+
 ## Storage, runs and replay
 
 Each start of `fprime-gk run` is a run. Records are stored as they are received, before anything is shown, each with

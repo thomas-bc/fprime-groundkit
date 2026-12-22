@@ -17,6 +17,10 @@ First version.
 - `--replay` serves the runs of a database without a link.
 - Configuration file `fprime-gk.toml`; `fprime-gk check` prints what would start.
 - A failing decoder, handler, adapter or storage is reported and contained; the rest keeps running.
+- File transfer over CFDP class 1 with `Svc.Ccsds.CfdpManager`: `--files-protocol cfdp`, with
+  `--files-cfdp-ground-entity` and `--files-cfdp-flight-entity`. Uplink through the same queue and
+  `file-uplink`; a downlink is started by the flight command `SendFile`
+  ([user-guide.md](docs/user-guide.md#file-transfer-over-cfdp)).
 
 ### Page
 
@@ -34,6 +38,8 @@ First version.
 ### Tools
 
 - `fprime-gk command-send`, `commands`, `events`, `channels`, `send-raw`, `file-uplink`, `files`.
+- `file-uplink` names the receipt event of either protocol when an uplink is not confirmed:
+  `no 'FileReceived' or 'RxFileTransferCompleted' event received`.
 - `fprime-gk repl` and `fprime-gk tui`.
 - `fprime-gk seqgen`, `prm-write`, `prm-decode`, `merge-dictionary`, `dp decode`, `dp validate`.
 

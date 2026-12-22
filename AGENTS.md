@@ -26,6 +26,7 @@ and the flight software it started.
 | Read what already happened | `fprime-gk events --json --history --no-follow` |
 | Read telemetry | `fprime-gk channels --json --timeout 5 -s <channel name>` |
 | Uplink a file and wait for the receipt | `fprime-gk file-uplink <file> <destination path>` |
+| Downlink a file over CFDP | `fprime-gk command-send FileHandlingCfdp.cfdpManager.SendFile --arguments 0 100 CLASS_1 KEEP 0 <source> <destination>` |
 | Decode a data product | `fprime-gk dp decode -b <file.fdp> -d <dictionary.json>` |
 
 What to rely on:
@@ -35,6 +36,8 @@ What to rely on:
 - **`command-send` does not wait.** Exit 0 means the command was written to the link, not that the flight
   software ran it. Read `OpCodeCompleted` or `OpCodeError` afterwards, or use the Python client, which has
   `send_and_assert_command`.
+- **Flight software with `CfdpManager`** needs `fprime-gk run --files-protocol cfdp`; nothing detects it
+  ([docs/user-guide.md](docs/user-guide.md#file-transfer-over-cfdp)).
 - **`--json` is one record per line**, with `seq`, `kind`, `id`, `body` ([docs/api.md](docs/api.md#records)).
 - **`seq` is the cursor.** Records are numbered and stored before they are shown. To read what happened after
   a point, note a `seq` and ask for what follows (`GET /records?after_seq=`); do not sleep and hope.
