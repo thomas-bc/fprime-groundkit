@@ -253,6 +253,67 @@ fn tables_only(conn: &Connection, path: &Path) -> Result<()> {
     }
 }
 
+/// The tables of `SCHEMA`.
+const TABLES: [&str; 4] = ["meta", "dictionaries", "runs", "records"];
+
+/// The columns of a table, in order, each with its declaration (`TEXT NOT NULL`); none when there is no such table.
+fn columns(conn: &Connection, table: &str) -> rusqlite::Result<Vec<(String, String)>> {
+    let column = |row: &rusqlite::Row| {
+        let (name, mut declared): (String, String) = (row.get("name")?, row.get("type")?);
+        declared.make_ascii_uppercase();
+        if row.get("notnull")? {
+            declared.push_str(" NOT NULL");
+        }
+        if row.get::<_, i64>("pk")? != 0 {
+            declared.push_str(" PRIMARY KEY");
+        }
+        Ok((name, declared))
+    };
+    conn.prepare("SELECT * FROM pragma_table_info(?1)")?.query_map([table], column)?.collect()
+}
+
+/// Refuse a file whose tables are not those of `SCHEMA`, with what differs: a query that names a column
+/// which is not there, or reads one as a type it is not declared, fails each time for as long as the GDS runs.
+/// A file that holds none of the tables is a new database when `new` is accepted.
+fn check_tables(conn: &Connection, path: &Path, new: bool) -> Result<()> {
+    let sqlite = |e: rusqlite::Error| Error::Config(format!("{}: {e}", path.display()));
+    let written = Connection::open_in_memory().and_then(|written| written.execute_batch(SCHEMA).map(|()| written));
+    let written = written.map_err(sqlite)?;
+    let mut found = Vec::new();
+    for table in TABLES {
+        found.push((table, columns(conn, table).map_err(sqlite)?, columns(&written, table).map_err(sqlite)?));
+    }
+    if new && found.iter().all(|(_, columns, _)| columns.is_empty()) {
+        return Ok(());
+    }
+    let differs = found.iter().find_map(|(table, found, written)| {
+        let named = |columns: &[(String, String)], name: &str| columns.iter().find(|c| c.0 == name).cloned();
+        if found.is_empty() {
+            return Some(format!("it has no table `{table}`"));
+        }
+        for (name, declared) in written {
+            match named(found, name) {
+                None => return Some(format!("the table `{table}` has no column `{name}`")),
+                Some((_, other)) if other != *declared => {
+                    return Some(format!("the column `{name}` of the table `{table}` is `{other}`, not `{declared}`"))
+                }
+                Some(_) => {}
+            }
+        }
+        if let Some((name, _)) = found.iter().find(|(name, _)| named(written, name).is_none()) {
+            return Some(format!("the table `{table}` has the column `{name}`, which a GDS does not write"));
+        }
+        (found != written).then(|| format!("the columns of the table `{table}` are not in the order a GDS writes them"))
+    });
+    match differs {
+        None => Ok(()),
+        Some(differs) => Err(Error::Config(format!(
+            "{}: not a database this GDS reads: {differs}; it is left as it is: restore a copy or name another file",
+            path.display()
+        ))),
+    }
+}
+
 /// Delete the runs before the `keep` latest, with their records and dictionaries. The pages they
 /// held are reused by new records; the file does not shrink.
 fn delete_old_runs(conn: &Connection, last: u32, keep: u32) -> Result<()> {
@@ -377,6 +438,7 @@ impl Open {
             check_integrity(&conn, &path)?;
             migrate(&mut conn, &path, MIGRATIONS)?;
         }
+        check_tables(&conn, &path, true)?;
         let tx = conn.transaction().map_err(sql)?;
         tx.execute_batch(SCHEMA).map_err(|e| at(&e))?;
         set_meta(&tx, "schema_version", SCHEMA_VERSION)?;
@@ -468,6 +530,7 @@ impl Open {
                 return Err(at(&message));
             }
             check_integrity(&reader, &path)?;
+            check_tables(&reader, &path, false)?;
             read_runs(&reader)?.pop().ok_or_else(|| at(&"the database holds no run"))?
         };
         let open =
