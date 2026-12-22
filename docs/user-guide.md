@@ -92,7 +92,7 @@ the option to give.
 | `--logs <directory>` | Where the run directories go (default `logs`) |
 | `--database <file>` | One database kept across runs, instead of one per run directory |
 | `--replay <database>` | Serve the runs of a database, without a link |
-| `--config <file>` | Configuration file (default `fprime-gk.toml` when present) |
+| `--config <file>` | Configuration file (default `fprime-gk.toml` when present); given twice, the last one is read |
 
 `fprime-gk check` takes the same options, except `--open` and `--replay`. It prints what would start (dictionary,
 application and the directory it runs in, adapter, framing, storage, server address, plugins and their
@@ -235,8 +235,15 @@ cause as well, and the warning names both).
 
 ### The configuration file
 
-Every option can be set in a TOML file, `fprime-gk.toml` in the current directory or the one named by `--config`.
-The command line wins over the file. A key that does not exist is refused by name.
+The options of the GDS can be set in a TOML file, `fprime-gk.toml` in the current directory or the one named
+by `--config`: `dictionary`, `comm`, `framing`, `storage`, `logs`, `database`, `bind`, `read_only`, `no_page`,
+`allowed_hosts` (the names of `--allow-host`, as a list) and, under `[plugins.<name>]`, the options of each
+plugin. The options that say what one start does are of the command line only: `--deployment`, `--app`,
+`--no-app`, `--replay`, `--open`. The command line wins over the file. A key that does not exist is refused by
+name. Of an option given twice on the command line the last counts, `--config` included: one file is read.
+
+A relative path in the file (`dictionary`, `logs`, `database`) is relative to the directory `fprime-gk` is
+started in, as the same path on the command line is, not to the directory of the file.
 
 ```toml
 dictionary = "build-artifacts/Linux/Ref/dict/RefTopologyDictionary.json"
@@ -257,7 +264,9 @@ events = 5
 ```
 
 `disabled_plugins`, `framing_layers` (an explicit list of framing layers, outermost first, instead of a
-profile) and `[tab_order]` exist in the file only. `framing_layers` is used instead of `framing` of the file;
+profile), `[tab_order]` and `max_body_bytes` exist in the file only. `max_body_bytes` is the largest body of
+a request the API reads, 1048576 (1 MiB) by default; a larger one is answered 413, and with 0 every request
+that has a body is. An upload of a file has its own limit. `framing_layers` is used instead of `framing` of the file;
 `--framing` on the command line wins over both. A name of `[tab_order]` that is the tab of no plugin is
 refused, with the names of the tabs. A subcommand of a plugin in `disabled_plugins` is refused, naming the
 plugin.

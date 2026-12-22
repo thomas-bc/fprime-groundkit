@@ -227,6 +227,9 @@ First version.
 - `fprime-gk check` refuses an address of `--bind` that `run` refuses, read by the code of `run` (`a b:80`,
   `999.1.1.1:5` and a name that does not resolve passed); a name of `[tab_order]` that is no tab is refused;
   `dp decode` without `--dictionary` reads the dictionary of the configuration file.
+- Messages: a `--url` without a host (`""`, `http://`, `:5000`) is refused by name; it became a request to a
+  host named `api`. A value `nan`, `inf` or a date of `[plugins.<name>]` that is refused is named as the file
+  holds it, not as `"null"` or a JSON object. `command-send --wait 0` says `in 0 s`, not `in 0ns`.
 - `file-uplink` and `files upload` need a destination, and their usage says so: without one they exit 2 as
   any wrong usage. A refusal, a failed or unconfirmed uplink and a time-out are printed on the error output,
   exit 1; the standard output keeps the progress and the receipt.

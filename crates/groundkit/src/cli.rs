@@ -263,7 +263,10 @@ fn command(registry: &Registry) -> Command {
         .arg_required_else_help(true)
         // Of an option given twice the last value counts.
         .args_override_self(true)
-        .arg(global("config", "Configuration file [default: fprime-gk.toml when present]".into()))
+        .arg(global(
+            "config",
+            "Configuration file [default: fprime-gk.toml when present]; given twice, the last one is read".into(),
+        ))
         .arg(
             global("read-only", "Open the database without writing to it; the link is not started".into())
                 .action(ArgAction::SetTrue),

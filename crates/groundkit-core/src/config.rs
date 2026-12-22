@@ -29,6 +29,9 @@ impl std::fmt::Debug for PluginConfig {
     }
 }
 
+/// The one key of the table a date of a TOML file is kept as.
+const TOML_DATE: &str = "$__toml_private_datetime";
+
 impl PluginConfig {
     fn is_secret(&self, name: &str) -> bool {
         self.1.iter().flatten().any(|secret| secret == name)
@@ -38,6 +41,10 @@ impl PluginConfig {
     pub fn get(&self, key: &str) -> Option<String> {
         self.0.get(key).map(|v| match v {
             Value::String(s) => s.clone(),
+            // A date of the file, as it is written there.
+            Value::Object(date) if date.len() == 1 && date.contains_key(TOML_DATE) => {
+                date[TOML_DATE].as_str().unwrap_or_default().to_string()
+            }
             other => other.to_string(),
         })
     }
@@ -167,6 +174,10 @@ impl Config {
                 "[plugins.{plugin}] {unknown}: plugin \"{plugin}\" has no such option; it has: {}",
                 known.join(", ")
             )));
+        }
+        // `nan` and `inf` of the file are kept as no value at all: said here, not as "null" by the option.
+        if let Some((name, _)) = options.0.iter().find(|(_, value)| value.is_null()) {
+            return Err(Error::Config(format!("[plugins.{plugin}] {name}: nan and inf are not values of an option")));
         }
         for spec in specs {
             if let (None, Some(default)) = (options.0.get(spec.name), spec.default) {

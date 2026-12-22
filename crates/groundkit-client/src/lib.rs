@@ -115,7 +115,15 @@ impl Client {
     /// The client of a subcommand: of the GDS at `--url` (`url_arg`), else at the configured `--bind`.
     pub fn for_cli(args: &ArgMatches, env: &CliEnv, name: &str) -> groundkit_core::Result<Client> {
         let base = match args.try_get_one::<String>("url").ok().flatten() {
-            Some(url) => base_url(url),
+            Some(url) => {
+                // Without a host the path would be read as one: a request to a machine named `api`.
+                let host = url.split_once("://").map_or(url.as_str(), |(_, rest)| rest);
+                if host.starts_with(['/', ':']) || host.is_empty() {
+                    let refused = format!("--url: {url:?} names no host (host:port, or a URL)");
+                    return Err(groundkit_core::Error::Config(refused));
+                }
+                base_url(url)
+            }
             None => (env.client)()?.base_url,
         };
         Ok(Client::new(base, name.to_string()))
