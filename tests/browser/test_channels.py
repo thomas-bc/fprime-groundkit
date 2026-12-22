@@ -138,6 +138,22 @@ def test_a_view_loaded_from_a_file_holds_its_names_and_an_empty_file_is_no_view(
     page.wait_for_function(f"() => document.querySelectorAll('#channels-table tbody tr').length >= {every}")
 
 
+def test_a_stored_view_that_is_not_a_list_of_names_is_no_view(page):
+    """The storage of the browser may hold anything under the key of the view: the tab takes a list of names only."""
+    shown(page)
+    every = page.locator("#channels-table tbody tr").count()
+    for stored in ("5", "[5]", '{"0":"a"}'):
+        page.evaluate("(stored) => localStorage.setItem('gds.channels.view', stored)", stored)
+        page.reload()
+        page.wait_for_selector("body[data-ready=true]")
+        shown(page)
+        page.click("#view-edit")
+        expect(page.locator("#view-save")).to_have_attribute("href", "data:text/plain;charset=utf-8,")
+        page.click("#view-done")
+        page.wait_for_function(f"() => document.querySelectorAll('#channels-table tbody tr').length >= {every}")
+        assert page.locator(".error-panel").count() == 0, stored
+
+
 def test_a_failed_read_of_the_latest_values_is_said_and_later_samples_are_shown(page, gds):
     """The GDS refuses the read of the latest values once: the tab stays, says so and follows the stream."""
     refuse_once(page, "**/api/v1/records/latest?*")
