@@ -193,6 +193,30 @@ function assign(type, holder, key, given) {
   }
 }
 
+// What a value of a `Command String` holds that its type does not take: a member the struct has not, more
+// elements than the array has, an array or a struct for one value. Null when it holds none: a member or an
+// element left out is not one.
+function surplus(type, given, path) {
+  if (given === null || typeof given !== "object") return null;
+  const first = (found) => found.find(Boolean) ?? null;
+  const elements = (element, size, values, at) => {
+    if (!Array.isArray(values)) return values !== null && typeof values === "object" ? `${at}: a struct is given for an array` : null;
+    if (values.length > size) return `${at}: ${values.length} elements given for an array of ${size}`;
+    return first(values.map((value, i) => surplus(element, value, `${at}[${i}]`)));
+  };
+  switch (type.kind) {
+    case "array": return elements(type.element, type.size, given, path);
+    case "struct": {
+      if (Array.isArray(given)) return `${path}: an array is given for a struct`;
+      const unknown = Object.keys(given).find((name) => !type.members.some((m) => m.name === name));
+      if (unknown !== undefined) return `${path}: ${type.name} has no member ${unknown}`;
+      return first(type.members.map((m) => (m.count === null ? surplus(m.type, given[m.name], `${path}.${m.name}`)
+        : elements(m.type, m.count, given[m.name], `${path}.${m.name}`))));
+    }
+    default: return `${path}: ${Array.isArray(given) ? "an array" : "a struct"} is given for one value`;
+  }
+}
+
 // The JSON value the API takes for an input state.
 function convert(type, state) {
   switch (type.kind) {
@@ -381,6 +405,13 @@ class CommandsTab extends LitElement {
     // More arguments than the command takes: refused as on the command line, the line left as typed.
     if (tokens.length - 1 > command.params.length) {
       this.lineError = `${command.name} takes ${command.params.length} arguments, ${tokens.length - 1} given`;
+      return;
+    }
+    // A value its type does not take: refused as by the API, the line left as typed. The form would be sent
+    // without it, with other values than the line shows.
+    const refused = command.params.map((p, i) => surplus(p.type, tokens[i + 1], p.name)).find(Boolean);
+    if (refused) {
+      this.lineError = `${command.name}: argument ${refused}`;
       return;
     }
     // A value the line gives goes to the form of its command; an element or member it does not give keeps

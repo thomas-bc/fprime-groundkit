@@ -380,6 +380,34 @@ def test_the_error_of_a_command_string_goes_when_the_form_is_used_again(page, gd
     expect(page.locator("#command-string-error")).to_have_count(0)
 
 
+def test_a_command_string_with_more_than_its_type_takes_is_refused_and_sends_nothing(page, gds):
+    """A member the struct has not, more elements than the array has, a struct for one value: refused as by the
+    API, the line left as typed, where the form was sent with other values than the line showed."""
+    start, sent = settled(gds), len(flown(gds))
+    for name, line, message in (
+            ("Ref.typeDemo.CHOICE_PAIR", "Ref.typeDemo.CHOICE_PAIR, {firstchoice: RED, secondChoice: ONE}", "has no member firstchoice"),
+            ("Ref.typeDemo.CHOICES", "Ref.typeDemo.CHOICES, [ONE, ONE, RED, BLUE]", "4 elements given for an array of 2"),
+            (NO_OP_STRING, f"{NO_OP_STRING}, {{a: 1}}", "a struct is given for one value"),
+            (NO_OP_STRING, f"{NO_OP_STRING}, [a]", "an array is given for one value")):
+        for shown in (name, NO_OP):
+            choose(page, shown)
+            page.fill("#command-string", line)
+            page.press("#command-string", "Tab")
+            page.click("#command-send")
+            expect(page.locator("#command-message")).to_be_visible()
+            assert len(flown(gds)) == sent, f"{line!r} then the send button: a command went out"
+            expect(page.locator("#command-string-error")).to_contain_text(message)
+            assert page.input_value("#command-string") == line
+            assert page.input_value("#command-select") == shown
+    # A member or an element left out keeps what the form holds, as before.
+    choose(page, "Ref.typeDemo.CHOICES")
+    page.fill("#command-string", "Ref.typeDemo.CHOICES, [RED]")
+    page.press("#command-string", "Tab")
+    expect(page.locator("#command-string")).to_have_value("Ref.typeDemo.CHOICES, [RED, ONE]")
+    assert page.locator("#command-string-error").count() == 0
+    nothing_else_reached_ref(gds, start, sent)
+
+
 def test_a_history_row_loaded_is_selected_in_the_list_and_a_boolean_is_a_list(page, gds):
     send_test_command(page)
     choose(page, NO_OP)
