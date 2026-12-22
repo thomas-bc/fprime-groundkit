@@ -88,7 +88,7 @@ stored `fprime.file.uplink` and `fprime.file.downlink` records.
 | `GET /cursor` | The last sequence number given, and the run. Of a GDS that only serves a database (`--replay`, `--read-only`): the last one stored of that run |
 | `GET /stream` | WebSocket: stored records, then live ones |
 | `POST /raw` | Body `{"data": "<base64>"}`: send the bytes as one packet. Answers `{"sent": <bytes>, "seq": "<seq>"}`. The framing layers must accept the packet: with CCSDS framing it starts with a packet type of the dictionary, or the answer is 422 `invalid`, `Value <n> out of range!` |
-| `POST /link` | Body `{"enabled": false}` closes the link and keeps it closed; `true` opens it again: the state is `disconnected` at once, `connected` when the flight software connects. The state it already has changes nothing |
+| `POST /link` | Body `{"enabled": false}` closes the link and keeps it closed; `true` opens it again: the state is `disconnected` at once, `connected` when the flight software connects. The state it already has changes nothing. A GDS that serves a stored run (`--replay`, `--read-only`) has no link and answers 503 `read_only` |
 
 A route takes the query parameters this document names for it, and no other: a request with another one is
 answered 400 `bad_request`, with the parameters the route takes, before anything is done (`POST
@@ -199,7 +199,7 @@ A request that fails answers with its HTTP status and
 | 422 | `invalid`, `decode_failed` | A request the dictionary refuses (unknown command, wrong argument); a data product that cannot be decoded |
 | 502 | `send_failed` | The link refused the bytes |
 | 503 | `link_down` | Nothing is connected |
-| 503 | `read_only` | A send or a file transfer asked of a GDS that serves a stored run (`--replay`, `--read-only`): it has no link |
+| 503 | `read_only` | A send, a file transfer or a switch of the link asked of a GDS that serves a stored run (`--replay`, `--read-only`): it has no link |
 | 503 | `stopped` | An upload that ends while the GDS stops: the file is not queued |
 | 503 | `stopping` | A send asked while the GDS stops and takes no more records: nothing is written to the link |
 | 504 | `not_sent_in_time` | The command could not be written to the link within its deadline: it is dropped, not sent later |

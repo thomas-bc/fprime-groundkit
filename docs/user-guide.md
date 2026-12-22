@@ -145,7 +145,7 @@ It runs in a process group of its own. What it started is ended with it, so `--a
 starts the flight software. Ctrl-C in the terminal reaches the GDS alone, not the application: the GDS stops
 it once the link is stopped, as for the other signals.
 A GDS that only reads a database (`--replay`, `--read-only`, `read_only` in the file) has no link: it refuses
-`--app`, and `--deployment` without `--no-app`.
+`--app`, and `--deployment` without `--no-app`, and to switch the link.
 What it prints is in `app.log` of the run directory. If it ends, the GDS says so in its log and keeps running:
 `application` of `GET /api/v1/status` has its exit code or signal, and the header of the page says
 `application ended` beside the link state.

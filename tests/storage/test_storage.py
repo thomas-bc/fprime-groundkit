@@ -202,6 +202,28 @@ def test_kill_restart_changed_dictionary_and_replay(groundkit_bin, ref_bin, dict
     assert os.path.getsize(f"{database}-wal") == 0, "a replay wrote to the write-ahead log"
 
 
+def test_a_gds_that_only_reads_a_database_refuses_to_switch_the_link(groundkit_bin, dictionary, out):
+    """`POST /link` answered `{"enabled": true}` and enabled nothing: there is no link to switch."""
+    gds = Gds(groundkit_bin, out, dictionary=dictionary)
+    database = f"{gds.run_dir()}/gds.db"
+    gds.stop()
+    for options in (["--read-only", "--database", database], ["--replay", database]):
+        gds = Gds(groundkit_bin, out, *options)
+        try:
+            for enabled in (True, False):
+                with pytest.raises(ApiError) as refused:
+                    gds.client.post("link", {"enabled": enabled})
+                assert (refused.value.status, refused.value.code) == (503, "read_only"), (options, refused.value)
+                assert "replays a stored run" in refused.value.message, refused.value
+            assert gds.client.status()["link"]["state"] == "disabled"
+            # What is wrong with the request is said first, as on a GDS with a link.
+            with pytest.raises(ApiError) as refused:
+                gds.client.post("link", {"enabled": "yes"})
+            assert refused.value.status == 400, refused.value
+        finally:
+            gds.stop()
+
+
 def test_a_replay_lists_the_files_of_its_run_and_transfers_none(groundkit_bin, dictionary, out):
     """A run directory replayed from its `gds.db`: the files the run downlinked are listed and served from
     `files/downlink` beside it; an upload and the queue are refused as a replay, and nothing is written."""
