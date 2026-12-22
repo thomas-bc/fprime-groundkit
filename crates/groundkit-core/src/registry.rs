@@ -70,7 +70,7 @@ impl Registry {
         for option in CORE_OPTIONS {
             reg.claim("argument", option).expect("core options are distinct");
         }
-        for subcommand in ["run", "check"] {
+        for subcommand in ["run", "check", "skill", "help"] {
             reg.claim("subcommand", subcommand).expect("core subcommands are distinct");
         }
         // Plugin routes are served beside the core's, `/api/v1/<prefix>`.

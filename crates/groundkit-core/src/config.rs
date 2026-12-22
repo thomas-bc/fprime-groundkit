@@ -172,7 +172,12 @@ impl Config {
     pub fn check_plugins(&self, registry: &Registry) -> Result<()> {
         for name in self.plugins.keys() {
             if !registry.manifests.iter().any(|m| m.name == name) {
-                return Err(Error::Config(format!("[plugins.{name}]: no plugin has this name")));
+                // Its options stay on the command line, which is built before the file is read.
+                let why = match self.disabled_plugins.contains(name) {
+                    true => format!("an option of plugin \"{name}\" is set and the plugin is in disabled_plugins"),
+                    false => format!("[plugins.{name}]: no plugin has this name"),
+                };
+                return Err(Error::Config(why));
             }
             self.plugin_config(registry, name)?;
         }
@@ -185,11 +190,13 @@ fn syntax_error(text: &str, error: &toml::de::Error, registry: &Registry) -> Str
     let Some(span) = error.span() else { return error.message().to_string() };
     let shown = error.to_string();
     let line = text[..span.start.min(text.len())].matches('\n').count() + 1;
-    if !may_hold_secret(text, line, registry) {
-        return shown;
-    }
     // "TOML parse error at line 2, column 7", as the parser counts them.
     let place = shown.lines().next().unwrap_or_default();
+    if !may_hold_secret(text, line, registry) {
+        // On one line, as every message of the command line is: the parser draws the line and a mark under it.
+        let source = text.lines().nth(line - 1).unwrap_or_default().trim();
+        return format!("{place}: {}, in `{source}`", error.message());
+    }
     // An error of type quotes the value ("invalid type: string \"..\", expected a map"); one of syntax does not.
     let message = match (error.message().split_once(": "), error.message().rsplit_once(", expected")) {
         (Some((problem @ ("invalid type" | "invalid value" | "invalid length"), _)), Some((_, expected))) => {
@@ -314,15 +321,24 @@ mod tests {
         ] {
             let error = toml::from_str::<Config>(text).expect_err(text);
             let message = refused(text);
-            assert_eq!(message, error.to_string(), "{text}");
-            assert!(message.contains(" | ") && !message.contains("4711-SECRET"), "{text}: {message}");
+            assert_eq!(message, shown(text, &error), "{text}");
+            assert!(!message.contains('\n') && !message.contains("4711-SECRET"), "{text}: {message}");
         }
         // Without a secret option in the binary every line is shown.
         let mut plain = Registry::default();
         plain.register(&Plain).unwrap();
         let text = "[plugins.keyed]\nkey = \"4711\n";
         let error = toml::from_str::<Config>(text).expect_err(text);
-        assert_eq!(syntax_error(text, &error, &plain), error.to_string());
+        assert_eq!(syntax_error(text, &error, &plain), shown(text, &error));
+        assert!(shown(text, &error).ends_with("column 12: invalid basic string, expected `\"`, in `key = \"4711`"));
+    }
+
+    /// The place and the message of the parser, then the line it names.
+    fn shown(text: &str, error: &toml::de::Error) -> String {
+        let all = error.to_string();
+        let place = all.lines().next().unwrap();
+        let line: usize = place.split(['e', ',']).rev().nth(1).unwrap().trim().parse().unwrap();
+        format!("{place}: {}, in `{}`", error.message(), text.lines().nth(line - 1).unwrap().trim())
     }
 
     #[test]
