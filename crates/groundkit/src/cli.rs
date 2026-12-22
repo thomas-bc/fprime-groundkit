@@ -541,6 +541,12 @@ fn serve(registry: Registry, config: Config, app: Option<PathBuf>, open: bool) -
     tracing_subscriber::fmt().with_ansi(false).log_internal_errors(false).with_writer(|| VisibleLog).init();
     let runtime = tokio::runtime::Runtime::new().map_err(Error::Io)?;
     let running = Arc::new(Running::default());
+    // Before anything is started, and before the watch of `exit_after_signal`: a signal that one sees is
+    // seen here as well, whenever it comes, and ends `serve` as soon as the start is done.
+    let stop = {
+        let _runtime = runtime.enter();
+        interrupted()
+    };
     exit_after_signal(running.clone());
     let served = runtime.block_on(async {
         // An old database is shown with the dictionary it was recorded with (STO-5).
@@ -599,7 +605,7 @@ fn serve(registry: Registry, config: Config, app: Option<PathBuf>, open: bool) -
         if open {
             crate::launch::open_browser(&url);
         }
-        let served = groundkit_shell::serve(core.clone(), listener, groundkit_shell::Limits::default(), interrupted()).await;
+        let served = groundkit_shell::serve(core.clone(), listener, groundkit_shell::Limits::default(), stop).await;
         // The link first, so the records of the last packets are kept; then the application.
         let stopped = core.stop().await;
         if let Some(app) = app {
@@ -638,7 +644,7 @@ impl Running {
 fn exit_after_signal(running: Arc<Running>) {
     let watch = move || {
         let Ok(runtime) = tokio::runtime::Builder::new_current_thread().enable_all().build() else { return };
-        runtime.block_on(interrupted());
+        runtime.block_on(async { interrupted().await });
         std::thread::sleep(EXIT_AFTER);
         let take = |slot: &Mutex<Option<_>>| slot.lock().unwrap_or_else(|e| e.into_inner()).take();
         // Only while it has not been waited for: an application that ended is not this process any more.
@@ -659,19 +665,23 @@ fn exit_after_signal(running: Arc<Running>) {
 }
 
 /// Completes on Ctrl-C or, on Unix, SIGTERM, SIGHUP (the terminal closed) or SIGQUIT.
-/// A signal the GDS was started ignoring (`nohup`) stays ignored.
-async fn interrupted() {
+/// A signal the GDS was started ignoring (`nohup`) stays ignored. The signals are listened for from
+/// the call, inside a runtime, not from the first poll: one that comes in between is not lost.
+fn interrupted() -> impl std::future::Future<Output = ()> {
     #[cfg(unix)]
     {
         use tokio::signal::unix::{signal, SignalKind};
-        let ignored = std::fs::read_to_string("/proc/self/status").ok().and_then(|status| {
+        // Read once, before the first handler: a handler installed takes the signal out of that set.
+        static IGNORED: std::sync::OnceLock<Option<u64>> = std::sync::OnceLock::new();
+        let ignored = *IGNORED.get_or_init(|| {
+            let status = std::fs::read_to_string("/proc/self/status").ok()?;
             let mask = status.lines().find_map(|line| line.strip_prefix("SigIgn:"))?;
             u64::from_str_radix(mask.trim(), 16).ok()
         });
         let (told, mut any) = tokio::sync::mpsc::channel::<()>(1);
-        for kind in [SignalKind::terminate(), SignalKind::hangup(), SignalKind::quit()] {
+        for kind in [SignalKind::interrupt(), SignalKind::terminate(), SignalKind::hangup(), SignalKind::quit()] {
             let ignored = ignored.is_some_and(|mask| mask & (1 << (kind.as_raw_value() - 1)) != 0);
-            if let Some(mut signal) = signal(kind).ok().filter(|_| !ignored) {
+            if let Some(mut signal) = (!ignored).then(|| signal(kind).ok()).flatten() {
                 let told = told.clone();
                 tokio::spawn(async move {
                     signal.recv().await;
@@ -679,15 +689,14 @@ async fn interrupted() {
                 });
             }
         }
-        // Without a sender `any` would complete at once.
-        let _told = told;
-        tokio::select! {
-            () = groundkit_core::interrupt() => {}
-            _ = any.recv() => {}
+        async move {
+            // Without a sender `any` would complete at once.
+            let _told = told;
+            any.recv().await;
         }
     }
     #[cfg(not(unix))]
-    groundkit_core::interrupt().await;
+    groundkit_core::interrupt()
 }
 
 #[cfg(test)]

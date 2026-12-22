@@ -703,6 +703,74 @@ fn a_read_only_gds_refuses_a_flight_application() {
     assert!(output.status.success() && stdout.contains("application: none"), "{stdout}{stderr}");
 }
 
+/// LNK-14: a signal that comes while the GDS starts, here as it says that it listens, stops it as any
+/// other does: status 0, without the wait of a stop that hangs, the file alone being the database.
+#[test]
+fn a_signal_as_the_gds_says_it_listens_stops_it() {
+    use std::io::{BufRead, BufReader};
+    let dir = scratch("signal-at-start");
+    let run = ["run", "--dictionary", DICTIONARY, "--bind", "127.0.0.1:0", "--comm-tcp-address", "127.0.0.1:0"];
+    let mut server = Command::new(env!("CARGO_BIN_EXE_fprime-gk"))
+        .args(run)
+        .args(["--database", "kept.db", "--no-page"])
+        .current_dir(&dir)
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut lines = BufReader::new(server.stderr.take().unwrap()).lines().map(Result::unwrap);
+    lines.find(|line| line.starts_with("listening on http://")).expect("the server started");
+    let pid = rustix::process::Pid::from_raw(server.id() as i32).unwrap();
+    rustix::process::kill_process(pid, rustix::process::Signal::TERM).unwrap();
+    let rest: Vec<String> = lines.collect();
+    let status = server.wait().unwrap();
+    let mut left: Vec<_> = std::fs::read_dir(&dir).unwrap().map(|entry| entry.unwrap().file_name()).collect();
+    left.sort();
+    assert!(
+        status.success() && left == ["kept.db", "logs"],
+        "{status}; left: {left:?}; the log after the signal: {rest:?}"
+    );
+}
+
+/// A signal the GDS was started ignoring (a background job of a script, `nohup`) stays ignored: no
+/// handler is installed for it, it keeps serving after one, and stops on SIGTERM.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_signal_the_gds_was_started_ignoring_stays_ignored() {
+    use rustix::process::Signal;
+    use std::io::{BufRead, BufReader, Read, Write};
+    for (name, signal) in [("INT", Signal::INT), ("HUP", Signal::HUP)] {
+        let dir = scratch(&format!("ignored-{name}"));
+        let mut server = Command::new("sh")
+            .args(["-c", &format!("trap '' {name}; exec \"$0\" \"$@\""), env!("CARGO_BIN_EXE_fprime-gk")])
+            .args(["run", "--dictionary", DICTIONARY, "--bind", "127.0.0.1:0", "--comm-tcp-address", "127.0.0.1:0"])
+            .args(["--database", "kept.db", "--no-page"])
+            .current_dir(&dir)
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut lines = BufReader::new(server.stderr.take().unwrap()).lines().map(Result::unwrap);
+        let listening = lines.find(|line| line.starts_with("listening on http://")).expect("the server started");
+        let address = listening.rsplit('/').next().unwrap().split(' ').next().unwrap();
+        let status = std::fs::read_to_string(format!("/proc/{}/status", server.id())).unwrap();
+        let mask = |field: &str| {
+            let line = status.lines().find_map(|line| line.strip_prefix(field)).unwrap();
+            u64::from_str_radix(line.trim(), 16).unwrap() & (1 << (signal.as_raw() - 1)) != 0
+        };
+        let (ignored, caught) = (mask("SigIgn:"), mask("SigCgt:"));
+        let pid = rustix::process::Pid::from_raw(server.id() as i32).unwrap();
+        rustix::process::kill_process(pid, signal).unwrap();
+        let mut connection = std::net::TcpStream::connect(address).unwrap();
+        connection.write_all(b"GET /api/v1/status HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n").unwrap();
+        let mut answer = String::new();
+        connection.read_to_string(&mut answer).unwrap();
+        rustix::process::kill_process(pid, Signal::TERM).unwrap();
+        let rest: Vec<String> = lines.collect();
+        let ended = server.wait().unwrap();
+        assert_eq!((ignored, caught), (true, false), "SIG{name}: ignored, caught");
+        assert!(answer.starts_with("HTTP/1.1 200") && ended.success(), "SIG{name}: {ended}; {answer}; {rest:?}");
+    }
+}
+
 /// SEC-11: an address that is not a loopback one is said at start and in `/status`; the default is not.
 #[test]
 fn a_bind_address_other_machines_reach_is_warned_about_at_start_and_in_the_status() {
