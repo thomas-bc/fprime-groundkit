@@ -652,13 +652,21 @@ impl Open {
     }
 
     /// The kinds the query asks for, or those that have records: one index seek per kind.
-    fn kinds_of(&self, q: &Query) -> Result<Vec<String>> {
+    fn kinds_of(&self, q: &Query, indexed: bool) -> Result<Vec<String>> {
         if !q.kinds.is_empty() {
-            return Ok(q.kinds.clone());
+            let mut kinds = q.kinds.clone();
+            kinds.sort();
+            kinds.dedup();
+            return Ok(kinds);
         }
-        let text = "WITH RECURSIVE kinds(kind) AS (SELECT min(kind) FROM records UNION ALL \
-                    SELECT (SELECT min(kind) FROM records WHERE kind > kinds.kind) FROM kinds WHERE kind IS NOT NULL) \
-                    SELECT kind FROM kinds WHERE kind IS NOT NULL";
+        let text = match indexed {
+            true => {
+                "WITH RECURSIVE kinds(kind) AS (SELECT min(kind) FROM records UNION ALL \
+                 SELECT (SELECT min(kind) FROM records WHERE kind > kinds.kind) FROM kinds WHERE kind IS NOT NULL) \
+                 SELECT kind FROM kinds WHERE kind IS NOT NULL"
+            }
+            false => "SELECT DISTINCT kind FROM records",
+        };
         let conn = self.reader();
         let mut statement = conn.prepare_cached(text).map_err(sql)?;
         let kinds = statement.query_map([], |row| row.get(0)).map_err(sql)?.collect::<rusqlite::Result<_>>();
@@ -695,13 +703,20 @@ impl Open {
         };
         let id_values = || q.ids.iter().map(|id| Sql::Integer(*id as i64));
         let unfiltered = Query { all_runs: true, limit: q.limit, ..Query::default() };
+        // A database of another tool, replayed, may lack the index: its kinds are grouped instead.
+        let columns =
+            "SELECT group_concat(name) FROM (SELECT name FROM pragma_index_info('records_kind_id') ORDER BY seqno)";
+        let columns: Option<String> = self.reader().query_row(columns, [], |row| row.get(0)).map_err(sql)?;
+        let indexed = columns.as_deref() == Some("kind,id,seq");
         let mut records = Vec::new();
-        for kind in self.kinds_of(q)? {
+        for kind in self.kinds_of(q, indexed)? {
             let of_kind = Sql::Text(kind.clone());
-            let (text, values): (String, Vec<Sql>) = if entity_kinds.contains(&kind.as_str()) {
+            let by_entity = entity_kinds.contains(&kind.as_str());
+            let (text, values): (String, Vec<Sql>) = if by_entity || !indexed {
                 let text = format!(
                     "SELECT {COLUMNS} FROM records WHERE seq IN (SELECT max(seq) FROM records \
-                     WHERE kind = ? AND {ids} AND {within} GROUP BY ifnull(entity, '')) ORDER BY seq"
+                     WHERE kind = ? AND {ids} AND {within} GROUP BY ifnull({key}, '')) ORDER BY seq",
+                    key = if by_entity { "entity" } else { "id" },
                 );
                 (text, std::iter::once(of_kind).chain(id_values()).chain(within_values()).collect())
             } else {

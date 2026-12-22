@@ -444,6 +444,7 @@ async fn the_latest_records_are_those_of_the_run_the_kinds_the_identifiers_and_t
         Query { run: Some(9), ..all.clone() },
         Query { kinds: vec!["t.state".into(), "t.other".into()], all_runs: true, ..all.clone() },
         Query { kinds: vec!["t.none".into()], ..all.clone() },
+        Query { kinds: vec!["t.sample".into(), "t.state".into(), "t.sample".into(), "t.state".into()], ..all.clone() },
         Query { ids: vec![1, 7], run: Some(2), ..all.clone() },
         Query { ids: vec![2, u32::MAX], ..all.clone() },
         Query { before_seq: Some(middle), all_runs: true, ..all.clone() },
@@ -452,10 +453,10 @@ async fn the_latest_records_are_those_of_the_run_the_kinds_the_identifiers_and_t
         Query { time: time(Some(middle), None), run: Some(2), ..all.clone() },
         Query { time: time(None, Some(middle)), all_runs: true, ..all.clone() },
     ];
-    for q in queries {
-        let page = storage.latest(&q).await.unwrap();
+    for q in &queries {
+        let page = storage.latest(q).await.unwrap();
         let seqs: Vec<u64> = page.records.iter().map(|r| r.seq).collect();
-        assert_eq!(seqs, latest_of(&records, &q, current), "{q:?}");
+        assert_eq!(seqs, latest_of(&records, q, current), "{q:?}");
         assert_eq!(page.next, None, "{q:?}");
     }
     // A page of the answer: its start, and where it goes on.
@@ -463,6 +464,20 @@ async fn the_latest_records_are_those_of_the_run_the_kinds_the_identifiers_and_t
     let expected = latest_of(&records, &all, current);
     assert_eq!(two.records.iter().map(|r| r.seq).collect::<Vec<_>>(), expected[..2]);
     assert_eq!(two.next, Some(expected[1]));
+    storage.close().await.unwrap();
+
+    // The same database without its indexes, as another tool may have made it, replayed.
+    let database = rusqlite::Connection::open(dir.path().join("gds.db")).unwrap();
+    database.execute_batch("DROP INDEX records_kind_id; DROP INDEX records_kind; DROP INDEX records_time").unwrap();
+    drop(database);
+    let replayed = make();
+    let last = replayed.open(&StorageConfig { read_only: true, ..cfg }).await.unwrap();
+    assert_eq!(last.run, current);
+    for q in &queries {
+        let page = replayed.latest(q).await.unwrap();
+        let seqs: Vec<u64> = page.records.iter().map(|r| r.seq).collect();
+        assert_eq!(seqs, latest_of(&records, q, current), "without index: {q:?}");
+    }
 }
 
 #[tokio::test]
@@ -483,9 +498,14 @@ async fn the_latest_of_a_long_run_is_read_without_reading_the_run() {
     let none = Query { text: Some("x".into()), after_seq: Some(run.first_seq + total - 100_000), ..all.clone() };
     assert!(storage.query(&none).await.unwrap().records.is_empty());
     let quarter_of_the_run = started.elapsed();
-    let started = std::time::Instant::now();
-    let latest = storage.latest(&all).await.unwrap();
-    let elapsed = started.elapsed();
+    // The best of three, so that a busy machine does not decide.
+    let mut elapsed = std::time::Duration::MAX;
+    let mut latest = storage.latest(&all).await.unwrap();
+    for _ in 0..3 {
+        let started = std::time::Instant::now();
+        latest = storage.latest(&all).await.unwrap();
+        elapsed = elapsed.min(started.elapsed());
+    }
     let seqs: Vec<u64> = latest.records.iter().map(|r| r.seq).collect();
     assert_eq!(seqs, (total - 4..total).map(|n| run.first_seq + n).collect::<Vec<_>>());
     assert!(
