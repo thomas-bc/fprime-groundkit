@@ -157,8 +157,8 @@ A link that drops is tried again every second. The header of the page and
 `GET /api/v1/status` show its state and last error.
 
 A link that connects and delivers no packet is most often framed otherwise than `--framing` says: after 1024
-bytes discarded on a connection that gave no packet yet, the GDS says so once, in its log and in the warnings
-of its status.
+bytes discarded, or 8192 bytes received, on a connection that gave no packet a decoder decoded yet, the GDS
+says so once, in its log and in the warnings of its status.
 
 ### The configuration file
 
