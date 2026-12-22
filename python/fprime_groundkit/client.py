@@ -1,6 +1,7 @@
 """HTTP and WebSocket access to the `fprime-gk` API, standard library only."""
 
 import base64
+import http.client
 import json
 import math
 import os
@@ -81,6 +82,39 @@ class StreamLost(ConnectionError):
         self.last_seq = last_seq
 
 
+class OutcomeUnknown(OSError):
+    """A request that acts was written and no whole answer came: the GDS may have acted on it, or may still do so.
+
+    Do not send it again before the records show whether it was done. It is also the exception of what went wrong:
+    a `TimeoutError` when no answer came in time, a `ConnectionResetError` (a `ConnectionError`) when the
+    connection was lost.
+    """
+
+
+class OutcomeUnknownTimeout(OutcomeUnknown, TimeoutError):
+    pass
+
+
+class OutcomeUnknownLost(OutcomeUnknown, ConnectionResetError):
+    pass
+
+
+# The POST routes that only compute an answer. A route that is not known here, as one of a plugin, is taken to act.
+_COMPUTES = ("sequences/check", "sequences/compile")
+
+
+def _action(method: str, path: str, params: Dict[str, Any]) -> Optional[str]:
+    """What the GDS does on this request, as `OutcomeUnknown` names it; `None` when it only answers."""
+    path = path.strip("/")
+    if method == "GET" or path in _COMPUTES:
+        return None
+    if path == "commands":
+        return None if str(params.get("dry_run")).lower() == "true" else "the command was sent"
+    if path == "files/uplink":
+        return "the file was queued for uplink"
+    return f"{method} {path} was carried out"
+
+
 class Client:
     """One `fprime-gk` server. `url` is its address, with or without the `/api/v1` suffix."""
 
@@ -117,21 +151,39 @@ class Client:
                    "x-groundkit-client": self.name}
         request = urllib.request.Request(url, data=data, method=method, headers=headers)
         try:
-            with _OPENER.open(request, timeout=self.timeout) as answer:
-                text = answer.read()
-        except urllib.error.HTTPError as error:
-            if 300 <= error.code < 400:
-                raise _redirect(error.code, error.headers.get("location")) from None
-            text = error.read()
+            status, headers, text = self._exchange(request)
+        except (urllib.error.URLError, http.client.InvalidURL):
+            raise  # the request was not written whole: the GDS does not act on it
+        except (OSError, http.client.HTTPException) as error:
+            action = _action(method, path, params)
+            if action is None:
+                raise
+            unknown, check = f"whether {action} is not known: ", "; check the records before sending again"
+            if isinstance(error, TimeoutError):
+                raise OutcomeUnknownTimeout(f"{unknown}the GDS did not answer within {self.timeout:g}s{check}") from error
+            raise OutcomeUnknownLost(f"{unknown}the connection was lost before the answer of the GDS ({error}){check}") from error
+        if 300 <= status < 400:
+            raise _redirect(status, headers.get("location"))
+        if status >= 400:
             try:
                 detail = json.loads(text)["error"]
                 code, message = detail["code"], detail["message"]
             except (ValueError, KeyError, TypeError):
                 code, message = "http", text.decode(errors="replace")
-            raise ApiError(error.code, code, message) from None
+            raise ApiError(status, code, message)
         if not decode:
             return text
         return json.loads(text) if text else None
+
+    def _exchange(self, request: urllib.request.Request) -> Tuple[int, Any, bytes]:
+        """The status, headers and body of the answer. A failure before the request is written whole is a `URLError`;
+        a later one is raised as it is."""
+        try:
+            answer = _OPENER.open(request, timeout=self.timeout)
+        except urllib.error.HTTPError as error:
+            answer = error
+        with answer:
+            return answer.status, answer.headers, answer.read()
 
     def upload(self, path: Union[str, "os.PathLike[str]"], destination: Optional[str] = None, wait: Optional[float] = None,
                cooldown: Optional[float] = None) -> Json:
@@ -141,6 +193,7 @@ class Client:
         path, as with the Python GDS; the directory of `path` is not sent. A file of the same
         name still in the queue is not waited for: the GDS queues this one behind it. `wait` is not read.
         Without a destination nothing is sent and `ValueError` is raised, as `fprime-gk file-uplink` refuses it.
+        `OutcomeUnknown` is raised when the file was sent to the GDS and no answer came: it may be in the queue.
         `cooldown` is the seconds between two packets of this file, at most 60; the one of the GDS when None.
         """
         path = str(path)
@@ -253,7 +306,9 @@ class Client:
 
         The GDS drops a command it could not write to the link within `deadline` seconds
         of receiving it (10 when not given, which is also the most): `ApiError` with the
-        code `not_sent_in_time` is raised, and the command is not sent later.
+        code `not_sent_in_time` is raised, and the command is not sent later. A GDS that does not
+        answer at all (stopped, suspended) may still send it: `OutcomeUnknown` is raised, and the
+        records say whether it was sent before it is sent again.
         """
         body = {"name": name, "args": [] if args is None else args}
         answer = self.post("commands", body, dry_run=True if dry_run else None, deadline=deadline)

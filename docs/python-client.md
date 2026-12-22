@@ -57,6 +57,37 @@ record that has not come.
 `ApiError` with the code `redirect`, which names where the address redirects to, and nothing is sent again. Give
 `Client` the address of the GDS itself.
 
+## A request without an answer
+
+A GDS that is stopped (`SIGSTOP`, a suspended machine) still takes a request, and may act on it when it goes on, long
+after the client stopped waiting (`Client(timeout=)`, 10 s). `deadline=` does not cover that: it counts from when the
+GDS reads the command ([known-limitations.md](known-limitations.md)). A script that sends again can send twice.
+
+| What happens | What is raised |
+| --- | --- |
+| The GDS answers that the command waited for the link longer than its deadline | `ApiError` with the code `not_sent_in_time`: the command is not sent later |
+| A request that acts was written, and no answer came in time | `OutcomeUnknown`, also a `TimeoutError`: `whether the command was sent is not known: the GDS did not answer within 10s; check the records before sending again` |
+| A request that acts was written, and the connection was lost before the whole answer | `OutcomeUnknown`, also a `ConnectionResetError` (a `ConnectionError`) |
+| No GDS listens, or the request could not be written whole | `urllib.error.URLError`: the GDS does not act on it |
+| A request that only asks gets no answer | What Python raises, a `TimeoutError` or a `ConnectionError`; not `OutcomeUnknown` |
+
+After `OutcomeUnknown`, wait until the GDS answers (`client.status()`) and read the records from before the request:
+
+```python
+from fprime_groundkit import OutcomeUnknown
+
+before = client.cursor()
+try:
+    client.send_command("CdhCore.cmdDisp.CMD_NO_OP")
+except OutcomeUnknown:
+    ...  # once client.status() answers:
+    sent = list(client.records("fprime.command", after_seq=before))
+```
+
+The requests that act are `send_command`, `upload` and every `Client.post` (`raw`, `link`, the uplink queue, the
+routes of plugins), so also `send_command`, `send_and_*` and `uplink_*` of `TestApi`. A sequence is uplinked as a file
+and run by a command. A dry run, `sequences/check` and `sequences/compile` only ask.
+
 ## pytest
 
 Installing the package registers the plugin. A test asks for `groundkit_api`, or for `fprime_test_api`, which is the
@@ -125,7 +156,7 @@ not found: CdhCore.cmdDisp.NoOpStringReceived (True IFF: x is an EventData objec
 | fixture `fprime_test_api` | `groundkit_api`, also registered as `fprime_test_api` | |
 | `fsw_order` of the constructor | `fsw_order` of `get_event_subhistory` and `get_telemetry_subhistory` | The three histories are always in flight-time order; `history.arrivals` gives the order of arrival |
 | Test log as `.xlsx`, with colours | Text log, one line a message; `color` is accepted and ignored | A log that `grep` and a diff read, and no `openpyxl` |
-| `send_command` returns nothing | Returns the answer of the GDS (`seq`, `entity`) | Arguments may be given as values, not only as text, and by the names of the parameters in a `dict`. `deadline=<seconds>` (10 at most) is how long the GDS may take to write the command to the link; past it `ApiError` with the code `not_sent_in_time` is raised and the command is not sent later |
+| `send_command` returns nothing | Returns the answer of the GDS (`seq`, `entity`) | Arguments may be given as values, not only as text, and by the names of the parameters in a `dict`. `deadline=<seconds>` (10 at most) is how long the GDS may take to write the command to the link; past it `ApiError` with the code `not_sent_in_time` is raised and the command is not sent later. When the GDS does not answer at all, `OutcomeUnknown` is raised and it may be sent later ([above](#a-request-without-an-answer)) |
 | `dictionaries` (the `Dictionaries` of the pipeline) | `command_name`, `command_id`, `event_name`, `event_id`, `channel_name`, `channel_id`, `dictionary_path` | The definitions are those of the API (JSON objects), not template classes |
 | `pipeline.down_store`, `pipeline.dictionaries` | Same names | `down_store` is a path on the machine of the GDS |
 | Time-outs by `SIGALRM` | A condition variable | Works in any thread and on Windows; a search ends as soon as the record arrives |

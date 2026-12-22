@@ -499,6 +499,9 @@ First version.
 - `fprime_groundkit` needs Python 3.12 or newer.
 - `fprime_groundkit`: `Client.stream()` raises `StreamLost`, a `ConnectionError` with the `last_seq` to resume after,
   when its connection ends and `close()` was not called (the loop ended without a word).
+- `fprime_groundkit`: `send_command`, `upload` and any other `post` that acts raise `OutcomeUnknown` when the request
+  was written and no answer came (a GDS that is stopped may send the command when it goes on): do not send again
+  before the records are checked. It is still a `TimeoutError`, or a `ConnectionResetError` when the connection was lost.
 - `THIRD_PARTY_RUST.txt` holds the licence texts of the crates compiled into the binaries.
 - The server speaks HTTP/1.1 only. At most 128 record streams are open at once (503 `too_many_streams`);
   a request whose header or body stops arriving for 30 s is ended.

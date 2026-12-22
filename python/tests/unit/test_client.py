@@ -1,14 +1,17 @@
 """Parts of `fprime_groundkit` that need no running GDS."""
+import contextlib
+import http.client
 import json
 import pathlib
 import socket
 import threading
 import tomllib
+import urllib.error
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import pytest
 
-from fprime_groundkit import ApiError, ChData, Client, EventData, EventSeverity, History, StreamLost, Time, VersionMismatch, predicates
+from fprime_groundkit import ApiError, ChData, Client, EventData, EventSeverity, History, OutcomeUnknown, StreamLost, Time, VersionMismatch, predicates
 
 
 def record(seq, kind, identifier, seconds, body):
@@ -61,6 +64,103 @@ def test_a_server_without_this_version_is_refused_naming_those_it_serves(answers
 @pytest.mark.parametrize("suffix", ["", "/", "/api", "/api/", "/api/v1", "/api/v1/"])
 def test_the_address_is_taken_with_or_without_the_path_of_the_api(suffix):
     assert Client("http://host:5000" + suffix, check_version=False).api == "http://host:5000/api/v1"
+
+
+@contextlib.contextmanager
+def taken(answer=None):
+    """A server that reads each request whole, then sends the bytes `answer` and closes, or without `answer` keeps
+    the connection and says nothing: (its address, the requests it read)."""
+    requests, held = [], []
+
+    def run():
+        while True:
+            try:
+                connection, _ = listener.accept()
+            except OSError:
+                return
+            held.append(connection)
+            head, _, body = connection.recv(65536).partition(b"\r\n\r\n")
+            size = next((int(line.split(b":")[1]) for line in head.lower().split(b"\r\n") if line.startswith(b"content-length")), 0)
+            while len(body) < size:
+                body += connection.recv(65536)
+            requests.append(head.split(b"\r\n")[0].decode())
+            if answer is not None:
+                connection.sendall(answer)
+                connection.close()
+
+    with socket.create_server(("127.0.0.1", 0)) as listener:
+        thread = threading.Thread(target=run, daemon=True)
+        thread.start()
+        try:
+            yield f"http://127.0.0.1:{listener.getsockname()[1]}", requests
+        finally:
+            listener.shutdown(socket.SHUT_RDWR)
+            thread.join(10)
+            for connection in held:
+                connection.close()
+
+
+def acting(client, file):
+    """Every kind of request that acts, and what its error names."""
+    return [
+        (lambda: client.send_command("a.b.GO"), "the command was sent"),
+        (lambda: client.upload(file, "/x"), "the file was queued for uplink"),
+        (lambda: client.post("raw", {"data": ""}), "POST raw was carried out"),
+        (lambda: client.post("link", {"enabled": False}), "POST link was carried out"),
+        (lambda: client.post("files/uplink/resume"), "POST files/uplink/resume was carried out"),
+    ]
+
+
+def test_a_request_that_acts_and_gets_no_answer_says_that_its_outcome_is_not_known(tmp_path):
+    """The GDS read the request and can still act on it, as one that is stopped (SIGSTOP) and goes on does."""
+    file = tmp_path / "f.bin"
+    file.write_bytes(b"x")
+    with taken() as (url, requests):
+        for act, what in acting(Client(url, timeout=0.3, check_version=False), file):
+            with pytest.raises(OutcomeUnknown) as raised:
+                act()
+            assert str(raised.value) == (f"whether {what} is not known: the GDS did not answer within 0.3s; "
+                                         "check the records before sending again")
+            assert isinstance(raised.value, TimeoutError) and not isinstance(raised.value, ConnectionError)
+        assert len(requests) == 5, requests  # nothing is sent again by the client
+
+
+@pytest.mark.parametrize("answer", [b"", b"HTTP/1.1 200 OK\r\ncontent-length: 99\r\n\r\n{", b"HTTP/1.1 500 X\r\ncontent-length: 99\r\n\r\n{"])
+def test_a_request_that_acts_and_loses_its_connection_says_that_its_outcome_is_not_known(answer, tmp_path):
+    file = tmp_path / "f.bin"
+    file.write_bytes(b"x")
+    with taken(answer) as (url, requests):
+        for act, what in acting(Client(url, check_version=False), file):
+            with pytest.raises(OutcomeUnknown) as raised:
+                act()
+            assert str(raised.value).startswith(f"whether {what} is not known: the connection was lost before the answer of the GDS")
+            assert str(raised.value).endswith("; check the records before sending again")
+            assert isinstance(raised.value, ConnectionError) and not isinstance(raised.value, TimeoutError)
+        assert len(requests) == 5, requests
+
+
+def test_a_request_that_does_not_act_times_out_as_before():
+    with taken() as (url, _):
+        client = Client(url, timeout=0.3, check_version=False)
+        for ask in (client.status, lambda: client.send_command("a.b.GO", dry_run=True),
+                    lambda: client.post("sequences/check", {"text": ""}), lambda: client.post("sequences/compile", {"text": ""})):
+            with pytest.raises(TimeoutError) as raised:
+                ask()
+            assert not isinstance(raised.value, OutcomeUnknown)
+
+
+def test_a_request_that_was_not_written_whole_is_not_one_of_unknown_outcome(tmp_path):
+    """The GDS acts on whole requests only: nothing was sent, and sending again is safe."""
+    with socket.create_server(("127.0.0.1", 0)) as listener:
+        url = f"http://127.0.0.1:{listener.getsockname()[1]}"
+        file = tmp_path / "large.bin"
+        file.write_bytes(bytes(64 << 20))  # more than the buffers of a connection nobody reads
+        with pytest.raises(urllib.error.URLError, match="timed out"):
+            Client(url, timeout=0.3, check_version=False).upload(file, "/x")
+    with pytest.raises(urllib.error.URLError, match="refused"):
+        Client(url, check_version=False).send_command("a.b.GO")
+    with pytest.raises(http.client.InvalidURL):
+        Client(url, check_version=False).post("li nk", {"enabled": False})
 
 
 def test_generic_routes_and_error_answers():
