@@ -10,6 +10,39 @@ fn fprime_gk(args: &[&str], dir: &std::path::Path) -> (Output, String, String) {
     (output.clone(), text(&output.stdout), text(&output.stderr))
 }
 
+/// `fprime-gk check | head -1` ends with status 0, a full device with status 1 and its cause: no panic.
+#[test]
+fn a_standard_output_that_cannot_be_written_ends_the_command_without_a_panic() {
+    let dir = scratch("stdout");
+    let sequence = dir.join("one.seq");
+    std::fs::write(&sequence, "R00:00:00 T.c.NO_OP\n").unwrap();
+    let commands: [&[&str]; 3] = [
+        &["check", "--dictionary", DICTIONARY],
+        &["events", "--list", "--dictionary", DICTIONARY],
+        &["seqgen", "--dictionary", DICTIONARY, sequence.to_str().unwrap(), "one.bin"],
+    ];
+    let run = |args: &[&str], stdout: std::process::Stdio| {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_fprime-gk"));
+        let output =
+            child.args(args).current_dir(&dir).stdout(stdout).stderr(std::process::Stdio::piped()).output().unwrap();
+        (output.status.code(), String::from_utf8_lossy(&output.stderr).into_owned())
+    };
+    for args in commands {
+        // A pipe whose reader is gone before the first line.
+        let (reader, writer) = std::io::pipe().unwrap();
+        drop(reader);
+        let (status, stderr) = run(args, writer.into());
+        assert_eq!(status, Some(0), "{args:?}: {stderr}");
+        assert!(!stderr.contains("panicked") && !stderr.contains("error"), "{args:?}: {stderr}");
+
+        if let Ok(full) = std::fs::OpenOptions::new().write(true).open("/dev/full") {
+            let (status, stderr) = run(args, full.into());
+            assert_eq!(status, Some(1), "{args:?}: {stderr}");
+            assert!(!stderr.contains("panicked") && stderr.contains("error: standard output: "), "{args:?}: {stderr}");
+        }
+    }
+}
+
 fn scratch(name: &str) -> std::path::PathBuf {
     let dir = std::env::temp_dir().join(format!("fprime-gk-cli-{name}-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();

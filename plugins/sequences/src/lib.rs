@@ -342,7 +342,7 @@ impl Subcommand for SeqgenCommand {
             groundkit_core::out!("Encountered problem opening output file '{}': {e}", output.display());
             return Ok(ExitCode::FAILURE);
         }
-        print!("{}", summary(&binary, timebase));
+        groundkit_core::print_line(summary(&binary, timebase).trim_end_matches('\n'));
         Ok(ExitCode::SUCCESS)
     }
 }

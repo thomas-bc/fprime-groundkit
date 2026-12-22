@@ -73,10 +73,23 @@ pub fn unhex(digits: &str) -> Result<Vec<u8>, Option<char>> {
         .collect())
 }
 
-/// `println!` with the control characters of the whole line shown: one call, one line.
+/// One line on standard output, as it is. If it cannot be written the command ends here: status 0
+/// when the reader closed the pipe (`| head -1`), status 1 with the cause on standard error otherwise.
+pub fn print_line(line: &str) {
+    use std::io::Write as _;
+    let mut out = std::io::stdout().lock();
+    let Err(error) = writeln!(out, "{line}").and_then(|()| out.flush()) else { return };
+    if error.kind() == std::io::ErrorKind::BrokenPipe {
+        std::process::exit(0);
+    }
+    let _ = writeln!(std::io::stderr(), "error: standard output: {error}");
+    std::process::exit(1);
+}
+
+/// `print_line` with the control characters of the whole line shown: one call, one line.
 #[macro_export]
 macro_rules! out {
-    ($($arg:tt)*) => { println!("{}", $crate::visible(&format!($($arg)*))) };
+    ($($arg:tt)*) => { $crate::print_line(&$crate::visible(&format!($($arg)*))) };
 }
 
 /// `eprintln!` with the control characters of the whole line shown: one call, one line.
