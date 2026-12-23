@@ -1,7 +1,7 @@
 """`fprime-gk tui` on a pseudo-terminal against a stand-in for the GDS (`lib/fake_gds.py`): what
 stock Ref and a healthy GDS do not do.
 
-  text of flight with escape sequences is visible text in both panes; wide characters keep the panes and the cursor in place
+  text of flight, of the dictionary and of a refusal with escape sequences is visible text; wide characters keep the panes and the cursor in place
   colours are drawn without NO_COLOR
   one line is asked at a time: a second one is refused on the screen, which is drawn meanwhile; leaving posts nothing more
   a paste of several lines runs nothing before Enter
@@ -21,6 +21,8 @@ import signal
 import subprocess
 import termios
 import time
+
+import pytest
 
 from lib import fake_gds, process
 from lib.process import free_port, wait_for
@@ -60,9 +62,10 @@ def restored(screen):
                 and after[:4] == screen.before[:4])
 
 
-def test_an_error_before_the_screen_shows_no_control(groundkit_bin, out):
+@pytest.mark.parametrize("path", ["/version", "/dictionary"])
+def test_an_error_before_the_screen_shows_no_control(groundkit_bin, out, path):
     fake = fake_gds.Fake(free_port(), fake_gds.dictionary("A.b.GO"))
-    fake.fail = {"/version": (500, HOSTILE)}
+    fake.fail = {path: (500, HOSTILE)}
     master, slave = pty.openpty()
     tui = subprocess.Popen([groundkit_bin, "tui", "--url", fake.url], stdin=slave, stdout=slave, stderr=slave, start_new_session=True)
     process.adopt(tui)
@@ -75,13 +78,13 @@ def test_an_error_before_the_screen_shows_no_control(groundkit_bin, out):
             break
     seen = seen.decode(errors="replace")
     obeyed = [bad for bad in ("\x1b", "\x9b", "\x07", "\u202e", "d\r\ne", "d\r\r\ne") if bad in seen]
-    require(f"/version answers 500: exit code 1, the message as `{SHOWN}`, no control written",
+    require(f"{path} answers 500: exit code 1, the message as `{SHOWN}`, no control written",
             code == 1 and f"error: 500 Internal Server Error: {SHOWN}" in seen and not obeyed, f"{code} {obeyed} {seen!r}")
     fake.stop()
 
 
 def test_flight_text_and_wide_characters(groundkit_bin, out, monkeypatch):
-    fake = fake_gds.Fake(free_port(), fake_gds.dictionary("A.b.GO"))
+    fake = fake_gds.Fake(free_port(), fake_gds.dictionary("A.b.GO", f"A.b.{HOSTILE}"))
     monkeypatch.delenv("NO_COLOR")
     screen = start(groundkit_bin, fake)
     try:
@@ -114,6 +117,15 @@ def test_flight_text_and_wide_characters(groundkit_bin, out, monkeypatch):
         require("and two columns back for a wide character", screen.column == column - 3, f"{screen.column}")
         with open(f"{out}/wide.txt", "w") as file:
             file.write(screen.text() + "\n")
+        fake.emit({"kind": "fprime.command", "raw": "", "body": {"name": HOSTILE, "args": [], "client": "other", "outcome": "sent", "opcode": 1}})
+        require("the command of another client shows the text so", screen.expect(lambda: f"CMD   {SHOWN} " in screen.events()), screen.text())
+        screen.type("\x03cmds\r")
+        require("the dictionary lists a name so", screen.expect(lambda: f"A.b.{SHOWN} (0x" in screen.events()), screen.text())
+        fake.refuse = HOSTILE
+        screen.type("cmd A.b.GO\r")
+        require("the reason of a refusal is shown so", screen.expect(lambda: f"not sent: {SHOWN}" in screen.events()), screen.text())
+        bad = [bad for bad in ("\x1b]", "\x9b", "\x07", "\u202e") if bad in screen.seen]
+        require("and none of them reached the terminal as a control", not bad, f"{bad}")
         screen.type("\x03quit\r")
         require("quit leaves with exit code 0 and puts the terminal back", ended(screen) == 0 and restored(screen), f"{screen.modes}")
     finally:

@@ -101,6 +101,15 @@ def session(gds, dictionary):
         screen.expect(lambda: screen.events().count(events[2]) == 3)
         require("the refused commands put nothing on the link", packets(proxy, scid)[before:] == reference, f"{packets(proxy, scid)[before:]}")
 
+        # A structure typed as the records print it: the packet is the one the API encodes.
+        scalars = {member: 0 for member in ("i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "f32", "f64")}
+        scalars.update(f32="-Infinity", f64="NaN", u64="18446744073709551615")
+        encoded = gds.client.send_command("Ref.typeDemo.SEND_SCALARS", [scalars], dry_run=True)["packet"].hex()
+        before = len(packets(proxy, scid))
+        screen.type(f"cmd Ref.typeDemo.SEND_SCALARS '{json.dumps(scalars, separators=(',', ':'))}'\r")
+        typed = wait_for("the packet of the structure", lambda: packets(proxy, scid)[before:])
+        require(f"a structure with NaN and a 64-bit integer as text is on the link: {encoded}", [p[-len(encoded):] for p in typed] == [encoded], f"{typed}")
+
         # Scrollback and filters.
         screen.type("cmds\r")
         listed = screen.expect(lambda: f"{last} (0x" in screen.events())
