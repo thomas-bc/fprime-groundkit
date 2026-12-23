@@ -69,18 +69,19 @@ struct SendOptions {
 
 /// `POST /api/v1/commands`: body `{"name": ..., "args": [...]}`; `args` may also be an
 /// object of argument names. Answers 200 with the record's `seq` and `entity`.
-/// Any other member of the body is refused: one ignored would send what was not asked for.
+/// A body that is not an object, or has another member, is refused: a member ignored would send what was
+/// not asked for.
 async fn send(
     State(ctx): State<Context>,
     Query(options): Query<SendOptions>,
     headers: HeaderMap,
     Json(request): Json<Value>,
 ) -> Result<Json<Value>, ApiError> {
-    if let Some(member) = request.as_object().and_then(|o| o.keys().find(|k| !matches!(k.as_str(), "name" | "args"))) {
-        let hint = if member == "dry_run" { ": a dry run is asked for in the query, ?dry_run=true" } else { "" };
-        return Err(ApiError::bad_request(format!(
-            "\"{member}\" is not a member of the body, which has \"name\" and \"args\"{hint}; nothing was sent"
-        )));
+    if let Err(mut refusal) = groundkit_core::only_members(&request, &["name", "args"]) {
+        if request.get("dry_run").is_some() {
+            refusal.message.push_str(": a dry run is asked for in the query, ?dry_run=true");
+        }
+        return Err(refusal);
     }
     let within = match options.deadline {
         None => SEND_WITHIN,
