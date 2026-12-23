@@ -319,8 +319,17 @@ fn finish(result: std::result::Result<(), String>) -> Result<ExitCode> {
 
 const JSON_FILE: &str = r#"Path of the JSON file of parameter values, an object of parameters by component: {"Ref.typeDemo": {"CHOICE_PRM": "ONE"}}"#;
 
-/// The checks before a tool starts; a refusal goes to the standard error.
-fn begin(verb: &str, name: &str, input: &Path, dictionary: &Path, output: &Path, format: &str) -> Option<ExitCode> {
+/// The checks before a tool starts; a refusal goes to the standard error. An output that was not `named`
+/// and exists is kept: the default of `prm-decode` is the JSON file `prm-write` was given.
+fn begin(
+    verb: &str,
+    name: &str,
+    input: &Path,
+    dictionary: &Path,
+    output: &Path,
+    named: bool,
+    format: &str,
+) -> Option<ExitCode> {
     let refused = if !input.exists() {
         format!("Unable to find {}", input.display())
     } else if input.is_dir() {
@@ -333,6 +342,8 @@ fn begin(verb: &str, name: &str, input: &Path, dictionary: &Path, output: &Path,
             input.display(),
             output.display()
         )
+    } else if !named && output.exists() {
+        format!("{} exists and is not replaced: name the output with --output", output.display())
     } else {
         groundkit_core::out!("{verb} {} to {} (format: .{format})", input.display(), output.display());
         return None;
@@ -388,7 +399,7 @@ impl Subcommand for WriteCommand {
         let input = PathBuf::from(args.get_one::<String>("json_file").expect("required"));
         let output = args.get_one::<String>("output").map_or_else(|| input.with_extension(format), PathBuf::from);
         let dictionary = groundkit_core::offline::dictionary_path(env)?;
-        if let Some(refused) = begin("Converting", "json-file", &input, &dictionary, &output, format) {
+        if let Some(refused) = begin("Converting", "json-file", &input, &dictionary, &output, true, format) {
             return Ok(refused);
         }
         finish((|| {
@@ -420,7 +431,10 @@ impl Subcommand for DecodeCommand {
                     .default_value("json")
                     .help("Output format"),
             )
-            .arg(output_arg())
+            .arg(output_arg().help(
+                "Path of the output file [default: the input path with the extension of the format, \
+                 when no such file exists]",
+            ))
     }
 
     fn honours(&self) -> &'static [&'static str] {
@@ -430,9 +444,10 @@ impl Subcommand for DecodeCommand {
     fn run(&self, args: &ArgMatches, env: &CliEnv) -> Result<ExitCode> {
         let input = PathBuf::from(args.get_one::<String>("dat_file").expect("required"));
         let format = args.get_one::<String>("format").expect("has a default").as_str();
-        let output = args.get_one::<String>("output").map_or_else(|| input.with_extension(format), PathBuf::from);
+        let named = args.get_one::<String>("output");
+        let output = named.map_or_else(|| input.with_extension(format), PathBuf::from);
         let dictionary = groundkit_core::offline::dictionary_path(env)?;
-        if let Some(refused) = begin("Decoding", "dat-file", &input, &dictionary, &output, format) {
+        if let Some(refused) = begin("Decoding", "dat-file", &input, &dictionary, &output, named.is_some(), format) {
             return Ok(refused);
         }
         finish((|| {

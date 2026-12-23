@@ -407,6 +407,31 @@ fn the_help_of_prm_write_shows_the_json_it_reads() {
     assert!(output.status.success() && dir.join("example.dat").exists(), "{stderr}");
 }
 
+/// `prm-decode` replaced the JSON file given to `prm-write`, which is its default output; a named output
+/// is written as before.
+#[test]
+fn prm_decode_keeps_a_file_that_holds_its_default_output() {
+    let dir = scratch("prm-kept");
+    let dictionary = concat!(env!("CARGO_MANIFEST_DIR"), "/../../fixtures/dictionary/RefTopologyDictionary.json");
+    let written = r#"{"Ref.wasmSeq": {"SEQ_BASE_DIR": "/seq"}}"#;
+    std::fs::write(dir.join("p0.json"), written).unwrap();
+    let (output, _, stderr) = fprime_gk(&["prm-write", "dat", "p0.json", "-d", dictionary], &dir);
+    assert!(output.status.success(), "{stderr}");
+    let (output, stdout, stderr) = fprime_gk(&["prm-decode", "p0.dat", "-d", dictionary], &dir);
+    assert_eq!(output.status.code(), Some(1), "{stdout}{stderr}");
+    assert_eq!(stderr, "p0.json exists and is not replaced: name the output with --output\n");
+    assert_eq!(std::fs::read_to_string(dir.join("p0.json")).unwrap(), written);
+    for named in [&["-f", "text"][..], &["-o", "p0.json"]] {
+        let (output, _, stderr) = fprime_gk(&[&["prm-decode", "p0.dat", "-d", dictionary], named].concat(), &dir);
+        assert!(output.status.success(), "{named:?}: {stderr}");
+    }
+    assert!(dir.join("p0.text").exists());
+    assert_ne!(std::fs::read_to_string(dir.join("p0.json")).unwrap(), written);
+    // Writing again from a changed JSON file replaces the database of before.
+    let (output, _, stderr) = fprime_gk(&["prm-write", "dat", "p0.json", "-d", dictionary], &dir);
+    assert!(output.status.success(), "{stderr}");
+}
+
 /// `run --help` and `check --help` list the names `--comm`, `--framing` and `--storage` take, and the default.
 #[test]
 fn the_help_of_run_lists_the_values_of_comm_framing_and_storage() {

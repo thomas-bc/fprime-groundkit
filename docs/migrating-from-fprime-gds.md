@@ -99,6 +99,8 @@ Stricter than the Python tools:
   (`FwTimeBaseStoreType`) is narrower than 16 bits.
 - `seqgen`, `prm-write` and `prm-decode` refuse an output that is the file they read, which the Python
   tools replace by their output.
+- `prm-decode` without `--output` refuses a default output that exists, the JSON file `prm-write` was given
+  for one: `fprime-prm-decode` replaces it. With `--output` the file named is written.
 
 Output that differs:
 
