@@ -364,9 +364,9 @@ def test_a_data_window_that_is_not_a_positive_number_is_refused(page, charts, tw
     window = '() => document.querySelector("charts-tab").charts[0].span'
     # The field says what it sets: what is kept, not what the scrolling axis shows.
     said = span.get_attribute("title") or ""
-    assert "keeps" in said and "last 60 s" in said, said
+    assert "scrolling chart keeps" in said and "last 60 s" in said and "anchored" in said, said
     charts.locator("#chart-help").click()
-    expect(charts.locator("#chart-help-text")).to_contain_text("Data Window is the seconds of samples a chart keeps")
+    expect(charts.locator("#chart-help-text")).to_contain_text("Data Window is the seconds of samples a scrolling chart keeps")
     for text in ("-5", "0", "0.5", ""):
         span.fill(text)
         span.press("Tab")
