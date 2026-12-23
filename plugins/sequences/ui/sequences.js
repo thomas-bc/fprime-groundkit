@@ -249,10 +249,13 @@ class SequencesTab extends LitElement {
       this.stop = this.gds.records.follow({ kinds: ["fprime.event"], afterSeq: cursor }, (records) => {
         this.events = [...this.events, ...records.filter((r) => r.body.display_text.includes(destination))];
       });
-      // The file is in the queue: it is not sent while the queue is paused or the link is not connected.
+      // The file is in the queue: it is not sent while the link is not connected or the queue is paused. The
+      // link is named first: a queue cannot be resumed without it, and a link that dropped has paused it.
       const queue = await this.gds.api.get("/files/uplink").catch(() => ({}));
-      const waits = queue.paused ? "the uplink queue is paused: resume it in Uplink (Unpause)"
-        : queue.link && queue.link !== "connected" ? `the link is ${queue.link}` : "";
+      const resume = "resume it in Uplink (Unpause)";
+      const waits = queue.link && queue.link !== "connected"
+        ? `the link is ${queue.link}${queue.paused ? `, and the uplink queue is paused: ${resume} once the link is connected` : ""}`
+        : queue.paused ? `the uplink queue is paused: ${resume}` : "";
       this.output += waits
         ? `Queued for ${destination}, not sent: ${waits}. Please confirm uplink EVRs before running.\n`
         : `Uplinking to ${destination}. Please confirm uplink EVRs before running.\n`;
