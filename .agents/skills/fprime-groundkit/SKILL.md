@@ -42,9 +42,8 @@ kill <pid>                 # SIGTERM to the GDS: it stops, and the flight softwa
 - The flight software runs in the directory the GDS was started in, and a relative path in a command or a
   file-uplink destination is relative to it: start `run` from a scratch directory.
 - Flight software with `CfdpManager` in place of `FileUplink` and `FileDownlink` needs
-  `fprime-gk run --files-protocol cfdp`. The protocol is never guessed: a dictionary with `cfdpManager`
-  commands and the default protocol (or `fileDownlink` commands only and `cfdp`) gives one warning at start,
-  in the log of the GDS and in `warnings` of `/api/v1/status`, and nothing else changes.
+  `fprime-gk run --files-protocol cfdp`. The protocol is never guessed: one that does not fit the commands of the
+  dictionary gives one warning at start, in the log of the GDS and in `warnings` of `/api/v1/status`.
 
 ## Commands, events, telemetry
 
@@ -67,7 +66,7 @@ kill <pid>                 # SIGTERM to the GDS: it stops, and the flight softwa
 
 - Names are full names, as `fprime-gk commands` lists them: `CdhCore.cmdDisp.CMD_NO_OP`. A name is never
   completed; a refusal lists the names that resemble it. `-s` matches text of the
-  printed line; `-c <component>` and `-i <id>` filter too.
+  printed line, also with `--json` (not a JSON key); `-c <component>` and `-i <id>` filter too.
 - `--json` prints one record per line: `seq`, `kind`, `id`, `ground_time`, `flight_time`, and `body` with
   `name`, `display_text` and `args` (event, an object by argument name) or `value` (channel). The time of
   a printed line is the flight time; `ground_time` is when the record reached the GDS.
@@ -119,9 +118,8 @@ curl -s 'http://127.0.0.1:5000/api/v1/records?kind=fprime.event&after_seq=502&te
 
 `fprime-gk events --json --timeout 10 -s <text>` after the send also works when the awaited event comes late
 (a file transfer, a sequence); one that came before it started is in `--history`. In Python, the test API waits
-by itself (below). `-s` reads the text line of an item, also with `--json`: search for what the line without
-`--json` shows, not for a JSON key. With `--history --no-follow`, `--timeout` waits for nothing and exits 1 when
-no stored item matched.
+by itself (below). With `--history --no-follow`, `--timeout` waits for nothing and exits 1 when no stored
+item matched.
 
 ## Over HTTP
 
