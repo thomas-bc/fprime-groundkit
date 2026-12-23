@@ -910,6 +910,36 @@ fn a_bind_address_other_machines_reach_is_warned_about_at_start_and_in_the_statu
     }
 }
 
+/// A peer that tries again while the link is connected (flight software left running by a killed GDS does,
+/// many times a second) is refused each time and said once.
+#[test]
+fn a_peer_refused_again_and_again_is_said_once() {
+    use std::io::{BufRead, BufReader, Read};
+    let dir = scratch("refused-peer");
+    let link = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().to_string();
+    let mut server = Command::new(env!("CARGO_BIN_EXE_fprime-gk"))
+        .args(["run", "--dictionary", DICTIONARY, "--storage", "memory", "--comm-tcp-address", &link])
+        .args(["--no-page", "--bind", "127.0.0.1:0"])
+        .current_dir(&dir)
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut lines = BufReader::new(server.stderr.take().unwrap()).lines().map(Result::unwrap);
+    lines.find(|line| line.starts_with("listening on http://")).expect("the server started");
+    let first = std::net::TcpStream::connect(&link).unwrap();
+    let mut said: Vec<String> = lines.by_ref().take_while(|line| !line.contains("link connected")).collect();
+    for _ in 0..5 {
+        let mut other = std::net::TcpStream::connect(&link).unwrap();
+        assert_eq!(other.read(&mut [0; 1]).unwrap_or(0), 0, "the peer is closed");
+    }
+    drop(first);
+    said.extend(lines.by_ref().take_while(|line| !line.contains("link disconnected")));
+    server.kill().unwrap();
+    server.wait().unwrap();
+    said.retain(|line| line.contains("connection refused"));
+    assert_eq!(said.len(), 1, "{said:?}");
+}
+
 /// C-03: a time no clock can wait is a usage error as any other, not a panic.
 #[test]
 fn a_timeout_too_long_to_wait_is_refused_with_a_message() {
