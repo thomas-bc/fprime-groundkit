@@ -353,6 +353,9 @@ async fn raw(State(core): Shared, headers: axum::http::HeaderMap, Json(body): Js
 async fn link(State(core): Shared, Json(body): Json<Value>) -> Answer {
     only_members(&body, &["enabled"])?;
     let enabled = body["enabled"].as_bool().ok_or_else(|| ApiError::bad_request("\"enabled\" is not a boolean"))?;
+    if core.uplink.read_only() {
+        return Err(groundkit_core::SendError::ReadOnly.into());
+    }
     core.link.set_enabled(enabled);
     tracing::info!(enabled, "link switched through the API");
     Ok(Json(json!({"enabled": enabled})))
