@@ -73,7 +73,7 @@ pub fn split(line: &str) -> (Vec<String>, Option<Last>) {
                 open = open.or(Some(at));
                 match chars.next() {
                     Some((_, kept)) => word.push(kept),
-                    None => unfinished = Some("a `\\` ends the line".to_string()),
+                    None => unfinished = Some("a backslash ends the line".to_string()),
                 }
             }
             (c, Some(q)) if c == q => quote = None,

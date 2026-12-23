@@ -372,6 +372,7 @@ First version.
   `cmd` refuses a line that names a parameter twice (`arg1=a arg1=b`); the last value was sent.
 - `fprime-gk tui`: a paste of several lines runs nothing before Enter;
   the first line was sent. The screen asks the terminal for bracketed paste and puts it back when it leaves.
+- `fprime-gk tui`: `help` says the rule of the backslash as it is typed, `\\` for one `\`; each was doubled.
 - `fprime-gk tui`: a line feed (Ctrl-J) outside the marks of a paste is Enter, as a carriage return is;
   a carriage return and the line feed after it are one Enter. The line
   feed was dropped: lines pasted with it on a terminal without bracketed paste were joined and none ran.

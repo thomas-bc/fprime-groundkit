@@ -185,6 +185,23 @@ def test_a_paste_of_lines_runs_nothing(groundkit_bin, out):
         fake.stop()
 
 
+def test_what_the_prompt_says_of_a_backslash_is_as_it_is_typed(groundkit_bin, out):
+    fake = fake_gds.Fake(free_port(), fake_gds.dictionary("A.b.ONE"))
+    screen = start(groundkit_bin, fake)
+    try:
+        screen.type("help\r")
+        rule = "a \\ keeps the next character and is not sent: write \\\\ for one \\, or"
+        screen.expect(lambda: "Tab completes." in screen.events())
+        require(f"help says the rule as `{rule}`", rule in screen.events(), screen.text())
+        screen.type("mute x\\\r")
+        reason = "a backslash ends the line"
+        require(f"a line that ends with one is refused with `{reason}`", screen.expect(lambda: reason in screen.events()), screen.text())
+        screen.type("quit\r")
+        require("quit leaves with exit code 0", ended(screen) == 0 and restored(screen), f"{screen.modes}")
+    finally:
+        fake.stop()
+
+
 def test_a_line_feed_is_enter(groundkit_bin, out):
     fake = fake_gds.Fake(free_port(), fake_gds.dictionary("A.b.ONE", "A.b.TWO", "A.b.THREE"))
     screen = start(groundkit_bin, fake)
