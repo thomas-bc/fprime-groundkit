@@ -42,7 +42,11 @@ def ended(screen, timeout=10.0):
         code = screen.process.wait(timeout)
     except subprocess.TimeoutExpired:
         code = None
-    screen.read()
+    # All that it wrote before it ended: one read takes a part of it only.
+    seen = None
+    while seen != len(screen.seen):
+        seen = len(screen.seen)
+        screen.read()
     return code
 
 
