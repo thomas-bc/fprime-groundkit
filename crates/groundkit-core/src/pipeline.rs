@@ -423,9 +423,7 @@ impl Records {
         // Before the receiver: a record broadcast in between is read live, not passed over after a lag.
         let cursor = self.cursor();
         let live = self.0.live.subscribe();
-        // The cursor, of a read-only pipeline, which numbers nothing.
-        let given = self.state().next_seq.saturating_sub(1).max(self.cursor());
-        let from_seq = from_seq.map(|seq| seq.min(given));
+        let from_seq = from_seq.map(|seq| seq.min(self.given()));
         // After the receiver: a batch broadcast unstored from here on is read live.
         let unsettled = from_seq.map(|_| self.state().unsettled.clone()).unwrap_or_default();
         RecordStream {
@@ -516,6 +514,12 @@ impl Records {
     /// Highest sequence number broadcast so far; of a read-only pipeline, the last one stored of its run.
     pub fn cursor(&self) -> u64 {
         self.0.cursor.load(Ordering::SeqCst)
+    }
+
+    /// The last sequence number given to a record, which may not be stored or broadcast yet; the cursor, of
+    /// a read-only pipeline, which numbers nothing.
+    pub fn given(&self) -> u64 {
+        self.state().next_seq.saturating_sub(1).max(self.cursor())
     }
 
     pub fn kinds(&self) -> Vec<KindSpec> {

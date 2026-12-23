@@ -112,6 +112,35 @@ async fn records_are_served_in_pages_with_the_api_encoding() {
     assert_eq!(server.get("/api/v1/cursor").await.1, json!({"seq": "7", "run": 1}));
 }
 
+struct Stalled(Arc<groundkit_core::testing::FaultyStorage>);
+
+impl Plugin for Stalled {
+    fn manifest(&self) -> Manifest {
+        Manifest { name: "stalled", version: "1", ..Default::default() }
+    }
+    fn register(&self, reg: &mut Registry) -> Result<()> {
+        reg.add_storage("stalled", self.0.clone())
+    }
+}
+
+/// `/cursor` gave the last number broadcast: a record that had its number and was not stored yet (the
+/// command a client had just sent) was after it, and `files list --wait` read the commands without it.
+#[tokio::test]
+async fn the_cursor_is_the_last_number_given_also_before_the_storage_has_the_record() {
+    let storage = Arc::new(groundkit_core::testing::FaultyStorage::default());
+    let config = Config { storage: "stalled".into(), ..FakeGds::config() };
+    let gds = FakeGds::start_with(&[&TestPlugin, &Stalled(storage.clone())], empty_dictionary(), config).await.unwrap();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap().to_string();
+    tokio::spawn(groundkit_shell::serve(gds.core.clone(), listener, Default::default(), std::future::pending()));
+    let server = Server { gds, address, http: reqwest::Client::new() };
+    server.gds.core.records.flush().await;
+    storage.set(groundkit_core::testing::Fault::Hang);
+    let seq = server.gds.core.records.publish_uplink(NewRecord::new("t.sample", json!({"level": 1}))).unwrap();
+    assert_eq!(server.get("/api/v1/cursor").await.1["seq"], seq.to_string());
+    storage.set(groundkit_core::testing::Fault::None);
+}
+
 #[tokio::test]
 async fn malformed_requests_get_a_json_4xx() {
     let server = Server::start().await;
