@@ -332,7 +332,7 @@ class SequencesTab extends LitElement {
           }}>
           ${this.named ? "" : html`<div id="sequence-name-error" class="error-text">${this.error || "Supply filename ending with .seq"}</div>`}</span>
         <label>Uplink Directory <input id="sequence-directory" type="text" placeholder="/seq" value="/seq"
-          title="Remote directory for sequence uplink" ?disabled=${this.active}></label>
+          title="A directory on board the flight software can write to; . for a Ref run on this workstation" ?disabled=${this.active}></label>
         <button id="sequence-open" @click=${() => this.field("sequence-file").click()}>Load</button>
         <input id="sequence-file" type="file" accept=".seq" hidden @change=${(e) => this.open(e)}>
         <button id="sequence-save" ?disabled=${this.active} @click=${() => this.saveAs()}>Save</button>
@@ -343,7 +343,7 @@ class SequencesTab extends LitElement {
         <button id="sequence-uplink" ?disabled=${this.active} title="Build the sequence and uplink its binary"
           @click=${() => this.uplink()}>Uplink</button>
         <button class="action" id="sequence-run" ?disabled=${this.active || !this.uplinked || this.refused}
-          title=${this.refused ? "The flight software did not take the file: see its events below, then uplink again"
+          title=${this.refused ? "The flight software did not take the file: see its events below, then uplink again (FileOpenError: it cannot write to Uplink Directory)"
             : "Run the last uplinked sequence via cmdSeq.CS_RUN"} @click=${() => this.run()}>Run</button>
       </div>
       <div id="sequence-error" class="error-text" role="alert">${this.named ? this.error : ""}</div>
