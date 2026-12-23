@@ -148,7 +148,9 @@ async fn kinds(State(core): Shared) -> Json<Value> {
 }
 
 async fn cursor(State(core): Shared) -> Json<Value> {
-    Json(json!({"seq": core.records.cursor().to_string(), "run": core.run.run}))
+    // The number given last, not the one broadcast last: a client that has the answer to a send finds the
+    // record of that send at or before this number, also while the storage has not taken it yet.
+    Json(json!({"seq": core.records.given().to_string(), "run": core.run.run}))
 }
 
 /// The body of the answer for a page: `{"records": [...], "next": ...}`. Each record is written, then
