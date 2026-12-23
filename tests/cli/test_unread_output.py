@@ -6,6 +6,7 @@ import subprocess
 import termios
 
 import pytest
+
 from lib import fake_gds
 from lib.process import adopt, free_port, stop, wait_for
 
