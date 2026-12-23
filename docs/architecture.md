@@ -54,9 +54,9 @@ The crates, each depending only on those to its left:
 groundkit-dictionary  →  groundkit-core  →  groundkit-shell, groundkit-client  →  plugins/*  →  fprime-gk
 ```
 
-A plugin uses `groundkit-core`. `online`, `tui` and `files` also use `groundkit-client`, for their subcommands that
-talk to a running GDS: `url_arg()` is their `--url`, `Client::for_cli` the client of the GDS it names or of the
-configured `--bind`, `block_on` runs the request, and `Client::dictionary` reads the dictionary of that GDS. No plugin uses `groundkit-shell`, except in its tests.
+A plugin uses `groundkit-core`. `framing-ccsds` also names `groundkit-dictionary`, and `online`, `tui` and
+`files` use `groundkit-client` for their subcommands that talk to a running GDS
+([plugins.md](plugins.md#a-subcommand)). No plugin uses `groundkit-shell`, except in its tests.
 
 | Crate | Content |
 |---|---|
@@ -80,13 +80,14 @@ is allowed, since it is not in what a project builds.
 |---|---|---|---|
 | Adapter | one | `--comm` | `comm-tcp` (`tcp-server`, `tcp-client`), `comm-udp` (`udp`), `comm-uart` (`uart`) |
 | Framing layer and profile | an ordered list of layers | `--framing`, or `framing_layers` in the configuration file | `framing-fprime` (profile `fprime`), `framing-ccsds` (profiles `ccsds`, `ccsds-space-packet`) |
-| Decoder | one per match rule | registration | `events`, `channels`, `files`, `data-products` |
+| Decoder | one per match rule | registration | `events`, `channels`, `files` |
 | Encoder | one per request kind | registration | `commands` |
 | Handler | many | registration | `files` (uplink queue, downlink), `data-products` (index) |
 | Storage | one | `--storage` | `storage-sqlite` (`sqlite`), `storage-memory` (`memory`) |
 | Routes | many, one prefix each | registration | `events`, `channels`, `commands`, `files`, `sequences`, `data-products`, `logs` |
 | Tab | many, one identifier each | registration | Commanding, Events, Channels, Uplink, Downlink, Sequences, Dictionaries, Logs, Charts, Dashboard, Advanced, Data Products |
-| Subcommand | many, one name each | registration | `online`, `tui`, `files`, `sequences`, `params`, `dictionary-tab`, `data-products` |
+| Subcommand | many, one name each | registration | `online`, `tui`, `files`, `sequences`, `params`, `dictionary-tab`, `data-products`, `logs` (`export-logs`) |
+| After stop | many, in the order of registration | registration | `logs` (the text logs of a run that ends) |
 
 A plugin can be removed in a project binary (`Gds::builder().with_defaults().without("charts")`) or for one
 configuration (`disabled_plugins` in the configuration file). A plugin names the record kinds and routes it
@@ -132,8 +133,9 @@ overwritten, and no plugin has its own table.
 For every record published, in this order:
 
 1. The pipeline assigns `seq` and `ground_time`. Sequence numbers are reserved in the storage ahead of use.
-2. The record enters a bounded queue to the storage, which commits in batches. Records of the uplink service
-   have their own queue, taken first, so commanding never waits behind telemetry.
+2. The record enters the one bounded queue to the storage, which commits in batches. A publisher waits while
+   the queue is full, so the link is not read faster than storage writes; a record of the uplink service is
+   put in the queue without waiting for room, so commanding never waits behind telemetry.
 3. After its batch is committed, the record is broadcast to the subscribers: handlers and stream clients.
 
 So a record is never live before it is stored, and `seq` is the same order in storage and on the stream. A
@@ -142,10 +144,8 @@ repeat. A stream client that falls too far behind is told its last `seq` and dis
 
 A commit that fails or takes more than 2 s puts storage in state `failed`. Records are then broadcast at once
 with `stored: false` and are not kept for a later write. The batch whose commit was slow is still awaited:
-if storage takes it in the end its records are stored although they were delivered with `stored: false`, and
-only what storage did not take is in the gap. A subscriber that joins meanwhile with a
-starting `seq` is given the records of that batch after its replay, as those already subscribed were. One batch at a time is offered to the storage again;
-when one is accepted, a `gk.storage_gap` record gives the range that was not stored and a
+what storage takes of it in the end is stored, and only the rest is in the gap. One batch at a time is offered
+to the storage again; when one is accepted, a `gk.storage_gap` record gives the range that was not stored and a
 `gk.storage_recovered` record follows. This is in the pipeline, so every storage gets it.
 
 ## Sending
@@ -172,14 +172,8 @@ once are in the order of their bytes on the link.
 
 One rule holds for every sender, in the link writer: a frame is written whole, or the connection is dropped and
 opened again, with a `status` record that says why. A write that fails or passes its time limit (5 s) ends
-so, and so would one given up by its caller part-way (`write abandoned`; the senders of today all write in a
-task of their own and do not): no later frame follows part of one.
-
-A file uplink that ends with `no progress` while a packet is being written does not give that write up: the
-write goes on to its end. When the receiver takes no byte for the 5 s of a write, it ends as `write timed
-out`: the connection is dropped and the `raw.sent` record of the packet says `failed`. When the receiver
-reads again before that, the packet is written whole and recorded as `sent`, the connection is kept, and the
-uplink stays `failed`; no cancel packet follows it ([known limitations](known-limitations.md#uplink-queue)).
+so: no later frame follows part of one. A file uplink that gives up while one of its packets is being written
+does not stop that write ([known limitations](known-limitations.md#uplink-queue)).
 
 A command sent while the link is down is refused, never queued. File uplink is a handler that owns its queue
 and sends packets with `Uplink::send_packet`; a raw send is recorded as `raw.sent`.
@@ -190,11 +184,9 @@ Start order: configuration and dictionary; `register` of every plugin and the co
 the web server and of the link adapter are taken; the flight application, when one is named (it connects, and
 is read once the link starts); storage open and a new run; handlers; the web server; the link, last. A start
 that is refused leaves no run directory, and one refused before storage is opened no run in the database. Stop
-stops the link, flushes storage, then stops the application. `fprime-gk check` does everything up to the conflict checks, then asks what `run` would be
-refused for before it opens the link, without making or changing a file: the address of the web server is read
-and not listened on, the log directory, the application and the database are looked at and not made, started
-or opened (`Storage::check`). It prints what would start. What only an attempt shows passes: a port that is
-held, a database that is damaged or in use.
+stops the link, flushes storage, then stops the application. `fprime-gk check` does everything up to the
+conflict checks, then asks what `run` would be refused for before it opens the link, without making or
+changing a file (`Storage::check`), and prints what would start.
 
 | Fault | What happens |
 |---|---|
@@ -204,7 +196,7 @@ held, a database that is damaged or in use.
 | Link lost | State `disconnected`, a new attempt every second; sends are refused |
 | Link disabled by an operator | Adapter closed, state `disabled`, no attempt until enabled. Enabled again: state `disconnected` at once, until a connection is made |
 | Storage failure, full disk, commit that hangs | The failure path of the pipeline, above |
-| Plugin code that blocks without yielding | Not detected. A handler or a route holds one thread of the runtime; a decoder or framing layer stalls the link, and the API with it when the thread it holds is the one that serves the sockets. The stop is bounded all the same: 5 s after the signal the process ends, the flight application is killed when it has not ended and the records not written are counted in the log (LNK-14). The 5 s are over the bounds of the steps of a stop (connections 2 s, plugin tasks 2 s, storage 3 s, application 2 s), so they also cut a stop that is slow with no plugin at fault |
+| Plugin code that blocks without yielding | Not detected. A handler or a route holds one thread of the runtime; a decoder or framing layer stalls the link, and may stall the API. The stop is bounded all the same: 5 s after the signal the process ends, the flight application is killed when it has not ended and the records not written are counted in the log (LNK-14). The 5 s are over the bounds of the steps of a stop (connections 2 s, plugin tasks 2 s, storage 3 s, application 2 s) |
 
 With `--read-only` (and `fprime-gk run --replay`) the storage is opened without starting a run, the link and the
 handlers are not started, and publishing is refused.
@@ -245,12 +237,8 @@ The shell (`crates/groundkit-shell/ui/shell.js`) sets the property `gk` of every
 | `gk.settings` | Values kept by the browser across reloads; `set` answers whether the value was kept (not in private mode, nor when the browser has no room left) |
 | `gk.tabs`, `gk.version` | The tabs registered; the answer of `/api/v1/version` |
 
-`<gk-table>` (`crates/groundkit-shell/ui/table.js`) is the one table of every tab: filter, sort, pages, follow,
-column choice and CSV export. The shared style sheet (`shell.css`) defines the colours as variables for the
-light and the dark theme; a tab uses the variables and no colour of its own.
-
-A Dashboard widget is a custom element named `gk-widget-<type>`; the Dashboard creates whatever element the
-definition names and shows a placeholder for a name nothing defines ([dashboard.md](dashboard.md)).
+The shared table (`<gk-table>`), the style variables of both themes and the Dashboard widgets are described
+where a tab is written: [plugins.md](plugins.md#a-tab), [dashboard.md](dashboard.md).
 
 Values are placed in the page as text. The HTML-injection helpers of Lit (`unsafeHTML` and its relatives) are
 not used anywhere.
@@ -279,10 +267,6 @@ dependencies are for:
 | Opening the page in a browser (`--open`) | `open` |
 | Compressed data products | `miniz_oxide` |
 | Streams, in the client | `futures-util` |
-
-`reqwest` is kept, without TLS and with its `json` feature only: the client of `hyper-util` would take its
-packages out of the tree only if the route tests of four crates stopped using it too, and `groundkit-client` would
-then build URLs, queries and bodies by hand.
 
 The types of `axum`, `clap`, `serde_json`, `bytes` and `async-trait` appear in the extension-point traits and
 are re-exported by `groundkit-core`; a plugin uses them through it.
