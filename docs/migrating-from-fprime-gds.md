@@ -66,11 +66,12 @@ Options that do not exist, with the reason:
 | Python | `fprime-gk` |
 |---|---|
 | `fprime-cli command-send`, `events`, `channels`, `file-uplink`, `send-raw` | `fprime-gk command-send`, `events`, `channels`, `file-uplink`, `send-raw`, with `--url` of the running GDS |
+| `fprime-cli command-send --list` | The same, or `fprime-gk commands` |
 | `fprime-seqgen` | `fprime-gk seqgen` |
 | `fprime-prm-write`, `fprime-prm-decode` | `fprime-gk prm-write`, `fprime-gk prm-decode` |
 | `fprime-merge-dictionary` | `fprime-gk merge-dictionary` |
 | `fprime-dp decode`, `validate` | `fprime-gk dp decode`, `fprime-gk dp validate` |
-| none | `fprime-gk commands`, `fprime-gk tui` ([tui.md](tui.md)), `fprime-gk files`, `fprime-gk check` |
+| none | `fprime-gk tui` ([tui.md](tui.md)), `fprime-gk files`, `fprime-gk check` |
 - A member of an array or a structure given as JSON text may be the text of its value (`{"x": "5"}`,
   `[0.5, "NaN"]`), as a value alone is; the Python GDS refuses text there.
 
