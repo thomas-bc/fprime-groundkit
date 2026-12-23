@@ -572,7 +572,7 @@ impl Downlink {
                                     tracing::warn!("{warning}");
                                     shared.status.warn(&warning);
                                 }
-                                // Packets that are not decoded among others that are: the framing is right.
+                                // A packet not decoded once another was, or once the warning above was said: the dictionary.
                                 if failed > 0 && undecoded.is_none() && shared.status.warn(STALE_DICTIONARY) {
                                     tracing::warn!("{STALE_DICTIONARY}");
                                 }
