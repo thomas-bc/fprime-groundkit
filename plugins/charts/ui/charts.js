@@ -463,6 +463,7 @@ class ChartsTab extends LitElement {
         <p><b>Zoom in</b> by holding <b>ALT</b> and clicking and dragging a selection on the chart</p>
         <p><b>Pan</b> by holding <b>SHIFT</b> and clicking and dragging the chart</p>
         <p><b>Change size</b> by clicking and dragging the icon at the bottom right of the chart box</p>
+        <p><b>Data Window</b> is the seconds of samples a chart keeps: a scrolling chart shows the last 60 s, and zooming out or panning reaches the rest</p>
         <p><b>Time Modes:</b></p>
         <p><b>Realtime</b> - Chart scrolls and displays data using channel timestamps (scrolling based off of workstation time)</p>
         <p><b>Realtime (anchored)</b> - No scrolling, chart redraws and centers around all data points using channel timestamp</p>
@@ -484,6 +485,7 @@ class ChartsTab extends LitElement {
             </select>
             <label for="chart-span-${chart.id}">Data Window:</label>
             <input class="chart-span" id="chart-span-${chart.id}" type="number" min="1" .value=${String(chart.span)}
+              title="Seconds of samples the chart keeps: how far zooming out or panning reaches. The chart shows the last 60 s until it is zoomed"
               @change=${(e) => this.window(chart, e.target)}>
             <label for="chart-span-${chart.id}">(S)</label>
             <label>Time: <select class="chart-mode" .value=${chart.mode}
