@@ -272,7 +272,7 @@ dependencies are for:
 | Command line | `clap` |
 | JSON, configuration file | `serde`, `serde_json`, `toml` |
 | HTTP and WebSocket client of the command-line tools | `reqwest`, `tokio-tungstenite` |
-| Prompt and panes of `fprime-gk repl` and `fprime-gk tui` | `rustyline`, `ratatui` with `crossterm`, `unicode-width` |
+| Command line and panes of `fprime-gk tui` | `ratatui` with `crossterm`, `unicode-width` |
 | Logging, errors | `tracing`, `thiserror` |
 | Checksums, hashes, time, base64 | `crc`, `sha2`, `time`, `base64` |
 | Signals, terminal modes, file locks, serial ports | `rustix` |

@@ -81,7 +81,7 @@ target/release/fprime-gk run --dictionary <path to the JSON dictionary>
 | | |
 |---|---|
 | [User guide](docs/user-guide.md) | Options, the tabs, the subcommands, storage and replay, logs |
-| [fprime-gk repl](docs/repl.md), [fprime-gk tui](docs/tui.md) | The interactive prompt and the terminal screen |
+| [fprime-gk tui](docs/tui.md) | The terminal screen |
 | [Dashboard](docs/dashboard.md) | The definition file of the Dashboard tab |
 | [API](docs/api.md) | The HTTP and WebSocket API, the record JSON |
 | [Python client](docs/python-client.md) | Scripting and integration tests (`fprime_test_api`) |

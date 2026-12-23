@@ -1,6 +1,6 @@
 [package]
 name = "groundkit-repl"
-description = "`fprime-gk repl` and `fprime-gk tui`: an interactive prompt and a three-pane screen on a running GDS"
+description = "`fprime-gk tui`: a three-pane screen on a running GDS"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -15,7 +15,5 @@ groundkit-core = { workspace = true }
 base64 = { workspace = true }
 groundkit-client = { workspace = true }
 ratatui = { workspace = true }
-rustix = { workspace = true, features = ["termios"] }
-rustyline = { workspace = true }
 tokio = { workspace = true }
 unicode-width = { workspace = true }

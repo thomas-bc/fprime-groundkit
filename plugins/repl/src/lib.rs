@@ -1,12 +1,10 @@
-//! `fprime-gk repl`: a prompt on a running GDS. Events, channel samples and the commands of other
-//! clients are printed above the prompt while a line is typed. Everything goes through the
+//! What `fprime-gk tui` shows and takes, apart from its screen. Everything goes through the
 //! public HTTP and WebSocket API: a command is checked, encoded and recorded by the GDS, as
 //! with `fprime-gk command-send`.
 
 mod complete;
 mod filter;
 mod line;
-mod prompt;
 mod show;
 mod tui;
 
@@ -36,7 +34,6 @@ impl Plugin for ReplPlugin {
     }
 
     fn register(&self, reg: &mut Registry) -> Result<()> {
-        reg.add_subcommand(Arc::new(prompt::Repl))?;
         reg.add_subcommand(Arc::new(tui::Tui))
     }
 }

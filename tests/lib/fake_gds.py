@@ -1,6 +1,6 @@
 """A stand-in for the GDS, for what the real one does not do on request: answer late, stop and
 start again with another dictionary, send text with control characters. It speaks the part of
-the API `fprime-gk repl` and `fprime-gk tui` use.
+the API `fprime-gk tui` uses.
 """
 import base64
 import hashlib
@@ -59,11 +59,11 @@ class Fake:
 
     def __init__(self, port, dictionary, version="one", kinds=KINDS, first_seq=1):
         self.port, self.dictionary, self.version, self.kinds = port, dictionary, version, list(kinds)
-        self.posts, self.delay, self.refuse, self.streams, self.opened = [], 0.0, None, [], 0
+        self.posts, self.delay, self.refuse, self.streams = [], 0.0, None, []
         # `fail`: a path and the (status, message) it answers with; `no_stream`: `/stream` answers 404.
         # `stream_refusals`: how many times `/stream` answered so.
         self.fail, self.no_stream, self.stream_refusals = {}, False, 0
-        self.late, self.refuse_status = False, 400  # of the answer `refuse` asks for
+        self.late = False
         self.answer_first, self.asked = None, {}  # `asked`: the kinds of each open stream
         self.records, self.seq, self.lock = [], first_seq - 1, threading.Lock()
         fake = self
@@ -124,7 +124,6 @@ class Fake:
                         self.connection.sendall(text_frame({"type": "live", "seq": query.get("after_seq", ["0"])[0]}))
                         fake.streams.append(self.connection)
                         fake.asked[self.connection] = asked
-                        fake.opened += 1
                     try:  # until the client or `stop` closes it
                         while self.connection.recv(4096):
                             pass
@@ -144,7 +143,7 @@ class Fake:
                 if path == "/commands":
                     time.sleep(fake.delay)
                     if fake.refuse:
-                        return self.answer({"error": {"message": fake.refuse}}, fake.refuse_status)
+                        return self.answer({"error": {"message": fake.refuse}}, 400)
                     if fake.late:
                         return self.answer({"seq": str(fake.seq + 1)})
                     if fake.answer_first:

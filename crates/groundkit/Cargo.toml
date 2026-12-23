@@ -16,7 +16,7 @@ workspace = true
 
 [features]
 default = ["repl"]
-# `fprime-gk repl` and `fprime-gk tui`: about 50 packages a project that has no use for a terminal prompt can leave out
+# `fprime-gk tui`: about 50 packages a project that has no use for a terminal screen can leave out
 # (`default-features = false`).
 repl = ["dep:groundkit-repl"]
 

@@ -214,7 +214,7 @@ no overflow, and where it drops them was not found.
   are open at a time; the next one is refused with status 503. A page holds up to 9 of them, two from its
   start and one more for each tab that follows records once it was shown, until the page is closed: 14 pages
   with every tab shown leave 3 streams, and a 15th takes the last. `events`, `channels`,
-  the REPL and a stream of the Python client each take one, `command-send --wait` two, and are refused the
+  `tui` and a stream of the Python client each take one, `command-send --wait` two, and are refused the
   same way.
 - A page of the record API is read whole into memory before it is answered, and nothing bounds how many
   are answered at once: resident memory rises by about 2 to 3 kB a record of the page while it is written,

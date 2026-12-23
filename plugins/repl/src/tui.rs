@@ -1,6 +1,5 @@
-//! `fprime-gk tui`: the prompt of `fprime-gk repl` on a screen of three panes: events and commands with
-//! scrollback, the latest value of each channel, and the command line. Same client, parser,
-//! filters and completion as the prompt; only the screen and the line editor are here.
+//! `fprime-gk tui`: a screen of three panes: events and commands with scrollback, the latest value
+//! of each channel, and the command line. Only the screen and the line editor are here.
 
 use crate::complete::Names;
 use crate::{loaded, reload, show, view, Item, Session, PROMPT};
@@ -541,7 +540,7 @@ impl Subcommand for Tui {
     fn command(&self) -> Command {
         Command::new("tui")
             .about("Three panes on a running GDS: events and commands, latest channel values, command line")
-            .after_help("The command line takes what `fprime-gk repl` takes: type `help`. It needs a terminal.")
+            .after_help("Type `help` for what the command line takes. It needs a terminal.")
             .arg(groundkit_client::url_arg())
     }
 
@@ -560,7 +559,7 @@ fn restore() {
 fn tui(args: &ArgMatches, env: &CliEnv) -> Result<ExitCode> {
     {
         if !std::io::stdin().is_terminal() || !std::io::stdout().is_terminal() {
-            let reason = "fprime-gk tui needs a terminal; `fprime-gk repl` prints the stream without one";
+            let reason = "fprime-gk tui needs a terminal";
             return Err(Error::Invalid(reason.to_string()));
         }
         let session = Arc::new(Session::open("tui", args, env)?);

@@ -36,8 +36,8 @@ target/test-venv/bin/pytest -c tests/pytest.ini tests/browser/test_commanding.py
 - `lib/`: the one harness. `lib.gds.Gds` starts `fprime-gk run` on free ports and holds the Python client of
   the product (`python/fprime_groundkit`) as `gds.client`; `lib.gds.flight` adds a `Ref`; `lib.process.wait_for`
   waits for a condition; `lib.wire` reads frames and packets from the bytes of a link, and has the proxies
-  that keeps them and passes them through a link that is not a clean one (`Proxy`, `Faults`); `lib.terminal` and
-  `lib.screen` run a program on a pseudo-terminal; `lib.fake_gds` is a stand-in for the GDS.
+  that keeps them and passes them through a link that is not a clean one (`Proxy`, `Faults`); `lib.screen` runs
+  a program on a pseudo-terminal; `lib.fake_gds` is a stand-in for the GDS.
 
 ## Rules
 

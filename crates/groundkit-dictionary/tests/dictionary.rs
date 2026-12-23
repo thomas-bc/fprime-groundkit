@@ -809,7 +809,7 @@ fn json_text_members_are_taken_as_the_records_print_them() {
     d.encode(&Type::Int { bits: 64, signed: false }, &json!("18446744073709551615"), &mut alone).unwrap();
     d.encode(&Type::Float { bits: 32 }, &json!("NaN"), &mut alone).unwrap();
     d.encode(&Type::Bool, &json!("true"), &mut alone).unwrap();
-    // As a JSON value (the API) and as JSON text (a command line, the REPL, a sequence).
+    // As a JSON value (the API) and as JSON text (a command line, the TUI, a sequence).
     for given in [printed.clone(), json!(printed.to_string())] {
         let mut out = Vec::new();
         d.encode(&outer, &given, &mut out).unwrap_or_else(|e| panic!("{given}: {e}"));

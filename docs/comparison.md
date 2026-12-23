@@ -53,7 +53,7 @@ command packets, file packets, sequence binaries and parameter files of the two 
 | `fprime-comm-bridge` | none | No bridge to another ground system |
 | none | `fprime-gk commands` | Lists and searches the commands of the dictionary |
 | none | `fprime-gk files` | The uplink queue and the downlinked files |
-| none | `fprime-gk repl`, `fprime-gk tui` | An interactive prompt, and the same on a three-pane terminal screen |
+| none | `fprime-gk tui` | An interactive command line on a three-pane terminal screen |
 | none | `fprime-gk check` | See above |
 
 The command-line tools of `fprime-gk` talk to the running GDS over HTTP (`--url`); those of `fprime-gds` join its
@@ -132,7 +132,7 @@ Not measured. No claim is made either way.
 - The Data Products tab and the data-product routes of the API.
 - One process and one binary, with the page and every tool inside.
 - A documented HTTP and WebSocket API that the page, the tools and the Python client all use.
-- `fprime-gk repl`, `fprime-gk tui`, `fprime-gk commands`, `fprime-gk files`, `fprime-gk check`.
+- `fprime-gk tui`, `fprime-gk commands`, `fprime-gk files`, `fprime-gk check`.
 - Stock features built as plugins, so a project binary can leave out or replace any of them.
 - Local-only defaults for the link, and host and origin checks on the API.
 - Records for what went wrong: discarded bytes, unknown packets, decode errors, plugin faults, storage gaps.

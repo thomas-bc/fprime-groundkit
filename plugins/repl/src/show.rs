@@ -9,7 +9,7 @@ use groundkit_core::kinds::{self, ChannelBody, CommandBody, EventBody};
 use groundkit_core::serde_json::Value;
 use groundkit_core::Dictionary;
 
-/// `text` as a terminal may be given it. Everything `fprime-gk repl` and `fprime-gk tui` print that comes
+/// `text` as a terminal may be given it. Everything `fprime-gk tui` prints that comes
 /// from flight, from the dictionary or from what the operator typed goes through here, once.
 ///
 /// It is `groundkit_core::visible`, the rule of every text output of fprime-gk: C0 and DEL as `\x1b`, `\r`,
@@ -29,7 +29,7 @@ pub fn typed(c: char) -> bool {
     c == '\\' || visible(c.encode_utf8(&mut [0; 4])) == c.to_string()
 }
 
-/// What a pasted character puts in the line, at the prompt and on the screen alike: a line break
+/// What a pasted character puts in the line: a line break
 /// or a tab is a space, so nothing pasted runs before Enter; what `typed` refuses is left out.
 pub fn pasted(c: char) -> Option<char> {
     match c {
