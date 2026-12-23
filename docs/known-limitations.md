@@ -77,6 +77,10 @@ What `fprime-gk` 0.1.0 does not do. Differences from the Python GDS that are del
 ## Command line
 
 - `fprime-gk --help` still lists the subcommands of a plugin named in `disabled_plugins`; running one is refused.
+- A command sent again while an earlier send of it is not answered yet can be given the answer of the earlier
+  one: the flight software names the opcode only. `command-send --wait` sets aside the earlier sends recorded
+  in the time of the wait before its own, not older ones; `send_and_assert_command` of the Python client sets
+  aside none, and passes on the first dispatch and completion of that opcode after its send.
 
 ## Uplink bursts
 
