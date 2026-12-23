@@ -25,6 +25,10 @@ const NO_PACKET_WARNING: usize = 1024;
 /// Bytes received on such a connection, discarded or not, after which it is said as well: a wrong framing may
 /// also wait for the rest of a frame that is none.
 const NOTHING_DECODED_WARNING: usize = 8 * 1024;
+/// Said once, when a packet is not decoded on a connection that gave decoded ones.
+const STALE_DICTIONARY: &str = "packets from the link could not be decoded with this dictionary, which is \
+    probably not the one of this flight software: what they held is not shown (the counter \
+    `kind.gk.decode_error` of the status counts them, the records `gk.decode_error` hold them)";
 
 #[derive(Debug, PartialEq, thiserror::Error)]
 pub enum LinkError {
@@ -543,7 +547,8 @@ impl Downlink {
                                     log.write("recv", &chunk);
                                 }
                                 chain.input(0).extend_from_slice(&chunk);
-                                let (decoded, discarded) = self.publish(chain.run(peer.message_boundaries)).await;
+                                let (decoded, discarded, failed) =
+                                    self.publish(chain.run(peer.message_boundaries)).await;
                                 undecoded = match undecoded {
                                     Some((lost, received)) if decoded == 0 => Some((lost + discarded, received + n)),
                                     _ => None,
@@ -566,6 +571,10 @@ impl Downlink {
                                     );
                                     tracing::warn!("{warning}");
                                     shared.status.warn(&warning);
+                                }
+                                // Packets that are not decoded among others that are: the framing is right.
+                                if failed > 0 && undecoded.is_none() && shared.status.warn(STALE_DICTIONARY) {
+                                    tracing::warn!("{STALE_DICTIONARY}");
                                 }
                             }
                             Ok(_) => break,
@@ -602,10 +611,11 @@ impl Downlink {
         }
     }
 
-    /// Returns the packets of `items` that a decoder decoded, and the discarded bytes among `items`.
-    async fn publish(&self, items: Vec<Deframed>) -> (usize, usize) {
+    /// Returns the packets of `items` that a decoder decoded, the discarded bytes among `items`, and the
+    /// packets a decoder failed on.
+    async fn publish(&self, items: Vec<Deframed>) -> (usize, usize, usize) {
         let status = &self.link.0.status;
-        let (mut decoded, mut discarded) = (0, 0);
+        let (mut decoded, mut discarded, mut failed) = (0, 0, 0);
         for item in items {
             let records = match item {
                 Deframed::Packet { bytes, meta } => {
@@ -614,6 +624,7 @@ impl Downlink {
                     let problem = |r: &NewRecord| [KIND_UNKNOWN_PACKET, KIND_DECODE_ERROR].contains(&r.kind.as_str());
                     // A decoder that gives no record decoded the packet.
                     decoded += usize::from(records.is_empty() || !records.iter().all(problem));
+                    failed += usize::from(records.iter().any(|r| r.kind == KIND_DECODE_ERROR));
                     records
                 }
                 Deframed::Discarded { bytes, reason } => {
@@ -628,7 +639,7 @@ impl Downlink {
                 }
             }
         }
-        (decoded, discarded)
+        (decoded, discarded, failed)
     }
 }
 

@@ -500,6 +500,23 @@ async fn a_link_that_delivers_bytes_and_nothing_decoded_warns_of_the_framing() {
     }
 }
 
+#[tokio::test]
+async fn packets_not_decoded_among_decoded_ones_warn_of_the_dictionary_once() {
+    let warnings = |gds: &FakeGds| gds.core.status.snapshot()["warnings"].as_array().unwrap().clone();
+    let stale = gds().await;
+    // Alone, a packet that is not decoded may be of a wrong framing: that warning is the one above.
+    stale.receive(&[0xEE, 1]).await;
+    assert!(warnings(&stale).is_empty(), "{:?}", warnings(&stale));
+    stale.receive(&[0, 1]).await;
+    for _ in 0..2 {
+        stale.receive(&[0xEE, 1]).await;
+    }
+    let said = warnings(&stale);
+    assert_eq!(said.len(), 1, "{said:?}");
+    let text = said[0].as_str().unwrap();
+    assert!(text.contains("this dictionary") && text.contains("kind.gk.decode_error"), "{text}");
+}
+
 async fn gds_after_packet() -> FakeGds {
     let gds = gds().await;
     gds.receive(&[0, 1]).await;

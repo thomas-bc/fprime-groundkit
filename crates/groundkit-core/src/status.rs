@@ -117,12 +117,15 @@ impl Status {
     }
 
     /// A condition the operator should know about, shown until the GDS stops.
-    pub fn warn(&self, message: &str) {
+    /// Returns whether it is new.
+    pub fn warn(&self, message: &str) -> bool {
         self.with(|d| {
-            if !d.warnings.iter().any(|w| w == message) {
+            let new = !d.warnings.iter().any(|w| w == message);
+            if new {
                 d.warnings.push(message.to_string());
             }
-        });
+            new
+        })
     }
 
     /// Add to a core counter.
