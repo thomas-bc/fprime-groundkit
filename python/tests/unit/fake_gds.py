@@ -14,6 +14,7 @@ DEFINITIONS = {
     "events": [
         {"name": "a.cmdDisp.OpCodeDispatched", "id": 0x20},
         {"name": "a.cmdDisp.OpCodeCompleted", "id": 0x21},
+        {"name": "a.cmdDisp.OpCodeError", "id": 0x22},
         {"name": "a.b.Done", "id": 0x101},
         {"name": "a.fileUplink.FileReceived", "id": 0x102},
         {"name": "a.b.Stored", "id": 0x103},
