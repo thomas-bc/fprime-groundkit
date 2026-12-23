@@ -132,7 +132,7 @@ curl -s 'http://127.0.0.1:5000/api/v1/records?kind=fprime.event&after_seq=502&te
 `fprime-gk events --json --timeout 10 -s <text>` after the send also works when the awaited event comes late
 (a file transfer, a sequence); one that came before it started is in `--history`. In Python, the test API waits
 by itself (below). `events` and `channels` follow by default, until
-stopped or the one item of `--timeout` (there is no `--follow`); `--no-follow` prints what is stored and ends.
+stopped or the one item of `--timeout`, with no option for it; `--no-follow` ends after what is stored.
 With `--history --no-follow`, `--timeout` waits for nothing and exits 1 when no stored
 item matched.
 
