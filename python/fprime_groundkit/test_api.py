@@ -107,7 +107,8 @@ class History:
             kept = [] if start is None else self._from(start)
             self.items = kept
             self.keys = [item.get_time()._key() for item in kept] if self.by_time else []
-            self.arrivals = list(kept)
+            still = {id(item) for item in kept}
+            self.arrivals = [item for item in self.arrivals if id(item) in still]
             self._retrieved = len(kept)
 
 

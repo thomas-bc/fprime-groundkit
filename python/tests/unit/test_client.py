@@ -111,6 +111,10 @@ def test_history_orders_by_time_and_clears_on_the_client_only():
     assert [item.seq for item in history.retrieve()] == [2, 3, 1]
     assert [item.seq for item in history.retrieve(1)] == [3, 1]
     assert [item.seq for item in history.arrivals] == [1, 2, 3]
+    history.add(event(4, 40))
+    history.clear(1)  # forgets the earliest flight time, the second received
+    assert [item.seq for item in history.arrivals] == [1, 3, 4]
+    assert [item.seq for item in history.retrieve()] == [3, 1, 4]
     history.clear()
     assert history.size() == 0
 

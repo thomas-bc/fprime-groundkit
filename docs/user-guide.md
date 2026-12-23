@@ -336,7 +336,8 @@ command at the same time ([known limitations](known-limitations.md#commands-and-
 
 **Events and channels** are printed in the order of the flight times, as far as 1000 items reach.
 `--order received` prints them in the order the GDS received them instead, the order of the page and of the
-API. The lines of `--json` are in the same order as the text; `seq` of each gives the order of arrival.
+API; with `--timeout`, the one item is then the first received. The lines of `--json` are in the same order
+as the text; `seq` of each gives the order of arrival.
 
 **File uplink.** `fprime-gk file-uplink` waits as long as the uplink progresses, whatever the size of the
 file, and prints `Uplinking '<name>': <n>%`; `--no-wait` queues the file and returns at once. The wait ends,
