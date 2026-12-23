@@ -134,7 +134,7 @@ impl Subcommand for Records {
                     .value_name("ORDER")
                     .value_parser(["flight", "received"])
                     .default_value("flight")
-                    .help("Print in the order of the flight times, within 1000 items, or in the order the GDS received the items"),
+                    .help("Print in the order of the flight times, within 1000 items, or in the order the GDS received the items; the lines of --json are in the same order"),
             )
             .arg(
                 Arg::new("timeout")

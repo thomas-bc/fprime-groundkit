@@ -271,6 +271,7 @@ def test_order_received_prints_as_the_gds_received(groundkit_bin, out):
             lines = gds.cli("events", "--history", "--no-follow", "--json", *options).stdout.splitlines()
             return [json.loads(line)["flight_time"]["seconds"] for line in lines]
 
+        # The lines of --json are in the order of the text.
         assert (seconds(), seconds("--order", "flight"), seconds("--order", "received")) == ([50, 100], [50, 100], [100, 50])
         text = gds.cli("events", "--history", "--no-follow", "--order", "received").stdout.splitlines()
         assert len(text) == 2 and text[0] > text[1], text  # a line starts with its flight time
