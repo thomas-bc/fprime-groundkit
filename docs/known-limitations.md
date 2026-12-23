@@ -234,6 +234,9 @@ no overflow, and where it drops them was not found.
 - Commanding does not send `inf`, `-inf` or `nan` for a float: the number field cannot show them, so a
   `Command String` or a history row that holds one marks the field and `Send Command` is refused.
   `fprime-gk command-send` and the API send them.
+- While the command history follows the latest (`Following latest`), its rows move down when another page
+  sends a command: a press on `Resend` or `Load` at that instant acts on the row that came under the pointer,
+  the other command. With the switch off the rows are held.
 - The page has no build step and no automatic accessibility audit. Controls are labelled and reachable by
   keyboard; a chart is not described to a screen reader.
 
