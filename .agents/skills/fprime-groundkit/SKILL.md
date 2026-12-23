@@ -189,7 +189,7 @@ moves it):
 - A finished run is read with `fprime-gk run --replay <gk-run.db> --no-page` (no link, read only: it is ready
   when `/api/v1/status` answers, with the link `disabled`), then `fprime-gk events --json --history --no-follow`
   for its last run, or `GET /api/v1/runs` and `GET /api/v1/records?run=<n>` for any.
-  `--database <gds.db>` is not that: it starts a new live run in that file.
+  `--database <gk-run.db>` is not that: it starts a new live run in that file.
 - A data product (`*.fdp`) is indexed, for `GET /api/v1/data-products` and the Data Products tab, only from the
   directory of `--data-products-dir`; without the option none is. For the products that are downlinked:
   `fprime-gk run --files-directory files --data-products-dir files/downlink` (a file is indexed 2 s after its
