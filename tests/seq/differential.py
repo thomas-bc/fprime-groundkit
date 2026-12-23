@@ -8,7 +8,7 @@ Both must accept it with the same bytes, or both must reject it; the wording of 
 tool's own. fprime-gk is stricter on purpose in three places: a statement with a wrong number of arguments
 (set aside, the rest compared), a day the year does not have, a float literal beyond a double. It keeps
 every microsecond of a time tag, where the Python compiler loses one for some values. It takes text for a
-number member of an array or a structure (docs/migrating-from-fprime-gds.md), which the Python compiler refuses.
+number member of a structure, which the Python compiler refuses: one fixed sequence, not among the generated.
 
     python differential.py --fprime-gk target/debug/fprime-gk --fixtures fixtures --out DIR
 
@@ -171,7 +171,6 @@ R00:00:00 cmdDisp.CMD_OBJECT_SIMPLE {y: 2, x: 1}
 R00:00:00 cmdDisp.CMD_OBJECT_SIMPLE {x: 1}
 R00:00:00 cmdDisp.CMD_OBJECT_SIMPLE {x: 1, z: 2}
 R00:00:00 cmdDisp.CMD_OBJECT_SIMPLE {x: 1, y: 2, z: 3}
-R00:00:00 cmdDisp.CMD_OBJECT_SIMPLE {x: 1, y: "2"}
 R00:00:00 cmdDisp.CMD_OBJECT_SIMPLE {x: 1, y: 2.5}
 R00:00:00 cmdDisp.CMD_OBJECT_SIMPLE {x: 1, x: 2, y: 3}
 R00:00:00 cmdDisp.CMD_OBJECT_SIMPLE {"x": 1, "y": 2}
@@ -281,17 +280,16 @@ COUNT = re.compile(r"^(?:Parsing error: )?[^\n]*?:(\d+): \S+ takes \d+ arguments
 # between them (`214748R3648`).
 STRICTER = re.compile(r": the day of year \d+ is 1 to 36[56]|: \S+ is not a number \(F\d+\)"
                       r"|: (?:true|false|[-+\d.eE]+) is not an integer \([IU]\d+\)|:\d+:\d+: syntax error: unexpected '\w'")
-# What the Python compiler says of text for a number member of a structure or an array, which fprime-gk takes.
-TEXT = re.compile(r"\w+\[\w+\]: Type <class '(?:int|float)'> expected, type <class 'str'> found")
 FRACTION = re.compile(r"^[RA]\S*\.\d", re.M)
+
+
+TEXT = 'R00:00:00 cmdDisp.CMD_OBJECT_SIMPLE {x: 1, y: "2"}\n'
 
 
 def agree(kind, expected, got_kind, got, text):
     """Whether fprime-gk decides as the Python compiler: the same bytes, or both refuse (the wording is each tool's own)."""
     if kind == "binary" and got_kind == "error":
         return bool(STRICTER.search(got)) and "stricter"
-    if kind == "error" and got_kind == "binary":
-        return bool(TEXT.search(expected)) and "text"
     if kind != "binary" or got_kind != "binary":
         return got_kind == "error"
     if got[0] == expected[0]:
@@ -311,7 +309,7 @@ def main():
     args.out.mkdir(parents=True, exist_ok=True)
     dictionary = (args.fixtures / "sequences/resources/enhanced_dictionary.json").resolve()
     rng = random.Random(args.seed)
-    counts = {"binary": 0, "error": 0, "crash": 0, "stricter": 0, "text": 0, "exact": 0, "count": 0}
+    counts = {"binary": 0, "error": 0, "crash": 0, "stricter": 0, "exact": 0, "count": 0}
     failures = []
     for index, text in enumerate(corpus(args.fixtures, args.count, rng)):
         source = (args.out / f"case{index % 8}.seq").resolve()
@@ -339,11 +337,17 @@ def main():
             kept = args.out / f"failure{index}.seq"
             kept.write_text(text, newline="")
             print(f"DIFFERENT {kept} (all errors: {cont})\n  python {kind}: {expected!r}\n  fprime-gk   {got_kind}: {got!r}")
+    # Text for a number member of a structure: fprime-gk takes it on purpose (docs/migrating-from-fprime-gds.md).
+    source.write_text(TEXT)
+    kinds = python_result(source, dictionary, False)[0], groundkit_result(args.fprime_gk, source, dictionary, False)[0]
+    if kinds != ("error", "binary"):
+        failures.append("text")
+        print(f"DIFFERENT {TEXT!r}: python {kinds[0]}, fprime-gk {kinds[1]}; expected error, binary")
     refused = counts.pop("count")
     total = sum(counts.values())
     print(f"  {total} sequences: {counts['binary']} compiled to the same bytes, {counts['error']} rejected by both, "
           f"{counts['crash']} that crash the Python compiler rejected, {counts['stricter']} refused by fprime-gk only (a day the year "
-          f"does not have, a float beyond a double, a fraction or a boolean for an integer, two values run together), {counts['text']} taken by fprime-gk only (text for a number member), {counts['exact']} with a microsecond the Python compiler loses; "
+          f"does not have, a float beyond a double, a fraction or a boolean for an integer, two values run together), {counts['exact']} with a microsecond the Python compiler loses; "
           f"{len(failures)} different; {refused} statements with a wrong number of arguments refused by fprime-gk only and set aside")
     return 1 if failures else 0
 
