@@ -49,7 +49,7 @@ Stopping, and the flight application:
   A second Ctrl-C does not shorten the stop.
 - A GDS that is killed (`kill -9`, the out-of-memory killer) cannot stop the application it started: the
   application keeps running, and the next `run --deployment` starts a second one. Stop it by hand
-  (`pkill -f bin/<name>`) before starting again.
+  (`pkill -x <name>`, as `pkill -x Ref`) before starting again.
 - An application that ended is not started again, and one started by hand in its place is not followed:
   `application` of `GET /status` stays `ended` while the link is `connected` again. Its arguments are in the
   log of the GDS; a restart of the GDS starts it anew.
