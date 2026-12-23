@@ -1,6 +1,9 @@
 """STO-10 between two processes; `plugins/storage-sqlite/tests/conformance.rs` has it within one."""
 import signal
 import sqlite3
+import sys
+
+import pytest
 
 from lib.gds import Gds
 from lib.process import stop, wait_for
@@ -18,6 +21,7 @@ def test_a_second_gds_on_the_database_of_a_running_one_is_refused(groundkit_bin,
     stop(Gds(groundkit_bin, f"{out}/again", "--database", database, dictionary=dictionary_kept).process)
 
 
+@pytest.mark.skipif(sys.platform == "darwin", reason="macOS keeps other processes out of the database of a running GDS")
 def test_a_gds_that_stops_while_a_reader_holds_its_database_ends_without_an_error_and_keeps_its_run(groundkit_bin, dictionary_kept, out):
     database = f"{out}/held.db"
     gds = Gds(groundkit_bin, f"{out}/gds", "--database", database, dictionary=dictionary_kept)

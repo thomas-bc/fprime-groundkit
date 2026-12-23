@@ -18,6 +18,7 @@ def unread(pipe):
     return int.from_bytes(fcntl.ioctl(pipe, termios.FIONREAD, bytes(4)), "little")
 
 
+@pytest.mark.skipif(not hasattr(fcntl, "F_SETPIPE_SZ"), reason="the size of a pipe cannot be set here (macOS)")
 @pytest.mark.parametrize("subcommand", ["events", "repl"])
 def test_an_interrupt_ends_a_subcommand_whose_output_is_not_read(groundkit_bin, out, subcommand):
     """`fprime-gk events | less`: the records wait for the reader, the interrupt does not."""
