@@ -475,7 +475,8 @@ First version.
   starts, makes it `failed`.
 - `POST /files/uplink`: the rest of a refused body is read (up to 1 GiB) so that the client reads the refusal,
   a 413 for a file above `max-upload-bytes`, and not a closed connection. The copies of the uplinks that
-  still wait when the GDS stops are removed, and an upload that ends after that answers 503 `stopped`.
+  still wait when the GDS stops are removed, and an upload that ends once the queue has stopped answers 503
+  `stopped`; one that ends after the stop signal and before that is still answered `queued`, and is not sent.
 - `POST /files/uplink` refuses with 422 `invalid` a `packets` list that names a packet beyond the end of
   the file, with the number and the count of data packets of the file: the upload was queued, sent the packets
   before that number and ended `sent` or `finished` with a part of the file.
