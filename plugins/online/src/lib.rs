@@ -5,6 +5,7 @@
 mod api;
 mod items;
 
+use api::Order;
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
 use groundkit_client::{block_on, url_arg, Client, Stream};
@@ -128,6 +129,14 @@ impl Subcommand for Records {
                     .help("With --history: stop after what the GDS already holds; with --timeout too, exit 1 when none of it matched"),
             )
             .arg(
+                Arg::new("order")
+                    .long("order")
+                    .value_name("ORDER")
+                    .value_parser(["flight", "received"])
+                    .default_value("flight")
+                    .help("Print in the order of the flight times, within 1000 items, or in the order the GDS received the items"),
+            )
+            .arg(
                 Arg::new("timeout")
                     .short('t')
                     .long("timeout")
@@ -151,6 +160,8 @@ impl Subcommand for Records {
         let api = api(args, env)?;
         let filter = Filter::from(args);
         let json = args.get_flag("json");
+        let received = args.get_one::<String>("order").is_some_and(|order| order == "received");
+        let order = if received { Order::Received } else { Order::Flight };
         let timeout = args.get_one::<f64>("timeout").copied();
         let timeout = timeout.map(|seconds| groundkit_core::options::seconds("--timeout", seconds)).transpose()?;
         block_on(async {
@@ -176,7 +187,7 @@ impl Subcommand for Records {
                 print(&Item::from_record(record), json);
             };
             if args.get_flag("no-follow") {
-                api::history(&api, self.kind, &mut after, Some(now), &accepts, &mut on_record).await?;
+                api::history(&api, self.kind, order, &mut after, Some(now), &accepts, &mut on_record).await?;
                 // With a time, nothing found is a failure here too: there is nothing to wait for.
                 return Ok(if timeout.is_some() && !shown.get() { ExitCode::FAILURE } else { ExitCode::SUCCESS });
             }
@@ -188,7 +199,7 @@ impl Subcommand for Records {
                         on_record(record);
                     }
                 };
-                api::history(&api, self.kind, &mut after, None, &accepts, &mut first).await?;
+                api::history(&api, self.kind, order, &mut after, None, &accepts, &mut first).await?;
                 if shown.get() {
                     return Ok(ExitCode::SUCCESS);
                 }
@@ -197,7 +208,7 @@ impl Subcommand for Records {
                 on_record(record);
                 true
             };
-            let follow = api::follow(&api, self.kind, None, &mut after, timeout.is_some(), &accepts, &mut taken);
+            let follow = api::follow(&api, self.kind, order, None, &mut after, timeout.is_some(), &accepts, &mut taken);
             let limit = async {
                 match timeout {
                     Some(limit) => tokio::time::sleep(limit).await,
@@ -486,14 +497,23 @@ async fn outcome(
     // The record of the send, and the sends numbered since `from` before it.
     let from = from.min(at - 1);
     let (mut this, mut record, mut since) = (from, Value::Null, Vec::new());
-    api::follow(api, kinds::COMMAND, Some(commands), &mut this, true, &|_| true, &mut |stored: &Value| {
-        match groundkit_client::seq(&stored["seq"]) {
-            Some(seq) if seq == at => record = stored.clone(),
-            Some(seq) if seq < at => since.push(opcode_of(stored)),
-            _ => {}
-        }
-        !record.is_null()
-    })
+    api::follow(
+        api,
+        kinds::COMMAND,
+        Order::Flight,
+        Some(commands),
+        &mut this,
+        true,
+        &|_| true,
+        &mut |stored: &Value| {
+            match groundkit_client::seq(&stored["seq"]) {
+                Some(seq) if seq == at => record = stored.clone(),
+                Some(seq) if seq < at => since.push(opcode_of(stored)),
+                _ => {}
+            }
+            !record.is_null()
+        },
+    )
     .await?;
     let sent_at = record["ground_time"].as_str().and_then(groundkit_core::Timestamp::from_iso);
     let (Some(opcode), Some(sent_at), true) = (opcode_of(&record), sent_at, record["entity"] == sent["entity"]) else {
@@ -505,7 +525,7 @@ async fn outcome(
     let mut found = Value::Null;
     // Counted in the order given, of flight times: only the events of this opcode are held for it.
     let answers = |event: &Value| opcode_of(event) == Some(opcode);
-    api::follow(api, kinds::EVENT, Some(events), &mut after, true, &answers, &mut |event: &Value| {
+    api::follow(api, kinds::EVENT, Order::Flight, Some(events), &mut after, true, &answers, &mut |event: &Value| {
         if ahead > 0 {
             ahead -= 1;
             return false;

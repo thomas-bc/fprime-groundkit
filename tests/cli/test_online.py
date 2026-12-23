@@ -256,6 +256,30 @@ def test_a_wait_reads_an_answer_numbered_before_the_send(groundkit_bin, out):
         fake.stop()
 
 
+def test_order_received_prints_as_the_gds_received(groundkit_bin, out):
+    """Two events whose flight times are the reverse of their arrival: by flight time, and with `--order received`."""
+    gds = Gds(groundkit_bin, out, "--framing", "fprime", dictionary=Path(__file__).parents[1] / "data/dictionary.json")
+    link = socket.create_connection(("127.0.0.1", gds.link_port))
+    try:
+        for seconds in (100, 50):  # T.c.NoOp, as flight software sends it
+            packet = bytes([0, 2, 0, 0, 2, 0, 0, 2, 0]) + struct.pack(">II", seconds, 0)
+            head = struct.pack(">II", 0xDEADBEEF, len(packet)) + packet
+            link.sendall(head + struct.pack(">I", zlib.crc32(head)))
+        wait_for("the two events", lambda: len(gds.records(EVENT)) == 2)
+
+        def seconds(*options):
+            lines = gds.cli("events", "--history", "--no-follow", "--json", *options).stdout.splitlines()
+            return [json.loads(line)["flight_time"]["seconds"] for line in lines]
+
+        assert (seconds(), seconds("--order", "flight"), seconds("--order", "received")) == ([50, 100], [50, 100], [100, 50])
+        text = gds.cli("events", "--history", "--no-follow", "--order", "received").stdout.splitlines()
+        assert len(text) == 2 and text[0] > text[1], text  # a line starts with its flight time
+        assert gds.cli("events", "--order", "arrival", check=False).returncode == 2
+    finally:
+        link.close()
+        gds.stop()
+
+
 def test_listings_and_time_outs(gds):
     assert "CdhCore.cmdDisp.NoOpReceived" in gds.cli("events", "--list").stdout
     assert "CdhCore.cmdDisp.CommandsDispatched" in gds.cli("channels", "--list").stdout

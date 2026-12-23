@@ -33,9 +33,10 @@ Start = Union[int, Time, Predicate, str, None]
 class History:
     """Items of one type received by this client, ordered by flight time.
 
-    Items with equal times keep their order of arrival. `arrivals` keeps every
-    item in order of arrival, for searches that wait for new items. With
-    `filter_pred`, only the items satisfying it are kept.
+    Items with equal times keep their order of arrival. `arrivals` is the same
+    items as a list in the order received: read it, do not change it (the
+    searches that wait for new items use it). With `filter_pred`, only the
+    items satisfying it are kept.
     """
 
     def __init__(self, changed: threading.Condition, by_time: bool = True, filter_pred: Optional[Predicate] = None) -> None:

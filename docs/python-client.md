@@ -97,7 +97,7 @@ Compared method by method with `fprime_gds.common.testing_fw.api.IntegrationTest
 | Test log | `log`, `set_event_log_filter` |
 | Assertions | `test_assert`, `predicate_assert` |
 | Histories | `get_command_test_history`, `get_event_test_history`, `get_telemetry_test_history`, `get_event_subhistory`, `get_telemetry_subhistory`, `remove_event_subhistory`, `remove_telemetry_subhistory`, `clear_histories`, `get_latest_time` |
-| A history | `retrieve`, `retrieve_new`, `clear`, `size`, `len()`, indexing |
+| A history | `retrieve`, `retrieve_new`, `clear`, `size`, `len()`, indexing: in flight-time order. `arrivals`: the same items as a list in the order received, to read and not to change |
 | Names | `translate_command_name`, `translate_event_name`, `translate_telemetry_name`, `get_event_pred`, `get_telemetry_pred`, `dictionaries` |
 | Commands | `send_command`, `send_and_assert_command`, `send_and_await_event`, `send_and_assert_event`, `send_and_await_telemetry`, `send_and_assert_telemetry`, `set_tlm_packet_level` |
 | Events | `await_event`, `await_event_sequence`, `await_event_count`, `assert_event`, `assert_event_sequence`, `assert_event_count` |

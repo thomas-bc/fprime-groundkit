@@ -110,6 +110,7 @@ def test_history_orders_by_time_and_clears_on_the_client_only():
         history.add(event(seq, seconds))
     assert [item.seq for item in history.retrieve()] == [2, 3, 1]
     assert [item.seq for item in history.retrieve(1)] == [3, 1]
+    assert [item.seq for item in history.arrivals] == [1, 2, 3]
     history.clear()
     assert history.size() == 0
 
