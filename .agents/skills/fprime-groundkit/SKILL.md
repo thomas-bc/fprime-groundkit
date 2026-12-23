@@ -35,7 +35,9 @@ kill <pid>                 # SIGTERM to the GDS: it stops, and the flight softwa
   one is taken. A file `fprime-gk.toml` in the current directory sets options too: `check` shows the result.
 - `--no-page` serves the API without the web page. The GDS writes its own messages to stderr, not to a file:
   `link connected: <peer>`, `link disconnected`, and `stopped: the run is in <directory>` as its last line.
-- Stop with SIGTERM. A process a script started with `&` ignores SIGINT.
+- Stop with SIGTERM or Ctrl-C, not `kill -9`: a killed GDS leaves the flight software it started running, and
+  the next `run --deployment` starts a second one. After one, `pkill -x <name>` (`pkill -x Ref`) before starting again.
+  A process a script started with `&` ignores SIGINT.
 - One GDS per address. Check that nothing holds ports 5000 and 50000 before starting: a GDS left running is
   the usual holder. A port in use fails with a message that names the option that moves it (`--bind`,
   `--comm-tcp-address`); name another `--bind` to the clients with `--url http://<address>`.
@@ -129,7 +131,9 @@ curl -s 'http://127.0.0.1:5000/api/v1/records?kind=fprime.event&after_seq=502&te
 
 `fprime-gk events --json --timeout 10 -s <text>` after the send also works when the awaited event comes late
 (a file transfer, a sequence); one that came before it started is in `--history`. In Python, the test API waits
-by itself (below). With `--history --no-follow`, `--timeout` waits for nothing and exits 1 when no stored
+by itself (below). `events` and `channels` follow by default, until
+stopped or the one item of `--timeout`; `--no-follow` ends after what is stored.
+With `--history --no-follow`, `--timeout` waits for nothing and exits 1 when no stored
 item matched.
 
 ## Over HTTP
@@ -147,6 +151,14 @@ curl -s http://127.0.0.1:5000/api/v1/kinds                            # record k
 
 - `GET /records` answers `{"records": [...], "next": "<seq>"}`; pass `next` as `after_seq` for the following
   page (`null` after the last one). Other parameters: `id`, `text`, `filter=<field>:<op>:<value>`, `run`, `limit`.
+  `<op>` is `eq`, `ne`, `lt`, `le`, `gt`, `ge`, `contains`, `in` (a comma-separated list) or `prefix`, on a
+  field `GET /kinds` lists for the kind (the value of a channel is not one).
+- In the body of a record an integer of 64 bits is a string (`"value":"18446744073709551615"`, as `seq`); smaller ones are numbers. A command takes both forms.
+- Files and sequences: `POST /files/uplink?name=&destination=` (the body is the file), `GET /files/downlink`
+  and `/files/downlink/<name>`, `POST /sequences/compile` with `{"text": "<the sequence>"}`. Names and
+  argument names: `GET /commands/definitions`, `/events/definitions`, `/channels/definitions`; the types,
+  with the member names of a structure (`typeDefinitions`, which `fprime-gk commands --json` does not
+  print), are in `GET /dictionary`, the dictionary file.
 - An error is `{"error": {"code", "message"}}`; read `code`. 422 `invalid`: the dictionary refuses the command.
   503 `link_down`: no flight software is connected. 503 `read_only`: the GDS replays a stored run and sends
   nothing. 504 `not_sent_in_time`: the command waited for the link longer than its deadline (10 s,

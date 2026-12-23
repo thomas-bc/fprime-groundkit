@@ -190,7 +190,7 @@ A link that connects and delivers no packet is most often framed otherwise than 
 bytes discarded, or 8192 bytes received, on a connection that gave no packet a decoder decoded yet, the GDS
 says so once, in its log and in the warnings of its status (in the second case the dictionary may be the
 cause as well, and the warning names both). A packet no decoder could decode, on a connection that gave decoded
-ones, is most often of another dictionary than the one given: the GDS says that once as well, in the same places.
+ones or after the warning above, is most often of another dictionary than the one given: the GDS says that once as well, in the same places.
 
 ### The configuration file
 
