@@ -390,6 +390,23 @@ fn an_offline_tool_does_not_write_over_the_file_it_reads() {
     }
 }
 
+/// The shape of the JSON `prm-write` reads was in no help; the example of the help is a file it takes.
+#[test]
+fn the_help_of_prm_write_shows_the_json_it_reads() {
+    let dir = scratch("prm-help");
+    let dictionary = concat!(env!("CARGO_MANIFEST_DIR"), "/../../fixtures/dictionary/RefTopologyDictionary.json");
+    let example = r#"{"Ref.typeDemo": {"CHOICE_PRM": "ONE"}}"#;
+    for subcommand in [&["prm-write"][..], &["prm-write", "dat"], &["prm-write", "seq"]] {
+        let (_, help, _) = fprime_gk(&[subcommand, &["--help"]].concat(), &dir);
+        assert!(help.contains(example), "{subcommand:?}: {help}");
+    }
+    let skill = include_str!("../../../.agents/skills/fprime-groundkit/SKILL.md");
+    assert!(skill.contains(example), "the skill does not show the JSON of prm-write");
+    std::fs::write(dir.join("example.json"), example).unwrap();
+    let (output, _, stderr) = fprime_gk(&["prm-write", "dat", "example.json", "-d", dictionary], &dir);
+    assert!(output.status.success() && dir.join("example.dat").exists(), "{stderr}");
+}
+
 /// `run --help` and `check --help` list the names `--comm`, `--framing` and `--storage` take, and the default.
 #[test]
 fn the_help_of_run_lists_the_values_of_comm_framing_and_storage() {

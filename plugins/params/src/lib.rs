@@ -317,6 +317,8 @@ fn finish(result: std::result::Result<(), String>) -> Result<ExitCode> {
     })
 }
 
+const JSON_FILE: &str = r#"Path of the JSON file of parameter values, an object of parameters by component: {"Ref.typeDemo": {"CHOICE_PRM": "ONE"}}"#;
+
 /// The checks before a tool starts; a refusal goes to the standard error.
 fn begin(verb: &str, name: &str, input: &Path, dictionary: &Path, output: &Path, format: &str) -> Option<ExitCode> {
     let refused = if !input.exists() {
@@ -356,7 +358,7 @@ impl Subcommand for WriteCommand {
         let format = |name: &'static str, about: &'static str| {
             Command::new(name)
                 .about(about)
-                .arg(Arg::new("json_file").required(true).help("Path of the JSON file of parameter values"))
+                .arg(Arg::new("json_file").required(true).help(JSON_FILE))
                 .arg(
                     Arg::new("defaults")
                         .long("defaults")
@@ -371,6 +373,7 @@ impl Subcommand for WriteCommand {
             .help("Follow each parameter set command with its save command");
         Command::new("prm-write")
             .about("Write parameter values from JSON (as fprime-prm-write)")
+            .after_help(format!("<json_file>: {JSON_FILE}"))
             .subcommand_required(true)
             .subcommand(format("dat", "Write the parameter database file loaded by PrmDb"))
             .subcommand(format("seq", "Write a command sequence that sets the parameters").arg(save))
