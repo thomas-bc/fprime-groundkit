@@ -313,11 +313,16 @@ def test_a_time_out_of_zero_takes_what_is_stored_and_does_not_wait(gds):
         printed, errors = waiting.communicate(timeout=60)
         assert waiting.returncode == 0 and printed.count("\n") == 1 and stored in printed, (printed, errors)
         done = gds.cli(tool, "--timeout", "0", "--search", stored, check=False, timeout=10)
-        assert done.returncode in (0, 1) and done.stdout.count("\n") == 1 - done.returncode and done.stderr == ""
-        done = gds.cli(tool, "--timeout", "0", "--components", "no.such.component", check=False, timeout=10)
-        assert done.returncode == 1 and done.stdout == "" and done.stderr == ""
+        assert done.returncode in (0, 1) and done.stdout.count("\n") == 1 - done.returncode
+        # Nothing found says so in one line on standard error, as `command-send --wait` does.
+        none = f"nothing was found: no {'events' if tool == 'events' else 'channel samples'} matched"
+        assert done.stderr == ("" if done.returncode == 0 else f"{none} in 0 s\n")
+        done = gds.cli(tool, "--timeout", "0.5", "--components", "no.such.component", check=False, timeout=10)
+        assert (done.returncode, done.stdout, done.stderr) == (1, "", f"{none} in 0.5 s\n")
         done = gds.cli(tool, "--history", "--timeout", "0", "--components", "no.such.component", check=False, timeout=10)
-        assert done.returncode == 1 and done.stdout == "" and done.stderr == ""
+        assert (done.returncode, done.stdout, done.stderr) == (1, "", f"{none} in 0 s\n")
+        done = gds.cli(tool, "--history", "--no-follow", "--timeout", "0", "-c", "no.such.component", check=False, timeout=10)
+        assert (done.returncode, done.stdout, done.stderr) == (1, "", f"{none} among those the GDS holds\n")
         done = gds.cli(tool, "--timeout=-1", check=False, timeout=10)
         assert done.returncode == 1 and done.stdout == "" and "--timeout: -1 is not between 0 and" in done.stderr
 
