@@ -546,11 +546,17 @@ class TestApi:
         return search(items, start=start, timeout=timeout)
 
     def send_and_assert_command(self, command: Union[str, int], args: Optional[Sequence[Any]] = None, max_delay: Optional[float] = None, timeout: float = 5, events: Any = None, commander: str = "cmdDisp") -> List[EventData]:
-        """Send a command and assert its dispatch, the given events, then its completion, in order."""
+        """Send a command and assert its dispatch, the given events, then its completion, in order; fails at its `OpCodeError`."""
         opcode = self.translate_command_name(command)
         dispatch = [self.get_event_pred(f"{commander}.OpCodeDispatched", [opcode, None])]
-        complete = [self.get_event_pred(f"{commander}.OpCodeCompleted", [opcode])]
-        results = self.send_and_assert_event(command, args, dispatch + list(events or []) + complete, timeout=timeout)
+        # The search ends at either answer of the command dispatcher, so that a failed command does not wait out `timeout`.
+        answers = predicates.satisfies_any([predicates.args_predicate([opcode]), predicates.args_predicate([opcode, None])])
+        completed, error = (self.translate_event_name(f"{commander}.{name}", force_component=False) for name in ("OpCodeCompleted", "OpCodeError"))
+        error = error if isinstance(error, list) else [error]  # a name without its component gives a list
+        answer = [self.get_event_pred(predicates.is_a_member_of((completed if isinstance(completed, list) else [completed]) + error), answers)]
+        results = self.send_and_assert_event(command, args, dispatch + list(events or []) + answer, timeout=timeout)
+        failed = results[-1].get_id() in error
+        assert not failed, f"{self._dictionaries.command_id[opcode]['name']} failed: {results[-1].get_display_text()}"
         if max_delay is not None:
             delay = results[-1].get_time() - results[0].get_time()
             assert delay < max_delay, f"The delay, {delay}, between the two events should be < {max_delay}"

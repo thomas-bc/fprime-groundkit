@@ -120,6 +120,14 @@ def test_send_and_assert_command_fails_without_completion(gds, api):
     assert "Sequence search timed out" in log_text(api)
 
 
+def test_send_and_assert_command_fails_with_the_error_of_the_command_without_waiting_for_its_completion(gds, api):
+    gds.on_command = lambda name, args: (gds.event("a.cmdDisp.OpCodeDispatched", {"opcode": 0x11, "port": 1}),
+                                         gds.event("a.cmdDisp.OpCodeError", {"opcode": 0x11, "error": "EXECUTION_ERROR"}))
+    with pytest.raises(AssertionError, match="a.b.RUN failed: OpCodeError 17 EXECUTION_ERROR"):
+        api.send_and_assert_command("a.b.RUN", timeout=30)
+    assert "timed out" not in log_text(api)
+
+
 def test_a_failed_sequence_names_what_was_searched_and_what_was_found(gds, api):
     """Before the text of the predicate, kept as it was: the names in the order searched, the ones found, the first missing."""
     def lines(failed):  # as pytest gives the message of an assertion of a plugin: its lines indented, `assert False` last
@@ -130,7 +138,7 @@ def test_a_failed_sequence_names_what_was_searched_and_what_was_found(gds, api):
     with pytest.raises(AssertionError, match=r"\n\s*F\(1\), where F\(x\) evaluates\n\s*x == 3\n") as failed:
         api.send_and_assert_command("a.b.RUN", timeout=0.3, events=[api.get_event_pred("Done", [3])])
     assert lines(failed)[:3] == [
-        "searched, in order: a.cmdDisp.OpCodeDispatched, a.b.Done, a.cmdDisp.OpCodeCompleted",
+        "searched, in order: a.cmdDisp.OpCodeDispatched, a.b.Done, a.cmdDisp.OpCodeCompleted or a.cmdDisp.OpCodeError",
         "found: a.cmdDisp.OpCodeDispatched",
         f"not found: a.b.Done ({api.get_event_pred('Done', [3])})",
     ], str(failed.value)

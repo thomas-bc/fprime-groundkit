@@ -112,10 +112,14 @@ A failed `send_and_assert_command`, `assert_event_sequence` or `assert_telemetry
 count the Python GDS gives (`F(1), where F(x) evaluates x == 3`), which items it did not find:
 
 ```text
-searched, in order: CdhCore.cmdDisp.OpCodeDispatched, CdhCore.cmdDisp.NoOpStringReceived, CdhCore.cmdDisp.OpCodeCompleted
+searched, in order: CdhCore.cmdDisp.OpCodeDispatched, CdhCore.cmdDisp.NoOpStringReceived, CdhCore.cmdDisp.OpCodeCompleted or CdhCore.cmdDisp.OpCodeError
 found: CdhCore.cmdDisp.OpCodeDispatched
 not found: CdhCore.cmdDisp.NoOpStringReceived (True IFF: x is an EventData object and x's id satisfies (x ∈ [16777224]))
 ```
+
+`send_and_assert_command` fails as soon as the command dispatcher reports the `OpCodeError` of the command,
+with its text (`Ref.cmdSeq.CS_RUN failed: Opcode 0x10006000 completed with error EXECUTION_ERROR`), instead of waiting
+`timeout` for a completion; the Python GDS waits.
 
 **Supported with a difference**
 
