@@ -213,6 +213,8 @@ Files beside the database:
 ## The page
 
 - In a stored run, Uplink, Downlink, Charts, Logs and Sequences are not available: they work on the live GDS.
+- A chart of Charts, and a `chart` widget of the Dashboard, plot the samples received after they are added:
+  the earlier samples of the run are stored and listed by `fprime-gk channels`, but not drawn.
 - Events keeps the last 200,000 events in the browser, and Advanced the last 200,000 problems; older ones
   are reached through the API.
 - `Run` of Sequences is enabled as soon as the uplink is accepted, also while the file is still queued or in

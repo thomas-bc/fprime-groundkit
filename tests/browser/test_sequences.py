@@ -261,6 +261,9 @@ def test_run_waits_for_a_file_the_flight_software_took(page, gds):
     expect(tab.locator("#sequence-run")).to_be_disabled()
     # The events of the refusal stay under their heading, and a file that is received can be run.
     expect(tab.locator("h3").filter(has_text="Events that name no-such-directory/absent.bin")).to_have_count(1)
+    # What to change is said where the refusal is: the directory, and the one a `Ref` on a workstation takes.
+    expect(tab.locator("#sequence-run")).to_have_attribute("title", re.compile("cannot write to Uplink Directory"))
+    expect(tab.locator("#sequence-directory")).to_have_attribute("title", re.compile(r"; \. for a Ref run"))
     tab.locator("#sequence-directory").fill(".")
     tab.locator("#sequence-uplink").click()
     expect(events.filter(has_text="Received file ./absent.bin")).to_have_count(1, timeout=30000)
