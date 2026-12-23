@@ -7,7 +7,8 @@ dictionaries the function accepts) and by `fprime-gk seqgen`.
 Both must accept it with the same bytes, or both must reject it; the wording of a rejection is each
 tool's own. fprime-gk is stricter on purpose in three places: a statement with a wrong number of arguments
 (set aside, the rest compared), a day the year does not have, a float literal beyond a double. It keeps
-every microsecond of a time tag, where the Python compiler loses one for some values.
+every microsecond of a time tag, where the Python compiler loses one for some values. It takes text for a
+number member of a structure, which the Python compiler refuses: one fixed sequence, not among the generated.
 
     python differential.py --fprime-gk target/debug/fprime-gk --fixtures fixtures --out DIR
 
@@ -170,7 +171,6 @@ R00:00:00 cmdDisp.CMD_OBJECT_SIMPLE {y: 2, x: 1}
 R00:00:00 cmdDisp.CMD_OBJECT_SIMPLE {x: 1}
 R00:00:00 cmdDisp.CMD_OBJECT_SIMPLE {x: 1, z: 2}
 R00:00:00 cmdDisp.CMD_OBJECT_SIMPLE {x: 1, y: 2, z: 3}
-R00:00:00 cmdDisp.CMD_OBJECT_SIMPLE {x: 1, y: "2"}
 R00:00:00 cmdDisp.CMD_OBJECT_SIMPLE {x: 1, y: 2.5}
 R00:00:00 cmdDisp.CMD_OBJECT_SIMPLE {x: 1, x: 2, y: 3}
 R00:00:00 cmdDisp.CMD_OBJECT_SIMPLE {"x": 1, "y": 2}
@@ -283,6 +283,9 @@ STRICTER = re.compile(r": the day of year \d+ is 1 to 36[56]|: \S+ is not a numb
 FRACTION = re.compile(r"^[RA]\S*\.\d", re.M)
 
 
+TEXT = 'R00:00:00 cmdDisp.CMD_OBJECT_SIMPLE {x: 1, y: "2"}\n'
+
+
 def agree(kind, expected, got_kind, got, text):
     """Whether fprime-gk decides as the Python compiler: the same bytes, or both refuse (the wording is each tool's own)."""
     if kind == "binary" and got_kind == "error":
@@ -334,6 +337,12 @@ def main():
             kept = args.out / f"failure{index}.seq"
             kept.write_text(text, newline="")
             print(f"DIFFERENT {kept} (all errors: {cont})\n  python {kind}: {expected!r}\n  fprime-gk   {got_kind}: {got!r}")
+    # Text for a number member of a structure: fprime-gk takes it on purpose (docs/migrating-from-fprime-gds.md).
+    source.write_text(TEXT)
+    kinds = python_result(source, dictionary, False)[0], groundkit_result(args.fprime_gk, source, dictionary, False)[0]
+    if kinds != ("error", "binary"):
+        failures.append("text")
+        print(f"DIFFERENT {TEXT!r}: python {kinds[0]}, fprime-gk {kinds[1]}; expected error, binary")
     refused = counts.pop("count")
     total = sum(counts.values())
     print(f"  {total} sequences: {counts['binary']} compiled to the same bytes, {counts['error']} rejected by both, "
