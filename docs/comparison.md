@@ -43,15 +43,15 @@ command packets, file packets, sequence binaries and parameter files of the two 
 | `fprime-gds` | `fprime-gk run` | |
 | `fprime-cli command-send` | `fprime-gk command-send` | A refusal prints the reason and exits 1; `--dry-run` prints the packet; `--wait` waits for the completion or error event |
 | `fprime-cli events`, `channels` | `fprime-gk events`, `fprime-gk channels` | `fprime-gk` adds `--history`, `--no-follow`, `--list` |
-| `fprime-cli file-uplink` | `fprime-gk file-uplink` | Waits until the flight software confirms the file |
+| `fprime-cli command-send --list` | `fprime-gk commands`, `fprime-gk command-send --list` | Lists and searches the commands of the dictionary |
+| `fprime-cli file-uplink` | `fprime-gk file-uplink` | Both wait until the flight software confirms the file; `fprime-gk` needs the destination |
 | `fprime-cli send-raw` | `fprime-gk send-raw` | |
 | `fprime-seqgen` | `fprime-gk seqgen` | Same binary, but for a microsecond `fprime-seqgen` loses in some fractions of a second; errors name file, line and column |
 | `fprime-prm-write`, `fprime-prm-decode` | `fprime-gk prm-write`, `fprime-gk prm-decode` | Same files |
 | `fprime-merge-dictionary` | `fprime-gk merge-dictionary` | |
 | `fprime-dp decode`, `fprime-dp validate` | `fprime-gk dp decode`, `fprime-gk dp validate` | Same options. `dp decode` writes plain values where `fprime-dp` wraps each in a description of its type |
-| `fprime-dp comlog` | none | The products of `Svc.ComLoggerDp` are not turned back into events and channels |
+| `fprime-dp comlog` (after 4.4.0) | none | The products of `Svc.ComLoggerDp` are not turned back into events and channels |
 | `fprime-comm-bridge` | none | No bridge to another ground system |
-| none | `fprime-gk commands` | Lists and searches the commands of the dictionary |
 | none | `fprime-gk files` | The uplink queue and the downlinked files |
 | none | `fprime-gk tui` | An interactive command line on a three-pane terminal screen |
 | none | `fprime-gk check` | See above |
@@ -107,7 +107,7 @@ ZeroMQ bus.
 | | `fprime-gds` | `fprime-gk` |
 |---|---|---|
 | Decode and validate a file | `fprime-dp decode`, `validate` | `fprime-gk dp decode`, `validate` |
-| ComLogger products | `fprime-dp comlog` | none |
+| ComLogger products | `fprime-dp comlog` (after 4.4.0) | none |
 | In the page | none | The Data Products tab, for the directory of `--data-products-dir` |
 | Over the API, in tests | The Python decoder class | `GET /api/v1/data-products`, `Client.data_products`, `TestApi.await_data_product` |
 
@@ -132,7 +132,7 @@ Not measured. No claim is made either way.
 - The Data Products tab and the data-product routes of the API.
 - One process and one binary, with the page and every tool inside.
 - A documented HTTP and WebSocket API that the page, the tools and the Python client all use.
-- `fprime-gk tui`, `fprime-gk commands`, `fprime-gk files`, `fprime-gk check`.
+- `fprime-gk tui`, `fprime-gk files`, `fprime-gk check`.
 - Stock features built as plugins, so a project binary can leave out or replace any of them.
 - Local-only defaults for the link, and host and origin checks on the API.
 - Records for what went wrong: discarded bytes, unknown packets, decode errors, plugin faults, storage gaps.
@@ -146,7 +146,7 @@ Not measured. No claim is made either way.
   `data_transport` plugins that reach another ground system (YAMCS).
 - The framings `space-packet-space-data-link-asm`, `raw-space-data-link`, `space-packet-splitter` and
   `tm-frame-aggregator`.
-- `fprime-dp comlog`.
+- `fprime-dp comlog`, which 4.4.0 does not have yet.
 - `settings.ini` and `--root`.
 - XML dashboards and Vue addons; a project renderer for channels.
 - Text logs written as files during the run, and the `.xlsx` test log.

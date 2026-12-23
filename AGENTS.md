@@ -18,8 +18,10 @@ subcommand or an option the command line does not have.
 
 | Path | Holds |
 |---|---|
+| `crates/groundkit-dictionary` | The JSON dictionary, the types, the codec of values |
 | `crates/groundkit-core` | Records, pipeline, link, uplink, the plugin traits; no feature |
 | `crates/groundkit-shell` | HTTP server, core routes, page shell |
+| `crates/groundkit-client` | The client of the HTTP API and of the stream that the command-line tools use |
 | `crates/groundkit` | The binary: builder, command line, launcher |
 | `plugins/*` | One crate per feature; depends on the crates, never on another plugin, except in its tests (a check enforces it) |
 | `python/` | `fprime_groundkit` |

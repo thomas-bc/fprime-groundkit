@@ -26,13 +26,11 @@ tokio = { version = "1", features = ["net", "io-util", "macros", "rt-multi-threa
 ```
 
 The second line is for a project that names something of a stock plugin, as the decoder below does. The crates are
-not on crates.io; a tag is a [release](https://github.com/thomas-bc/fprime-groundkit/releases), and
-`rev = "<commit>"` in its place takes any commit, and `path = "<checkout>/crates/groundkit"` a checkout on this
-machine. Until the first release there is no tag `v0.1.0` and Cargo
-refuses these lines (`failed to find tag`): write `rev = "<commit>"` with a commit of `main`. Every `groundkit` and
-`groundkit-*` line has the same tag: with two, Cargo builds two versions of
-`groundkit-core`, and a plugin of one is not a plugin of the other. The Python client of the same version is in the
-wheel of the release ([Installing](user-guide.md#installing)), with the stock `fprime-gk`.
+not on crates.io: a tag is a [release](https://github.com/thomas-bc/fprime-groundkit/releases),
+`rev = "<commit>"` in its place takes any commit (also while no release has that tag), and
+`path = "<checkout>/crates/groundkit"` a checkout on this machine. Every `groundkit` and `groundkit-*` line
+has the same tag: with two, Cargo builds two versions of `groundkit-core`, and a plugin of one is not a plugin
+of the other.
 
 ```rust
 pub fn gds() -> groundkit::GdsBuilder {
@@ -200,12 +198,11 @@ note that says `panic`.
 
 Plugin code must not block. A handler and a route are tasks of the runtime that serves the API: one that
 waits (a lock, a blocking read, `std::thread::sleep`, a long computation) without an `.await` holds a thread of
-it, is not stopped by `shutdown`, and cannot be aborted. Use the asynchronous calls of `tokio`, or
-`tokio::task::spawn_blocking` for work that cannot be asynchronous, and end when `ctx.shutdown.cancelled()`
-completes. A decoder and a framing layer are called on the task of the link, between two reads: while one is
-inside a call nothing is received, and the API may stop answering as well, so they compute and return. The GDS
-does not detect a call that blocks; it only bounds the stop: 5 s after the signal the process ends whatever
-still runs, kills the flight application when it still runs and says how many records were not written.
+it and cannot be aborted. Use the asynchronous calls of `tokio`, or `tokio::task::spawn_blocking`, and end when
+`ctx.shutdown.cancelled()` completes. A decoder and a framing layer are called on the task of the link,
+between two reads: while one is inside a call nothing is received, so they compute and return. The GDS does
+not detect a call that blocks; it only bounds the stop, at 5 s
+([architecture.md](architecture.md#start-stop-and-faults)).
 
 A handler that reads slower than records arrive is given the stored records it missed again, none from
 before it subscribed. Records of a
@@ -331,12 +328,8 @@ and ends with its default export, which names that element: the last line of
   refused by the stock `fprime-gk`. A `UiBundle` with
   `title: None` has no tab: its module is loaded for what it defines.
 - A module that fails to load, or an element that throws, is replaced by an error panel naming the plugin. So is
-  a module that is not read, or whose `setup` has not ended, 10 seconds after the page asked for it; the page
-  shows its first tab once every module is read or given up. A module given up is not stopped: a file that
-  arrives later is still run, and its tab stays the error panel until the page is loaded again.
-  A column of a `<gk-table>` whose `text`, `cell` or `rank` throws for a row does not end the tab: that cell
-  reads `(cannot be shown)`, the row is still filtered, sorted and exported, and the console of the browser
-  has the error once for the column.
+  a module that is not read, or whose `setup` has not ended, 10 seconds after the page asked for it. A column
+  of a `<gk-table>` whose `text`, `cell` or `rank` throws for a row shows `(cannot be shown)` in that cell.
 
 ## A dashboard widget
 
@@ -527,7 +520,8 @@ the `stored: false` delivery and the gap records are in the pipeline: a storage 
 `Subcommand` gives a `clap::Command` and runs it with `CliEnv`: the merged configuration, the registry, the
 dictionary on demand, and a client of a running GDS for the tools that need one. `custom-gds kinds` is an
 offline example; `plugins/online` holds the ones that talk to a running GDS, with the client of
-`crates/groundkit-client` (`url_arg`, `Client::for_cli`, `block_on`).
+`crates/groundkit-client`: `url_arg()` is their `--url`, `Client::for_cli` the client of the GDS it names or of
+the configured `--bind`, `block_on` runs the request, and `Client::dictionary` reads the dictionary of that GDS.
 
 ## After the stop
 
@@ -536,12 +530,9 @@ that ends: `run` takes `Stopped` (the log directory of the run, its storage to r
 returns its work. The core calls it when the GDS stops in order, once the last record is stored and before
 the storage closes; never for a GDS that is read-only or has no log directory, and never when the GDS is
 killed. All the registered functions together have the time the plugin tasks left of their 2 s, 1 s at most,
-so that the stop keeps its limit of 5 s; they run one after the other in the order of registration, so one
-that uses the time leaves none to those after it, which are then not called. When the time is up the work is
-ended where it waits and its future is dropped, for which the last 0.2 s are kept: what it must not leave
-(a file half written) is removed in a `Drop`, on the thread that drops it, and the stop goes on when that is
-done. An error, a panic, the time being up or no time being left is one warning in the log that begins with
-`failed`, which says what is missing and how to get it; the stop does not fail.
+and run one after the other in the order of registration. When the time is up the future is dropped: what
+it must not leave (a file half written) is removed in a `Drop`. An error, a panic or the time being up is
+one warning in the log that begins with `failed`; the stop does not fail.
 [`plugins/logs/src/export.rs`](../plugins/logs/src/export.rs) is the example.
 
 ## Testing a plugin

@@ -32,12 +32,8 @@ fprime-groundkit @ https://github.com/thomas-bc/fprime-groundkit/releases/downlo
 
 With one `--hash` in the file, pip asks for a hash on every line of it. Without hashes, leave `--hash=...` out.
 
-The package is not on PyPI, which makes three things less convenient:
-
-- `pip install fprime-groundkit` finds nothing, and `pip install -U` finds no newer version. To upgrade, change the
-  version in the address (it is there twice) and the hashes.
-- pip does not choose the wheel of the platform: the address does.
-- A package that lists `fprime-groundkit` among its dependencies installs only where the lines above are given too.
+The package is not on PyPI: `pip install fprime-groundkit` finds nothing and `pip install -U` no newer version.
+To upgrade, change the version in the address (it is there twice) and the hashes.
 
 ### From source
 
@@ -61,21 +57,16 @@ fprime-gk run --deployment <directory> --open
 
 starts the GDS, then the flight application, then the page in the browser. `<directory>` is the build artefact
 directory of a deployment (`build-artifacts/<platform>/<name>`, holding `dict/` and `bin/`), or a directory
-whose `build-artifacts` holds exactly one deployment. `<name>` is the name F Prime gives the build, which for a
-deployment in a namespace is not the name of its source directory: `HiNamespace_FirstDeployment` for
-`HiNamespace/FirstDeployment`; for a directory that is no deployment, the error names the deployments beside
-it. The dictionary is the `*Dictionary.json` of `dict/`, the
-application the one executable file of `bin/`: others, as the `PrmDb.dat` an application run there saves, are left out.
+whose `build-artifacts` holds exactly one deployment. `<name>` is the name F Prime gives the build:
+`HiNamespace_FirstDeployment` for a deployment in `HiNamespace/FirstDeployment`. The dictionary is the
+`*Dictionary.json` of `dict/`, the application the one executable file of `bin/`.
 
 In a directory of an F Prime project whose deployment was built, `fprime-gk run` alone does the same, as
-`fprime-gds` does: with no `--deployment`, no `--dictionary` and no `dictionary` in the configuration, the
-deployment is looked for from the current directory. It is the current directory when that is a build artefact
-directory; otherwise the one deployment under the `build-artifacts` of the nearest directory above that has
-one, and of several the one whose name is the path of the current directory in the project
-(`HiNamespace_FirstDeployment` in `HiNamespace/FirstDeployment`), from that directory only. A line names
-what was found. When none or more than one fits, nothing starts and the error names the directories found and
-the option to give.
-`settings.ini` is not read: a project that installs elsewhere than `build-artifacts` gives `--deployment`.
+`fprime-gds` does: the deployment is looked for under the `build-artifacts` of the nearest directory above,
+and of several the one whose name is the path of the current directory in the project. A line names what was
+found; when none or more than one fits, nothing starts and the error names the directories found and the
+option to give. `settings.ini` is not read: a project that installs elsewhere than `build-artifacts` gives
+`--deployment`.
 
 | Option | Effect |
 |---|---|
@@ -97,26 +88,14 @@ the option to give.
 
 `fprime-gk check` takes the same options, except `--open` and `--replay`. It prints what would start (dictionary,
 application and the directory it runs in, adapter, framing, storage, server address, plugins and their
-options, record kinds, plugin routes, tabs, subcommands) and starts nothing. It refuses an address of `--bind`
-that `run` cannot read, in the words of `run`; it does not listen, so a port that is held passes. It refuses
-as well what `run` refuses before it opens the link, in the words of `run`: an application that cannot be
-started, a `--database` that cannot be opened or made, a `--logs` that cannot be made. It makes and changes no
-file to find out, so what only a start shows passes: a database that is damaged or in use.
+options, record kinds, plugin routes, tabs, subcommands) and starts nothing. It refuses what `run` refuses
+before it opens the link, in the words of `run`: an address of `--bind` that cannot be read, an application
+that cannot be started, a `--database` or a `--logs` that cannot be opened or made. It makes and changes no
+file and does not listen, so what only a start shows passes: a port that is held, a database that is damaged
+or in use.
 
-`-d` is the short form of `--dictionary` on every subcommand that takes a dictionary.
-
-A dictionary is refused, with a message naming the file and the place, when its types are larger than what
-is accepted. A type that contains other types counts each of them, down to the integers, at each use:
-
-| Limit | Message |
-|---|---|
-| One type expands to at most 100,000 types | `expands to more than 100000 types` |
-| All the types, command and event arguments and channels of the dictionary expand to at most 1,000,000 types together (the dictionary of `Ref`: 1,857); so do its data product records, counted apart | `the dictionary expands to more than 1000000 types in all` |
-
-For instance `error: configuration: dictionary Big.json: telemetryChannels[9]: member m7: in A: member m992:
-the dictionary expands to more than 1000000 types in all`. The limits are not options. They hold for every
-subcommand that reads a dictionary, and for the dictionary stored in a database: `--replay` of a database
-whose dictionary is beyond them does not start.
+`-d` is the short form of `--dictionary` on every subcommand that takes a dictionary. A dictionary whose
+types expand beyond what is accepted is refused ([known limitations](known-limitations.md#running)).
 
 When an address cannot be listened on because another program holds its port, often a GDS that is still
 running, the message says so and names the option that gives another address: `--bind` for the page and the
@@ -127,23 +106,26 @@ API, `--comm-tcp-address` or `--comm-udp-recv-port` for the link.
 With `--deployment` or `--app` the application is started once the link listens, with
 `-a <host> -p <port>` of `--comm-tcp-address` when the adapter is `tcp-server` (the application connects there)
 or `tcp-client` (the application listens there), and with no argument otherwise.
-It runs in the directory `fprime-gk run` is started from, which `check` and the log at startup name: the files
-it writes are there, and a relative destination of a file uplink is relative to it. Start `fprime-gk run` from
-a directory kept for that.
-It runs in a process group of its own. What it started is ended with it, so `--app` may name a script that
-starts the flight software. Ctrl-C in the terminal reaches the GDS alone, not the application: the GDS stops
-it once the link is stopped, as for the other signals.
-A GDS that only reads a database (`--replay`, `--read-only`, `read_only` in the file) has no link: it refuses
-`--app`, and `--deployment` without `--no-app`, and to switch the link.
-What it prints is in `app.log` of the run directory. If it ends, the GDS says so in its log and keeps running:
-`application` of `GET /api/v1/status` has its exit code or signal, and the header of the page says
-`application ended` beside the link state.
-Ctrl-C, SIGTERM, SIGHUP (the terminal is closed) or SIGQUIT stops the link, stores what was accepted, then asks the application to end and kills it after 2 s. The whole stop has 5 s: when it is not finished by then (a storage that is slow to write what is left, plugin code that blocks) the GDS exits all the same, kills the application and logs how many records were not written; it waits half a second more for that line when its log is not read.
-A GDS that a script started in the background (`fprime-gk run ... &`) is started by the shell ignoring SIGINT,
-as any such process is: `kill -INT <pid>` does not stop it. Stop it with SIGTERM (`kill <pid>`), which does
-all of the above.
 
-Without them, start the flight software by hand: with the defaults the GDS listens on `127.0.0.1:50000`.
+- It runs in the directory `fprime-gk run` is started from, which `check` and the log at startup name: the
+  files it writes are there, and a relative destination of a file uplink is relative to it. Start
+  `fprime-gk run` from a directory kept for that.
+- It runs in a process group of its own. What it started is ended with it, so `--app` may name a script that
+  starts the flight software.
+- What it prints is in `app.log` of the run directory. If it ends, the GDS says so in its log and keeps
+  running: `application` of `GET /api/v1/status` has its exit code or signal, and the header of the page says
+  `application ended` beside the link state.
+- A GDS that only reads a database (`--replay`, `--read-only`, `read_only` in the file) has no link: it
+  refuses `--app`, and `--deployment` without `--no-app`, and to switch the link.
+
+Ctrl-C, SIGTERM, SIGHUP (the terminal is closed) or SIGQUIT stops the link, stores what was accepted, then
+asks the application to end and kills it after 2 s. The whole stop has 5 s: when it is not finished by then
+(a storage that is slow to write what is left, plugin code that blocks) the GDS exits all the same, kills the
+application and logs how many records were not written. A GDS that a script started in the background
+(`fprime-gk run ... &`) ignores SIGINT, as any such process does: stop it with SIGTERM (`kill <pid>`).
+
+Without `--deployment` and `--app`, start the flight software by hand: with the defaults the GDS listens on
+`127.0.0.1:50000`.
 
 ```
 fprime-gk run --dictionary build-artifacts/Linux/Ref/dict/RefTopologyDictionary.json
@@ -163,44 +145,26 @@ address of an interface, or `0.0.0.0` for all of them: whoever reaches that port
 and read the commands it sends. The GDS says so in its log and in the warnings of its status for every such address. The same holds for `--bind`: there is no sign-in, so whoever reaches the page
 can command the flight software.
 
-The `udp` adapter takes each datagram from its socket as it arrives and holds up to 16 MiB of them for the
-link: flight software that sends a file as one burst would otherwise fill the buffer of the socket, and the
-datagrams that do not fit there are dropped. A datagram lost before it reaches this machine is still lost: a
-file downlink that misses one is reported as failed.
-
 The three `udp` options are the two addresses of a flight software that uses `Drv.Udp`. `--comm-udp-address` is
 where the GDS sends: the address the flight software receives on (`configureRecv`). `--comm-udp-recv-address`
 and `--comm-udp-recv-port` are where the GDS listens: the address the flight software sends to
-(`configureSend`). A topology that takes the defaults of the GDS when started with `-a 127.0.0.1 -p 50000`:
+(`configureSend`). UDP has no connection: the link state is `connected` as soon as the GDS has its sockets,
+whether or not a flight software runs, and a command sent then leaves the GDS and gets no answer. That data
+arrives is read from `link.last_received` of `GET /api/v1/status` (`null` before the first bytes) and from
+the channels and events themselves. A datagram lost on the way is lost: a file downlink that misses one is
+reported as failed.
 
-```cpp
-// Top/<Deployment>Topology.cpp, where a deployment made for TCP has comDriver.configure(hostname, port)
-comDriver.configureRecv(state.hostname, state.port);                        // --comm-udp-address 127.0.0.1:50000
-comDriver.configureSend(state.hostname, static_cast<U16>(state.port + 1));  // --comm-udp-recv-port 50001
-```
-
-with `instance comDriver: Drv.Udp` in `Top/instances.fpp`. `fprime-util new --deployment` of F Prime v4.4.2
-offers TcpClient, TcpServer and UART: a UDP deployment is a TCP one with these lines changed.
-
-UDP has no connection: with `--comm udp` the link state is `connected` as soon as the GDS has its sockets,
-whether or not a flight software runs, and stays so when it stops. A command sent then leaves the GDS and
-gets no answer. That data arrives is read from `link.last_received` of `GET /api/v1/status`, the time of the
-last bytes taken from the link (`null` before the first), and from the channels and events themselves.
-
-`--comm-uart-device` is opened as it is named, without a look at the list of serial ports of the system: a
-pseudo-terminal works (`/dev/pts/3`, or the link `socat` makes with
-`socat pty,raw,echo=0,link=fsw pty,raw,echo=0,link=gds`), where `fprime-gds` needs `--uart-skip-port-check`. A
-device that is absent at start or goes away is tried again every second like any link. A pseudo-terminal has
-no line speed, so a wrong `--comm-uart-baud` does not show on one; a rate the system does not have is refused
-at start with the list of those it has.
+`--comm-uart-device` is opened as it is named: a pseudo-terminal works (`/dev/pts/3`, or the link made by
+`socat pty,raw,echo=0,link=fsw pty,raw,echo=0,link=gds`). A device that is absent at start or goes away is
+tried again every second like any link. A rate the system does not have is refused at start with the list
+of those it has.
 
 The framing profile must be the one of the flight software. The stock `Ref` uses CCSDS, the default. The
 frame sizes and identifiers are options: `--framing-ccsds-scid`, `--framing-ccsds-vcid`,
-`--framing-ccsds-frame-size`, `--framing-fprime-flight-frame-size`. A CCSDS value that no frame can have is
-refused at start, from the option, or from the dictionary (`ComCfg.SpacecraftId`, `ComCfg.TmFrameFixedSize`)
-when the profile is `ccsds`: a spacecraft identifier above 1023, a virtual channel above 7 (the TM frame of
-CCSDS 132.0-B carries 0 to 7, the TC frame of CCSDS 232.0-B 0 to 63, and the one value is used in both
-directions), a TM frame above 65,535 bytes.
+`--framing-ccsds-frame-size`, `--framing-fprime-flight-frame-size`; the defaults of the first and the third
+are read from the dictionary (`ComCfg.SpacecraftId`, `ComCfg.TmFrameFixedSize`). A CCSDS value that no frame
+can have is refused at start: a spacecraft identifier above 1023, a virtual channel above 7, a TM frame above
+65,535 bytes.
 
 Flight software that frames as F Prime does (start word, length, packet, CRC-32) under another start word needs
 no project binary: `--framing fprime --framing-fprime-start-word 0xDECAFBAD`, or in the configuration file
@@ -277,20 +241,14 @@ one filled with orange.
 - **Run selector.** `Run N (live)` is what the GDS receives now. An older run of the database can be chosen:
   the page then shows the records and the dictionary of that run, read only. Nothing new arrives and nothing
   can be sent. Uplink, Downlink, Charts, Logs and Sequences work on the live GDS only; in a stored run each says
-  so in place of its content. When the GDS is restarted, with or without `--database`, a page left open is
-  loaded again on the new live run and says so, once, naming the run that is over with the time it started
-  (without `--database` the new run is run 1 as well): the notice goes with `Dismiss`, when the page is loaded
-  again or another run is chosen, and is not in a window opened from the page. One that shows a stored run
-  stays on it. What is pressed in the page before it learns of the restart is refused by the GDS and not
-  sent. An address that names a run the database does not hold says so; the run selector offers the runs it
-  holds.
+  so in place of its content. When the GDS is restarted, a page left open is loaded again on the new live run
+  and says so, once, naming the run that is over; one that shows a stored run stays on it. What is pressed
+  in the page before it learns of the restart is refused by the GDS and not sent.
 - **GDS** and **Link** badges: whether the page reaches the GDS, and the state of the flight link (`connected`,
   `disconnected`, `disabled`) with its last error as a tooltip. The round light is green while records arrive.
   A GDS that runs but gives no answer within 3 s (frozen, or its machine overloaded) is shown `not answering`
-  and the link `unknown`. A command pressed meanwhile says after 5 s that the GDS did not answer: whether it
-  was sent is not known until the GDS answers again and the history lists it or not. The page gives each
-  command of any tab 5 s: a GDS that had the request and could not write it to the link within that refuses it and
-  does not send it later.
+  and the link `unknown`. The page gives each command of any tab 5 s: a GDS that had the request and could
+  not write it to the link within that refuses it and does not send it later.
 - **Counters** of the warning and fatal events received.
 - **Status bar**, at the foot: the peer of the link, the storage state, the run the GDS writes, its last record
   (the last sequence number given, counted over all the runs of the database), the bytes and packets received,
@@ -320,14 +278,14 @@ of Advanced is remembered by the browser for that run: another GDS at the same a
 
 | Tab | What it does |
 |---|---|
-| Commanding | Choose a command from a list that a search box narrows; each argument has the input of its type (a select for an enumeration or a boolean, one input per member of an array or a structure) and a tooltip with its type. A value the type refuses is marked and nothing is sent. The history lists every command sent by any client, with its outcome; a row is sent again with `Resend`, whatever the form holds, or put back in the form with `Load`. The `Command String` shows the command of the form as one line and fills the form from a line typed there; a `"` or a `\` of a text is written with a `\` before it. A line with more than the command takes (an argument, an element of an array, a member the structure does not have) is refused and nothing is sent. A float is shown in its field as it is sent (`+1.5` as `1.5`); `inf` and `nan`, which the field cannot show, mark it and are not sent. `Resend` and `Send Command` wait for the answer of the GDS before they send again. |
+| Commanding | Choose a command from a list that a search box narrows; each argument has the input of its type (a select for an enumeration or a boolean, one input per member of an array or a structure) and a tooltip with its type. A value the type refuses is marked and nothing is sent. The history lists every command sent by any client, with its outcome; a row is sent again with `Resend`, whatever the form holds, or put back in the form with `Load`. The `Command String` shows the command of the form as one line and fills the form from a line typed there; a `"` or a `\` of a text is written with a `\` before it, and a line with more than the command takes is refused. |
 | Events | The events received, coloured by severity, filtered by severity and component. |
-| Channels | The latest sample of each channel, filtered by component. `Age` is how long ago it was received, by the clock of the GDS (read from its answers about every second, to the second); a sample older than a minute is marked `stale`. `Show the last sample received`, ticked by default, shows every sample as it arrives; not ticked, a sample with an earlier flight time than the one shown is left out. An array or a structure opens into its members. A sample beyond a limit of the dictionary has the colour of the limit. `Edit View` keeps a list of channels to show; `Load` reads their names from a file, one per line, and a file without a name is no view: every channel is listed. The view is kept by the browser; a kept value that is not a list of names is no view either. When the latest values cannot be read as the tab is first shown, the tab says so and shows the samples received from then on. |
-| Uplink | Type the destination folder, add files, `Begin Uplink`. A file goes to the folder its row shows, the one typed when it was added. `Seconds between packets` holds the pause of the GDS (`--files-cooldown`, 0.05) and takes another, from 0 to 60, for the files uplinked from the page. The queue can be paused and resumed, a file canceled or removed; a file whose last packet is sent can no longer be canceled, and a file name with a control character is refused. With file packets, a file uplinked over a longer one on board keeps the end of the old one and is still reported received, because the flight software (`Svc.FileUplink`) does not empty the destination: remove the file on board first, or use [CFDP](#file-transfer-over-cfdp). A file is `finished` when the flight software confirms it; the next file of the queue starts after that answer, or 2 s after the last packet without one. A file that fails after its first packet is followed by a cancel packet, and the next file starts when the flight software reports `UplinkCanceled`, or after 2 s. |
+| Channels | The latest sample of each channel, filtered by component. `Age` is how long ago it was received, by the clock of the GDS; a sample older than a minute is marked `stale`. `Show the last sample received`, ticked by default, shows every sample as it arrives; not ticked, a sample with an earlier flight time than the one shown is left out. An array or a structure opens into its members. A sample beyond a limit of the dictionary has the colour of the limit. `Edit View` keeps a list of channels to show, kept by the browser; `Load` reads their names from a file, one per line. |
+| Uplink | Type the destination folder, add files, `Begin Uplink`. A file goes to the folder its row shows, the one typed when it was added. `Seconds between packets` holds the pause of the GDS (`--files-cooldown`, 0.05) and takes another, from 0 to 60, for the files uplinked from the page. The queue can be paused and resumed, a file canceled or removed; a file whose last packet is sent can no longer be canceled. A file is `finished` when the flight software confirms it ([the queue](#on-a-running-gds)). |
 | Downlink | The files the flight software sent, with their progress; a finished file is downloaded from its row. A file that lost packets is failed and listed as `<name>.incomplete` ([Files](#logs-and-files-of-a-run)). |
-| Sequences | An editor for command sequences with completion of command names and arguments. Enter takes the entry chosen in the completion list, and starts a new line when that entry is already written in full. Errors are listed with line and column as the text is written. In the editor Tab indents: `Esc` then `Tab` (or `Shift`+`Tab`) leaves it for the next (or the previous) control. `Uplink` builds the binary and uplinks it to `Uplink Directory`, a directory on board, `/seq` unless another is typed: the flight software must be able to write there, and a `Ref` run on a workstation is given a directory relative to where it runs, or the uplink fails with `FileOpenError`. It says when the file only waits in the queue (the link is not connected, which it names first, or the queue is paused); `Run` sends the command that runs the sequence uplinked last. `Run` is enabled once the uplink is accepted, before the file is on board: confirm the events of the uplink, listed under the editor, first. It is disabled again when the flight software says that it could not open, write or check the file, until a file is received there. `Load` and `Save` read and write a file of the workstation. |
+| Sequences | An editor for command sequences with completion of command names and arguments; errors are listed with line and column as the text is written. In the editor Tab indents: `Esc` then `Tab` (or `Shift`+`Tab`) leaves it for the next (or the previous) control. `Uplink` builds the binary and uplinks it to `Uplink Directory`, a directory on board, `/seq` unless another is typed: the flight software must be able to write there, and a `Ref` run on a workstation is given a directory relative to where it runs, or the uplink fails with `FileOpenError`. `Run` sends the command that runs the sequence uplinked last; it is enabled once the uplink is accepted, before the file is on board: confirm the events of the uplink, listed under the editor, first. `Load` and `Save` read and write a file of the workstation. |
 | Dictionaries | The commands, events, channels, parameters and other definitions of the dictionary of the run shown. |
-| Charts | Channels plotted over time. A chart starts empty and plots the samples received from then on: what is stored is not plotted. Alt and the wheel zoom, Alt and a drag zoom on a selection, Shift and a drag pan; `Help` in the tab lists the keys and the time modes. `Save` and `Load` keep a set of charts in a file; a chart exports its samples as CSV, with each value as its record gives it, and its picture as PNG. `Data Window` is the number of seconds of samples a chart keeps, 1 or more: another value is refused and the field shows the window kept. In `Realtime`, when the flight time is not the time of day (a time base other than the workstation clock, or a time more than a minute from the clock of the GDS), the chart ends at its newest sample instead of the present and says so. A sample earlier than the newest one by more than the minute the axis shows is of a flight clock that stepped back (flight software that started again with an earlier time): the chart starts again from it and drops the samples of before, which `Export Data` then no longer holds; a smaller step back, as of two samples that arrive out of order, keeps them. `Earth Received Time` plots by the time of arrival, which such a step does not change. |
+| Charts | Channels plotted over time. A chart starts empty and plots the samples received from then on: what is stored is not plotted. Alt and the wheel zoom, Alt and a drag zoom on a selection, Shift and a drag pan; `Help` in the tab lists the keys and the time modes. `Save` and `Load` keep a set of charts in a file; a chart exports its samples as CSV and its picture as PNG. `Data Window` is the number of seconds of samples a chart keeps, 1 or more. In `Realtime`, when the flight time is not the time of day (a time base other than the workstation clock, or a time more than a minute from the clock of the GDS), the chart ends at its newest sample instead of the present and says so; a flight clock that steps back by more than the minute shown starts the chart again. `Earth Received Time` plots by the time of arrival. |
 | Logs | The records as lines of text: one log per record kind, and `gk`, the records the GDS writes about itself (decode errors, discarded bytes, plugin faults, changes of the link state, and one line for each packet sent as given, `raw.sent`: every packet of a file uplink is one). The process log of `fprime-gk` is not here: it goes to the terminal. |
 | Dashboard | A page of widgets laid out by a definition file: [dashboard.md](dashboard.md). |
 | Advanced | Link and storage state with the link switch; the count of each record kind; the problems (discarded bytes, packets no decoder matches, decode errors, plugin faults, storage gaps) with the reason and the bytes; versions, plugins and runs. |
@@ -337,82 +295,60 @@ of Advanced is remembered by the browser for that run: another GDS at the same a
 
 ### On a running GDS
 
-These reach the GDS at `--url` (default: the address of `--bind`). The GDS has 30 s to answer a request or to open a
-stream of records; an upload has in addition the time the GDS gives its body
-([api.md](api.md#the-stream)).
-They follow no redirect: an address that answers 301, 302, 303, 307 or 308 is an error that names where it
-redirects to, and nothing is sent again. Give `--url` the address of the GDS itself.
+These reach the GDS at `--url` (default: the address of `--bind`). The GDS has 30 s to answer a request or to
+open a stream of records. They follow no redirect: give `--url` the address of the GDS itself.
 
 | Subcommand | Does |
 |---|---|
-| `fprime-gk events`, `fprime-gk channels` | Print events or channel samples as they arrive. They wait for a slow reader (`\| less`) and Ctrl-C ends the command at once. `--history` starts with what is stored, `--timeout` waits for one item and exits 1 when none came (`--timeout 0` does not wait: it takes the item from what the GDS already holds, which `--history` includes; a negative value is refused), with `--history --no-follow` it waits for nothing and exits 1 when no stored item matched (without `--timeout`, `--history --no-follow` exits 0 whatever it printed); `--ids`, `--components` and `--search` filter (`--search` reads the text line, with `--json` too), `--json` prints records, `--list` prints the definitions. |
+| `fprime-gk events`, `fprime-gk channels` | Print events or channel samples as they arrive. `--history` starts with what is stored; `--no-follow` ends after it. `--timeout <seconds>` waits for one item and exits 1 when none came; `--timeout 0` does not wait and takes the item from what the GDS already holds, with `--history`. `--ids`, `--components` and `--search` filter (`--search` reads the text line, with `--json` too), `--json` prints records, `--list` prints the definitions. |
 | `fprime-gk commands` | List the commands of the dictionary of the GDS; with `-d <dictionary>`, of that file, without a GDS. |
 | `fprime-gk command-send <name> --arguments ...` | Send a command. A refusal (unknown name, wrong argument, link down) prints the reason on the error output, followed for a known command by its arguments and description, and exits 1. `--dry-run` prints the packet and sends nothing. `--deadline <seconds>` (10 at most, the default) is how long the GDS may take to write the command to the link: past it the command is refused and not sent later. `--wait [seconds]` waits for the outcome, see below. |
-| `fprime-gk send-raw` | Send the bytes of `--hex-string` or `--bin-path` as one packet. Each group of `--hex-string` between spaces is a whole number of bytes (`"0x1 0x2"` is refused). `--bin-path` names a regular file of at most 256 MiB: a pipe or a device is refused, so is `/dev/stdin` unless it is redirected from a file. |
-| `fprime-gk file-uplink <file> <destination>` | Uplink a file and wait until the flight software confirms it. A file that is not there, a value the GDS refuses and an uplink that failed, was not confirmed, stopped progressing or did not end in `--timeout` print the reason on the error output and exit 1; without a destination it is a wrong usage, exit 2. `--file-uplink-cooldown <seconds>` is the pause between two packets of this file; `--files-cooldown` of the GDS (0.05) otherwise. |
-| `fprime-gk files` | `upload`, `queue`, `pause`, `resume`, `cancel`, `list`, `download`: the uplink queue and the downlinked files. `files list --wait <name>` waits until the latest downlink of that name (the name of the file on the ground, or the destination the flight software gave) has ended and prints its line: exit 0 when it is `finished`, the file whole on the ground, 1 when it failed or when `--timeout <seconds>` (60) has passed. A downlink that started before the last command of the run that names the file (an earlier one to the same name) is not the one waited for. The wait of the command that starts a downlink ends when the flight software has taken the command, before the file is down. |
+| `fprime-gk send-raw` | Send the bytes of `--hex-string` or `--bin-path` as one packet. Each group of `--hex-string` between spaces is a whole number of bytes (`"0x1 0x2"` is refused). `--bin-path` names a regular file of at most 256 MiB. |
+| `fprime-gk file-uplink <file> <destination>` | Uplink a file and wait until the flight software confirms it: exit 0 for a file that is `finished`, 1 with the reason on the error output otherwise; without a destination it is a wrong usage, exit 2. `--file-uplink-cooldown <seconds>` is the pause between two packets of this file; `--files-cooldown` of the GDS (0.05) otherwise. |
+| `fprime-gk files` | `upload`, `queue`, `pause`, `resume`, `cancel`, `list`, `download`: the uplink queue and the downlinked files. `files list --wait <name>` waits until the latest downlink of that name (the name of the file on the ground, or the destination the flight software gave) has ended and prints its line: exit 0 when it is `finished`, the file whole on the ground, 1 when it failed or when `--timeout <seconds>` (60) has passed. |
 | `fprime-gk tui` | An interactive command line on a screen of three panes: [tui.md](tui.md). |
 
-A command is named in full, as `fprime-gk commands` lists it (`Ref.cmdSeq.CS_RUN`); a name is never completed.
-One that is not known is refused with the names that resemble it, first the one command it is the end of.
-An array or a structure is one argument, written as JSON and quoted for the shell:
-`--arguments '{"firstChoice":"ONE","secondChoice":"TWO"}'`, `--arguments '["ONE","TWO"]'`.
-
-`fprime-gk file-uplink` waits as long as the uplink progresses, whatever the size of the file; `--no-wait`
-queues the file and returns at once. The wait ends, exit 1, when nothing progressed for 60 s and the pause
-between two packets: no byte of the file sent, no change of its state and, while it waits behind others, no
-byte of a file before it. `--timeout <seconds>` is a limit on the whole wait instead, progress or not. In both
-cases the message says that the file is still queued, or still being sent: its uplink goes on, and
-`fprime-gk files queue` shows it. While it waits it prints `Uplinking '<name>': <n>%`
-for each new percentage on a terminal, and at most once a second when its output is a pipe or a file.
-
-A file of the queue starts when the flight software has answered for the one before. When the flight software
-sends no `FileReceived` (a deployment whose events are filtered, for one), each file starts up to 2 s after
-the one before. Such a file ends `sent`, and the next `FileReceived` or refusal that names its destination is
-taken as its late answer: it says nothing of a later file sent there
-([Known limitations](known-limitations.md#uplink-queue)). A refusal that comes after the receipt of a file,
-until 2 s after its end packet or until the next file starts, makes that file `failed`.
-
-When the GDS stops, the file being sent is canceled, as a pause does, and nothing is sent of the files that
-wait: the queue is not kept, so they are uploaded again after the next start.
-
-When the link drops, the file being sent fails and the queue is paused. It stays paused when the link is back,
-until `fprime-gk files resume` or `Unpause` in the Uplink tab: a file queued meanwhile is not sent, and
-`fprime-gk file-uplink` ends after 60 s without progress, or at its `--timeout`, and says that the queue is paused. `fprime-gk files queue` and the
-Uplink tab say `paused`.
-
-Without `--wait`, `command-send` ends when the command is written to the link. With `--wait [seconds]` (10
-by default) it waits for the event by which the command dispatcher of the flight software says how that
-command ended, prints it on one line (its record with `--json`) and exits 0 for `OpCodeCompleted`, 1 for
-`OpCodeError`, for `InvalidCommand` (the flight software has no command of that opcode: the dictionary is
-not its own) or when none came in time. When the command was sent and the wait fails after it (the GDS
-stops, or cannot be read), it also exits 1 and the error output says so:
-`nothing was reported: <name> was sent, its outcome could not be followed: <why>`. The command is on the
-link: do not send it again for that.
-`--wait` reads stored records to count the earlier sends: when storage refuses that read before the send
-(503 `storage_failed`), the command is not sent and the refusal says so.
-
-The flight software does not say which send an outcome belongs to: the event names the opcode only. So
-`--wait` counts. Of the sends of this command that the GDS recorded in the time of the wait before this one
-(by its clock: one recorded with a later time, before the clock was put back, is not counted),
-those that no outcome answered yet take the next outcomes, in order, and this send takes the one after. It is
-wrong when something the GDS does not record sends the same command at the same time (a sequence on board,
-another ground system), or when an earlier send that is still counted was lost and is never answered.
-The outcome is read from a stream opened before the send, so it is found while storage has failed too
-(the record then says `"stored": false`); the earlier sends are counted from what is stored.
-The GDS numbers a send once it is written to the link, so an outcome can have a number before the one of
-its send: the outcomes are read from the last record made before the send, not from the record of the send.
-
 ```
-fprime-gk command-send CdhCore.cmdDisp.CMD_NO_OP
+fprime-gk command-send CdhCore.cmdDisp.CMD_NO_OP --wait
 fprime-gk command-send CdhCore.cmdDisp.CMD_NO_OP_STRING --arguments "hello"
 fprime-gk events --history --no-follow
 fprime-gk channels --timeout 10 --search CommandsDispatched
 ```
 
-`events` and `channels` print in the order of the flight times, as far as 1000 items reach: the stored history is
-printed while it is read, so an item that arrived after more than 1000 printable items of later flight times
-is printed after them. With `--json`, `seq` gives the order of arrival.
+**Commands.** A command is named in full, as `fprime-gk commands` lists it (`Ref.cmdSeq.CS_RUN`); a name is
+never completed. One that is not known is refused with the names that resemble it. An array or a structure is
+one argument, written as JSON and quoted for the shell:
+`--arguments '{"firstChoice":"ONE","secondChoice":"TWO"}'`, `--arguments '["ONE","TWO"]'`.
+
+Without `--wait`, `command-send` ends when the command is written to the link. With `--wait [seconds]` (10
+by default) it waits for the event by which the command dispatcher of the flight software says how that
+command ended, prints it on one line (its record with `--json`) and exits 0 for `OpCodeCompleted`, 1 for
+`OpCodeError`, for `InvalidCommand` (the flight software has no command of that opcode: the dictionary is
+not its own) or when none came in time. When the command was sent and the wait fails after it, it also exits
+1 and says `nothing was reported: <name> was sent, its outcome could not be followed: <why>`: the command
+is on the link, do not send it again for that. The wait of the command that starts a downlink ends when the
+flight software has taken the command, before the file is down: `files list --wait` waits for the file.
+
+The flight software does not say which send an outcome belongs to: the event names the opcode only. So
+`--wait` counts: the earlier sends of this command that no outcome answered yet take the next outcomes, in
+order, and this send takes the one after. It is wrong when something the GDS does not record sends the same
+command at the same time ([known limitations](known-limitations.md#commands-and-their-outcome)).
+
+**Events and channels** are printed in the order of the flight times, as far as 1000 items reach; with
+`--json`, `seq` gives the order of arrival.
+
+**File uplink.** `fprime-gk file-uplink` waits as long as the uplink progresses, whatever the size of the
+file, and prints `Uplinking '<name>': <n>%`; `--no-wait` queues the file and returns at once. The wait ends,
+exit 1, when nothing progressed for 60 s and the pause between two packets; `--timeout <seconds>` is a limit
+on the whole wait instead, progress or not. In both cases the message says that the file is still queued, or
+still being sent: its uplink goes on, and `fprime-gk files queue` shows it.
+
+A file of the queue starts when the flight software has answered for the one before, or 2 s after its last
+packet without an answer (a deployment whose events are filtered, for one): such a file ends `sent`, not
+`finished`. At most 100 files or 1 GiB wait in the queue; an upload beyond that is refused. When the link
+drops, the file being sent fails and the queue is paused: it stays paused when the link is back, until
+`fprime-gk files resume` or `Unpause` in the Uplink tab. When the GDS stops, the queue is not kept. What the
+queue cannot tell is in [known limitations](known-limitations.md#uplink-queue).
 
 ### On files
 
@@ -451,12 +387,10 @@ fprime-gk prm-write seq prm.json -d RefTopologyDictionary.json           # write
 fprime-gk prm-decode prm.dat -d RefTopologyDictionary.json -f text -o prm.txt
 ```
 
-A sequence keeps a quoted text as it is written, with no escapes. `prm-write seq` writes a string between
-the quotes that give it back, and refuses, with the name of the parameter, a string that no quoted text
-gives: one with a line break, with a `\` at its end, or with both `"` and `'`. `prm-write dat` takes any
-string. `prm-decode` warns on the error output, with the name of the parameter, when a value of the file has
-no exact JSON, as a string that is not UTF-8 (shown with U+FFFD): `prm-write` would not write that value
-back unchanged.
+A sequence keeps a quoted text as it is written, with no escapes: `prm-write seq` refuses, with the name of
+the parameter, a string that no quoted text gives (a line break, a `\` at its end, both `"` and `'`);
+`prm-write dat` takes any string. `prm-decode` warns when a string of the file is not UTF-8: `prm-write` would
+not write that value back unchanged.
 
 A data product file, checked and decoded:
 
@@ -508,11 +442,9 @@ fprime-gk command-send DataProducts.dpCat.START_XMIT_CATALOG --arguments NO_WAIT
 By default files are transferred with `Fw::FilePacket`, the protocol of `Svc.FileUplink` and
 `Svc.FileDownlink`. A deployment built with `Svc.Ccsds.CfdpManager` in their place (the subtopology
 `FileHandlingCfdp`) speaks CFDP (CCSDS 727.0-B-5) instead: choose `cfdp` for it, and only for it. The GDS does
-not guess the protocol from what it receives. It only gives a hint: when the dictionary has commands of an
-instance named `cfdpManager`, none of `fileDownlink`, and the protocol is `fprime`, it says so once at start, in
-its log and in the warnings of its status; likewise for `cfdp` with a dictionary that has `fileDownlink`
-commands and none of `cfdpManager`. A deployment that names its instances otherwise gets no hint.
-The transfers are class 1 (unacknowledged); what is not supported is in
+not guess the protocol: when the dictionary has `cfdpManager` commands and no `fileDownlink` ones under
+`fprime`, or the reverse under `cfdp`, it only warns once at start, in its log and in the warnings of its
+status. The transfers are class 1 (unacknowledged); what is not supported is in
 [known-limitations.md](known-limitations.md#cfdp).
 
 ### Configuration
@@ -617,50 +549,14 @@ exits 1.
 
 In both directions a PDU travels where an `Fw::FilePacket` would. The framing plugins do not look inside the
 Space Packet; the `files` plugin puts the packet type before each PDU it sends and skips it on each it
-receives.
+receives. `fixtures/cfdp/` holds PDUs as `Ref` sent and received them.
 
 | Layer | Content |
 |---|---|
 | Frame | TM frame down, TC frame up (profile `ccsds`) |
 | Space Packet | APID 3, the one of file packets |
 | Packet type | `FwPacketDescriptorType`, value `FW_PACKET_FILE` (3): 2 bytes unless the dictionary says otherwise |
-| CFDP PDU | Metadata, File Data or EOF |
-
-The Metadata PDU of a downlink of the 11 bytes of `few.bin`, as `Ref` sent it (`fixtures/cfdp/`). It writes
-entity ids and transaction number in the fewest bytes that hold them:
-
-```
-00 03 c0 00 00 27      Space Packet: TM, APID 3, unsegmented, count 0, 40 bytes of data
-00 03                  packet type: FW_PACKET_FILE
-24                     CFDP version 1, file directive, toward the receiver, unacknowledged, no CRC, 32-bit sizes
-00 1f                  31 bytes follow the header
-00                     entity ids of 1 byte, transaction number of 1 byte, no segment metadata
-2a 02 64               source entity 42, transaction 2, destination entity 100
-07                     directive: Metadata
-00                     closure not requested, modular checksum
-00 00 00 0b            file size 11
-07 "few.bin"           source name
-10 "downlink/few.bin"  destination name; no options
-```
-
-The EOF PDU of an uplink of the same file, as the ground sent it. It writes entity ids and transaction number
-in 4 bytes each, and starts its transaction numbers at the time of the start of the GDS:
-
-```
-20 44 04 28 00         TC frame header
-10 03 c0 02 00 1b      Space Packet: TC, APID 3, unsegmented, count 2, 28 bytes of data
-00 03                  packet type: FW_PACKET_FILE
-24 00 0a               as above; 10 bytes follow the header
-33                     entity ids of 4 bytes, transaction number of 4 bytes
-00 00 00 64            source entity 100
-6b 29 e0 97            transaction
-00 00 00 2a            destination entity 42
-04                     directive: EOF
-00                     condition: no error
-1b d5 b9 b2            modular checksum of the file
-00 00 00 0b            file size 11
-cc 7b                  TC frame error control
-```
+| CFDP PDU | Metadata, File Data or EOF. The ground writes entity ids and transaction number in 4 bytes each, and starts its transaction numbers at the time of the start of the GDS; `Ref` writes them in the fewest bytes that hold them |
 
 ## Storage, runs and replay
 
@@ -673,60 +569,34 @@ a sequence number.
 - `--storage memory` keeps the records in memory only (`--storage-memory-max-records`).
 - `fprime-gk run --replay <database>` serves the runs of a database with no link and without writing to it, with
   the dictionary stored with its last run. The page and the API work as on a stored run: no run is labelled
-  `(live)`, and Send Command and the tabs of the live GDS (Uplink among them) are not available. Such a tab
-  says that there is no live run to choose, and Advanced gives `none (--replay)` as the live run.
-  A command, a raw send, a file upload and the uplink queue are refused with 503 `read_only` and a message that
-  says so: `this GDS replays a stored run (--replay or --read-only) and has no link`; `fprime-gk command-send`
-  and `fprime-gk file-uplink` print it. `fprime-gk files list` and `files download` give the files of
-  `files/downlink` beside the database, which are those the run downlinked when the database is the `gk-run.db`
-  of a run directory; the transfers of the run are in its `fprime.file.downlink` records, not in that list. With
-  `--database` or `--files-directory` in the run, give the replay the same `--files-directory`.
-  A GDS can start on the database while it is replayed: the replay then answers from the file as that GDS
-  changes it. For that SQLite makes `gk-run.db-shm` and an empty `gk-run.db-wal` beside the database, which a GDS
-  that stops on that file when no replay is open removes; `gk-run.db` itself is not changed. A GDS that stops
-  while the replay is open leaves all its records in `gk-run.db` and the log empty, unless the replay is answering
-  a query at that moment for more than 1 s: the records then stay in `gk-run.db-wal`, the stop gives no error, and
-  the next start reads them. In a directory that cannot be written
-  no file is made, and a replay does not follow a GDS that starts on the database
-  ([known-limitations.md](known-limitations.md#checks)).
+  `(live)`, and Send Command and the tabs of the live GDS (Uplink among them) are not available.
+  A command, a raw send, a file upload and the uplink queue are refused with 503 `read_only`:
+  `this GDS replays a stored run (--replay or --read-only) and has no link`. `fprime-gk files list` and
+  `files download` give the files of `files/downlink` beside the database, which are those the run downlinked
+  when the database is the `gk-run.db` of a run directory; with `--database` or `--files-directory` in the run,
+  give the replay the same `--files-directory`. A GDS can start on the database while it is replayed, and the
+  replay then follows it, on Linux ([known-limitations.md](known-limitations.md#checks)).
 
 About the database:
 
 - Every commit is synchronised to the disk: what the status counts as stored survives a kill of the process
   and a power loss.
-- The file is checked when it is opened. `--replay`, `--read-only` and the start that follows a GDS that did
-  not stop properly (its `gk-run.db-wal` is still there) also compare every index with its table, and the log
-  says `checking the database and its indexes`: about 1.6 s for a million records (260 MB) already in the
-  cache of the operating system, against 0.4 s for the check of the other starts.
-  A damaged file is refused by name and left as it is.
-- A record whose stored body is not JSON, or whose stored meta is not a JSON object, is served with
-  `storage_error` in its place ([API](api.md#records)), and the log counts these records in one warning when
-  the database is opened.
+- The file is checked when it is opened, which takes time on a large one; `--replay`, `--read-only` and the
+  start after a GDS that did not stop properly check more, and the log says
+  `checking the database and its indexes`. A damaged file is refused by name and left as it is.
 - A database of an earlier version of `fprime-gk` is copied to `<file>.bak`, then migrated; one of a later version
   is refused.
 - The status reports the size of the database and the free space of its disk, and warns below
   `--storage-sqlite-min-free-mb`.
 - A record waits for storage at most 2 s. After that storage is `failed` in the status and records are shown
   live, marked as not stored. When a commit succeeds again the state is `ok` and the gap is itself a record,
-  listed under Problems in the Advanced tab. A gap record that storage loses in its turn is named by the
-  next one, so the gap records of the database cover every record that is not in it. The key
-  `commit_timeout_ms` of the configuration file changes the 2 s (2000): 1 or more; 0 is refused at start and
-  by `check`, since no commit would be in time.
-- A database or a write-ahead log that is shorter than after the last commit (emptied by another program),
-  or that SQLite reports as malformed, as not a database or with a disk I/O error, is damaged: the status says
-  `failed: <path>: the file was made shorter (...)` or `failed: <path>: sqlite: ...`, and the GDS neither
-  reads nor writes that database again in this run. Records are shown live, marked as not stored; a request
-  that reads stored records answers 503 `storage_failed`. `events` and `channels` that were following go on;
-  one started then ends with that 503, with or without `--history`, since it asks for the records after the
-  last one it knows. The files are left as they are.
-- A request that reads stored records waits 10 s at most for storage. While the file system of the database
-  takes no write (frozen, a network mount that hangs), such a request answers 503 `storage_failed` after
-  that time, `events` and `channels` end with the error, and the status, commanding and the streams of new
-  records go on.
-- `raw.log` is written behind the link, by a thread of its own, so that a file system that stalls does not
-  hold the link. Up to 16 MiB of lines wait for the file; beyond that, lines are dropped, and the log says
-  `raw log not written` with their number at most every 10 seconds, then `raw log written again`. A stop
-  waits at most 2 s for the lines that still wait.
+  listed under Problems in the Advanced tab; the gap records of the database cover every record that is not
+  in it. The key `commit_timeout_ms` of the configuration file changes the 2 s (2000): 1 or more.
+- A request that reads stored records waits 10 s at most for storage, then answers 503 `storage_failed`;
+  the status, commanding and the streams of new records go on.
+
+What a damaged database, a full or frozen disk and a killed GDS leave is in
+[known-limitations.md](known-limitations.md#storage).
 
 ## Logs and files of a run
 
@@ -735,11 +605,14 @@ With `--logs <directory>` (default `logs`) every run has its own directory, `<lo
 | File | Content |
 |---|---|
 | `gk-run.db` | The records, unless `--database` names another file |
-| `raw.log` | The bytes received from and sent to the link |
+| `raw.log` | The bytes received from and sent to the link, one line per read or write |
 | `event.log`, `channel.log`, `command.log` | Once the GDS has stopped in order: one line per event, channel value and command sent (see below) |
 | `app.log` | The output of the application started with `--app` or `--deployment` |
 | `files/downlink/` | Downlinked files. The name is the path the flight software gives, without a leading `./` or `/` and with `_` for each `/` (`./DpCat/a.fdp` is `DpCat_a.fdp`); a name that would start with a dot takes a `_` before it |
 | `files/uplink/` | Each file uploaded through the page or the API while it waits and is sent; removed when its uplink ends |
+
+`--files-directory <directory>` keeps the files of every run in one place instead. The GDS writes its own
+log to the terminal (standard error), not to a file.
 
 ### Text logs
 
@@ -760,63 +633,35 @@ A text is not quoted, so it may hold commas; a control character is written out 
 line. `command.log` has the commands that were sent, not those refused.
 
 - **A GDS that stops in order** (Ctrl-C, `SIGTERM`, the end of `--app`) writes the three files in the
-  directory of its run, from the stored records, as its last act before it closes the database.
+  directory of its run, from the stored records, as its last act before it closes the database. Each is
+  whole or absent, never cut short.
 - **A GDS that is killed** (`kill -9`, out of memory, power loss) writes none. Neither does a stop that has
-  no time left: the files have at most 0.8 s of the 5 s of a stop (150,000 events on the machine it was
-  measured on, [known limitations](known-limitations.md#storage)), and the log then
-  says `event.log, channel.log and command.log are not written`. The stop itself does not fail.
+  no time left for them, after a very large run: the log then says
+  `event.log, channel.log and command.log are not written`
+  ([known limitations](known-limitations.md#storage)).
 - **Afterwards**, `fprime-gk export-logs --database <gk-run.db>` writes them from what the database holds (keep
   `gk-run.db-wal` beside it after a kill), in the directory of the database or in `--output <directory>`, for
   its last run or `--run <number>`. It starts no GDS; 1,000,000 records take about 9 s.
+- **During the run** they are not files: the Logs tab and `GET /api/v1/logs/<name>` make them from the
+  stored records of the live run.
 - A GDS started with `--replay` or `--read-only` writes none: nothing is written beside a database that is
   only read.
-- A file is written under `<name>.tmp` and renamed when the three are complete: after a full disk or any
-  other failure a `.log` file is whole or absent, never cut short. Records that were not stored (a storage
-  failure) are not in the files.
 
-`--files-directory <directory>` keeps the files of every run in one place instead. At most 100 files or 1 GiB
-wait in the uplink queue; an upload beyond that is refused. The queue is not kept when the GDS stops: the files
-that still wait are not sent by the next run, and their copies are removed. A GDS that is killed removes
-nothing: its copies stay in `files/uplink/` as `up-<start>-<number>` and can be deleted.
+### Downlinked files
 
 A downlink is written under `files/downlink/.partial/` until it ends, and takes its name in `files/downlink/`
 only when it is finished: no packet is missing and the checksum agrees. What is left of one that does not finish:
 
 | The downlink | Its file |
 |---|---|
-| Failed, and packets were lost (a gap in the sequence indices of the F Prime file packets that nothing filled), whatever the checksum says and whatever ended it: the end packet, the time-out, another start packet, the stop of the GDS | Kept as `files/downlink/<name>.incomplete`, then `<name>.incomplete.1` and so on; `<name>` is cut to 240 bytes. The bytes that did not come are zeros, or missing at the end. The `reason` of the transfer names the file |
-| Failed with no packet known to be lost (a wrong checksum, no data for `timeout`), or in progress when the GDS stops | Removed |
-| Canceled by the flight software | Removed |
-| Any that does not finish, over CFDP: its PDUs have no sequence index | Removed |
-
-A GDS that is killed removes nothing: the file stays under `.partial/`, where nothing lists it.
-
-The GDS writes its own log to the terminal (standard error). When nobody reads it (a pipe that is full, a terminal
-stopped with Ctrl-S) the GDS goes on: 10,000 lines wait, the next ones are dropped. The status then has a warning
-and the counter `log_lines_dropped`, and the log says how many lines are missing where they are missing once it is
-read again. A stop gives the reader 1 s to take the last lines.
-
-During the run the text logs of events, channels and commands are not files: they
-are made from the stored records of the live run by the Logs tab and `GET /api/v1/logs/<name>`. The files
-are written at the stop ([Text logs](#text-logs)).
+| Failed, and file packets were lost (a gap in their sequence indices that nothing filled), whatever ended it | Kept as `files/downlink/<name>.incomplete`, then `<name>.incomplete.1` and so on; `<name>` is cut to 240 bytes. The bytes that did not come are zeros, or missing at the end. The `reason` of the transfer names the file |
+| Failed with no packet known to be lost (a wrong checksum, no data for `timeout`), in progress when the GDS stops, canceled by the flight software, or any over CFDP (its PDUs have no sequence index) | Removed |
 
 ## Scripting and integration tests
 
-Everything the page does goes through the HTTP and WebSocket API ([api.md](api.md)). `fprime_groundkit` is that API
-in Python, with the standard library alone; it talks to a GDS that is already running.
-
-```python
-from fprime_groundkit import Client
-
-gds = Client("http://127.0.0.1:5000")
-print(gds.status()["link"]["state"])
-gds.send_command("CdhCore.cmdDisp.CMD_NO_OP")
-for record in gds.records(kind="fprime.event", limit=3):
-    print(record["body"]["display_text"])
-```
-
-Integration tests take the fixture `fprime_test_api`, as with the Python GDS, and are run against a GDS that
-is up (`fprime-gk run --deployment ...` in another terminal or started by the test job):
+Everything the page does goes through the HTTP and WebSocket API ([api.md](api.md)). `fprime_groundkit` is that
+API in Python, with the standard library alone ([python-client.md](python-client.md)); it talks to a GDS that
+is already running. Integration tests take the fixture `fprime_test_api`, as with the Python GDS:
 
 ```python
 def test_noop(fprime_test_api):
@@ -829,9 +674,8 @@ pip install pytest          # the fixture comes with the package: see Installing
 pytest --groundkit-url http://127.0.0.1:5000 --dictionary RefTopologyDictionary.json
 ```
 
-Where the Python GDS is installed too, add `-p no:fprime_test_api`: without it the fixture is the one of the Python
-GDS ([both in one environment](python-client.md#with-the-python-gds-in-the-same-environment)). [python-client.md](python-client.md) lists every method of the test API as supported, different or
-dropped.
+Where the Python GDS is installed too, add `-p no:fprime_test_api`: without it the fixture is the one of the
+Python GDS ([both in one environment](python-client.md#with-the-python-gds-in-the-same-environment)).
 
 ## An AI agent as operator
 
@@ -852,32 +696,9 @@ as `~/.claude/skills/`. In a checkout of this repository the file is already at
 ## A project binary
 
 A project that needs its own framing, adapter, decoder, tab or subcommand builds its own GDS: the stock
-plugins, minus those it does not want, plus its own. Nothing is loaded at run time.
-
-```toml
-# Cargo.toml of the project
-[dependencies]
-groundkit = { path = "../fprime-groundkit/crates/groundkit" }
-```
-
-```rust
-// src/main.rs
-fn main() -> std::process::ExitCode {
-    groundkit::Gds::builder()
-        .with_defaults()        // every stock plugin
-        .without("charts")      // by the name `fprime-gk check` prints
-        .with(MyPlugin)         // a type that implements groundkit::core::prelude::Plugin
-        .run()
-}
-```
-
-The binary has the command line of `fprime-gk`, with the options and subcommands of its plugins, and
-`<binary> check` prints what it is made of. [`examples/custom-gds`](../examples/custom-gds) is a complete
-project (a framing layer, a decoder, a tab, a route, a subcommand):
-
-```sh
-cargo run --release -p custom-gds --bin custom-gds -- check --dictionary RefTopologyDictionary.json
-```
-
-[plugins.md](plugins.md) explains how each kind of plugin is written. Without a build, a stock plugin is
-left out with `disabled_plugins` and the tabs are ordered with `[tab_order]` of the configuration file.
+plugins, minus those it does not want, plus its own, in one `main` of a few lines. Nothing is loaded at run
+time. The binary has the command line of `fprime-gk`, with the options and subcommands of its plugins, and
+`<binary> check` prints what it is made of. [plugins.md](plugins.md) explains how each kind of plugin is
+written, following [`examples/custom-gds`](../examples/custom-gds), a complete project. Without a build, a
+stock plugin is left out with `disabled_plugins` and the tabs are ordered with `[tab_order]` of the
+configuration file.

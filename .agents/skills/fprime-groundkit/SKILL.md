@@ -42,9 +42,8 @@ kill <pid>                 # SIGTERM to the GDS: it stops, and the flight softwa
 - The flight software runs in the directory the GDS was started in, and a relative path in a command or a
   file-uplink destination is relative to it: start `run` from a scratch directory.
 - Flight software with `CfdpManager` in place of `FileUplink` and `FileDownlink` needs
-  `fprime-gk run --files-protocol cfdp`. The protocol is never guessed: a dictionary with `cfdpManager`
-  commands and the default protocol (or `fileDownlink` commands only and `cfdp`) gives one warning at start,
-  in the log of the GDS and in `warnings` of `/api/v1/status`, and nothing else changes.
+  `fprime-gk run --files-protocol cfdp`. The protocol is never guessed: one that does not fit the commands of the
+  dictionary gives one warning at start, in the log of the GDS and in `warnings` of `/api/v1/status`.
 
 ## Commands, events, telemetry
 
@@ -67,7 +66,7 @@ kill <pid>                 # SIGTERM to the GDS: it stops, and the flight softwa
 
 - Names are full names, as `fprime-gk commands` lists them: `CdhCore.cmdDisp.CMD_NO_OP`. A name is never
   completed; a refusal lists the names that resemble it. `-s` matches text of the
-  printed line; `-c <component>` and `-i <id>` filter too.
+  printed line, also with `--json` (not a JSON key); `-c <component>` and `-i <id>` filter too.
 - `--json` prints one record per line: `seq`, `kind`, `id`, `ground_time`, `flight_time`, and `body` with
   `name`, `display_text` and `args` (event, an object by argument name) or `value` (channel). The time of
   a printed line is the flight time; `ground_time` is when the record reached the GDS.
@@ -83,10 +82,12 @@ kill <pid>                 # SIGTERM to the GDS: it stops, and the flight softwa
   another deployment with `fprime-gk commands -s SendFile`. The directory of an uplink destination must exist
   on the flight side, and a destination equal to the source path overwrites it when both sides share a directory.
 - A sequence is text, one command per line after a time relative to the previous line (`R00:00:01`) or
-  absolute (`A2026-001T00:00:00`); `;` starts a comment. Build it, uplink it, run it:
+  absolute (`A2026-001T00:00:00`); `;` starts a comment. Arguments follow the name, separated by spaces or
+  commas: a text in quotes, an array or a structure as `[ONE, TWO]` or `{name: value, ...}`. Build it, uplink
+  it, run it:
 
 ```sh
-printf 'R00:00:00 CdhCore.cmdDisp.CMD_NO_OP\nR00:00:01 CdhCore.cmdDisp.CMD_NO_OP_STRING "from a sequence"\n' > demo.seq
+printf 'R00:00:00 CdhCore.cmdDisp.CMD_NO_OP\nR00:00:01 CdhCore.cmdDisp.CMD_NO_OP_STRING "from a sequence"\nR00:00:01 Ref.typeDemo.CHOICE_PAIR {firstChoice: ONE, secondChoice: TWO}\n' > demo.seq
 fprime-gk seqgen demo.seq -d <dictionary.json>
 fprime-gk file-uplink demo.bin demo-fsw.bin
 fprime-gk command-send Ref.cmdSeq.CS_RUN --arguments demo-fsw.bin BLOCK --wait    # BLOCK: completed when the sequence ended (`--wait 60` for a long one)
@@ -119,9 +120,8 @@ curl -s 'http://127.0.0.1:5000/api/v1/records?kind=fprime.event&after_seq=502&te
 
 `fprime-gk events --json --timeout 10 -s <text>` after the send also works when the awaited event comes late
 (a file transfer, a sequence); one that came before it started is in `--history`. In Python, the test API waits
-by itself (below). `-s` reads the text line of an item, also with `--json`: search for what the line without
-`--json` shows, not for a JSON key. With `--history --no-follow`, `--timeout` waits for nothing and exits 1 when
-no stored item matched.
+by itself (below). With `--history --no-follow`, `--timeout` waits for nothing and exits 1 when no stored
+item matched.
 
 ## Over HTTP
 
@@ -189,6 +189,11 @@ moves it):
 - A finished run is read with `fprime-gk run --replay <gk-run.db> --no-page` (no link, read only: it is ready
   when `/api/v1/status` answers, with the link `disabled`), then `fprime-gk events --json --history --no-follow`
   for its last run, or `GET /api/v1/runs` and `GET /api/v1/records?run=<n>` for any.
+  `--database <gk-run.db>` is not that: it starts a new live run in that file.
+- A data product (`*.fdp`) is indexed, for `GET /api/v1/data-products` and the Data Products tab, only from the
+  directory of `--data-products-dir`; without the option none is. For the products that are downlinked:
+  `fprime-gk run --files-directory files --data-products-dir files/downlink` (a file is indexed 2 s after its
+  last change).
 
 ## Common errors
 
@@ -201,4 +206,5 @@ moves it):
 | `<name> takes 1 arguments, 0 given` | The arguments follow `--arguments`, in order |
 | `--<option> is an option of fprime-gk run` | That subcommand talks to a running GDS and cannot honour it: drop the option |
 
-More: the user guide, `docs/api.md` and `docs/python-client.md` of https://github.com/thomas-bc/fprime-groundkit.
+More, at https://github.com/thomas-bc/fprime-groundkit/blob/main/docs/: `user-guide.md`, `api.md`,
+`python-client.md`, and `dashboard.md` for the definition file of the Dashboard tab.
