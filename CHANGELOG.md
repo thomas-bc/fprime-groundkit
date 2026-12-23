@@ -315,6 +315,9 @@ First version.
 - `events --history` and `channels --history` print the stored history while they read it, in memory that
   does not grow with it. The order is that of the flight times within 1000 items: an item that arrived after
   more than 1000 printable items of later flight times is printed after them (it was printed in its place).
+- `events --order received` and `channels --order received` print in the order the GDS received the items;
+  the default is the order of the flight times, as before. In Python, `arrivals` of a history of the test
+  API is its items in the order received.
 - `--search` selects the same items with and without `--json`: it reads the text line (it read the JSON
   with `--json`, where text that is not ASCII or holds a quote was never found and a key matched every item).
 - `events` and `channels` with `--history --no-follow --timeout` exit 1 when no stored item matched (was 0).

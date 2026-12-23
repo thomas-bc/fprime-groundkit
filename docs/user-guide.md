@@ -300,7 +300,7 @@ open a stream of records. They follow no redirect: give `--url` the address of t
 
 | Subcommand | Does |
 |---|---|
-| `fprime-gk events`, `fprime-gk channels` | Print events or channel samples as they arrive. `--history` starts with what is stored; `--no-follow` ends after it. `--timeout <seconds>` waits for one item and exits 1 when none came; `--timeout 0` does not wait and takes the item from what the GDS already holds, with `--history`. `--ids`, `--components` and `--search` filter (`--search` reads the text line, with `--json` too), `--json` prints records, `--list` prints the definitions. |
+| `fprime-gk events`, `fprime-gk channels` | Print events or channel samples as they arrive. `--history` starts with what is stored; `--no-follow` ends after it. `--timeout <seconds>` waits for one item and exits 1 when none came; `--timeout 0` does not wait and takes the item from what the GDS already holds, with `--history`. `--ids`, `--components` and `--search` filter (`--search` reads the text line, with `--json` too), `--json` prints records, `--list` prints the definitions, `--order received` prints in the order received (below). |
 | `fprime-gk commands` | List the commands of the dictionary of the GDS; with `-d <dictionary>`, of that file, without a GDS. |
 | `fprime-gk command-send <name> --arguments ...` | Send a command. A refusal (unknown name, wrong argument, link down) prints the reason on the error output, followed for a known command by its arguments and description, and exits 1. `--dry-run` prints the packet and sends nothing. `--deadline <seconds>` (10 at most, the default) is how long the GDS may take to write the command to the link: past it the command is refused and not sent later. `--wait [seconds]` waits for the outcome, see below. |
 | `fprime-gk send-raw` | Send the bytes of `--hex-string` or `--bin-path` as one packet. Each group of `--hex-string` between spaces is a whole number of bytes (`"0x1 0x2"` is refused). `--bin-path` names a regular file of at most 256 MiB. |
@@ -334,8 +334,10 @@ The flight software does not say which send an outcome belongs to: the event nam
 order, and this send takes the one after. It is wrong when something the GDS does not record sends the same
 command at the same time ([known limitations](known-limitations.md#commands-and-their-outcome)).
 
-**Events and channels** are printed in the order of the flight times, as far as 1000 items reach; with
-`--json`, `seq` gives the order of arrival.
+**Events and channels** are printed in the order of the flight times, as far as 1000 items reach.
+`--order received` prints them in the order the GDS received them instead, the order of the page and of the
+API; with `--timeout`, the one item is then the first received. The lines of `--json` are in the same order
+as the text; `seq` of each gives the order of arrival.
 
 **File uplink.** `fprime-gk file-uplink` waits as long as the uplink progresses, whatever the size of the
 file, and prints `Uplinking '<name>': <n>%`; `--no-wait` queues the file and returns at once. The wait ends,

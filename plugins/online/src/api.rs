@@ -14,17 +14,18 @@ pub fn hex(packet: &str) -> Result<String> {
     Ok(groundkit_core::hex(&bytes))
 }
 
-/// Stored records of `kind` after `*after` that `accepts` keeps, up to `until` when given, in the
-/// order of their flight times within a `Window`; `*after` moves along.
+/// Stored records of `kind` after `*after` that `accepts` keeps, up to `until` when given, in
+/// `order`; `*after` moves along.
 pub async fn history(
     api: &Client,
     kind: &str,
+    order: Order,
     after: &mut u64,
     until: Option<u64>,
     accepts: &impl Fn(&Value) -> bool,
     on_record: &mut impl FnMut(&Value),
 ) -> Result<()> {
-    let mut window = Window::default();
+    let mut window = Window::new(order);
     'pages: loop {
         let from = after.to_string();
         let mut page = api.get("/records", &[("kind", kind), ("after_seq", &from), ("limit", PAGE)]).await?;
@@ -52,18 +53,18 @@ pub async fn history(
 }
 
 /// Records of `kind` after `*after` that `accepts` keeps, stored ones first and then live ones, each
-/// once (API-6). The stored ones, and the live ones that arrive within `HOLD` of each other, are
-/// given to `on_record` in the order of their flight times within a `Window`. Returns after the
-/// first record `on_record` takes when `first_only`; otherwise only on an error.
+/// once (API-6). In `Order::Flight`, the stored ones, and the live ones that arrive within `HOLD` of each
+/// other, are given to `on_record` in the order of their flight times within a `Window`. Returns after the
+/// first record for which `on_record` returns true; otherwise only on an error.
 /// Reconnects where it stopped when the GDS drops this client for being slow.
 /// `opened` is a stream of `kind` that was opened earlier, before the record that follows `*after` was
 /// made, to read first: it has the records that storage did not keep since, which no stream opened now gives.
 pub async fn follow(
     api: &Client,
     kind: &str,
+    order: Order,
     mut opened: Option<Stream>,
     after: &mut u64,
-    first_only: bool,
     accepts: &impl Fn(&Value) -> bool,
     on_record: &mut impl FnMut(&Value) -> bool,
 ) -> Result<()> {
@@ -72,7 +73,7 @@ pub async fn follow(
             Some(stream) => stream,
             None => api.stream(kind, Some(*after)).await?,
         };
-        let mut window = Window::default();
+        let mut window = Window::new(order);
         // Stored records are held until the stream says it is live; live ones for `HOLD`.
         let (mut live, mut due) = (false, None);
         loop {
@@ -103,7 +104,7 @@ pub async fn follow(
                 }
             }
             while let Some(record) = earliest.take().or_else(|| flush.then(|| window.pop()).flatten()) {
-                if on_record(&record) && first_only {
+                if on_record(&record) {
                     return Ok(());
                 }
             }
@@ -147,18 +148,35 @@ impl PartialEq for Held {
 
 impl Eq for Held {}
 
-/// Puts records in the order printed: by flight time, and by arrival where the times are equal
-/// (stored records and the API keep the order of arrival). It holds `WINDOW` records: one is out
-/// of this order only when more than `WINDOW` records of later flight times arrived before it.
-#[derive(Default)]
+/// The order in which records are given: `--order` of `events` and `channels`.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Order {
+    /// By flight time within a `Window`.
+    Flight,
+    /// As the GDS received them: the order of `seq`, in which storage and the stream give them.
+    Received,
+}
+
+/// Puts records in the order printed. `Order::Flight`: by flight time, and by arrival where the times
+/// are equal (stored records and the API keep the order of arrival). It holds `WINDOW` records: one is
+/// out of this order only when more than `WINDOW` records of later flight times arrived before it.
+/// `Order::Received`: nothing is held.
 struct Window {
+    order: Order,
     held: std::collections::BinaryHeap<Held>,
     arrived: u64,
 }
 
 impl Window {
+    fn new(order: Order) -> Window {
+        Window { order, held: std::collections::BinaryHeap::new(), arrived: 0 }
+    }
+
     /// Holds `record`; the earliest record held when that makes more than `WINDOW`.
     fn push(&mut self, record: Value) -> Option<Value> {
+        if self.order == Order::Received {
+            return Some(record);
+        }
         let field = |name: &str| record["flight_time"][name].as_u64().unwrap_or(0);
         let key = (field("seconds"), field("microseconds"), self.arrived);
         self.arrived += 1;
@@ -210,7 +228,7 @@ mod tests {
     #[test]
     fn records_are_ordered_by_flight_time_then_arrival() {
         // The pair of the verifier's capture: the later event arrived first.
-        let mut window = Window::default();
+        let mut window = Window::new(Order::Flight);
         for held in
             [record(1, 1795286019, 21047), record(2, 1795286019, 21040), record(3, 1795286019, 21047), record(4, 5, 0)]
         {
@@ -249,7 +267,7 @@ mod tests {
             }
             given.push(seq(&record["seq"]).unwrap());
         };
-        history(&api, "fprime.event", &mut 0, None, &accepts, &mut on_record).await.unwrap();
+        history(&api, "fprime.event", Order::Flight, &mut 0, None, &accepts, &mut on_record).await.unwrap();
         (given, pages_at_first)
     }
 
@@ -308,8 +326,8 @@ mod tests {
 
         let (given, mut seen) = tokio::sync::mpsc::unbounded_channel();
         let following = tokio::spawn(async move {
-            let mut on_record = |record: &Value| given.send(seq(&record["seq"]).unwrap()).is_ok();
-            follow(&api, "fprime.event", None, &mut 0, false, &|_| true, &mut on_record).await
+            let mut on_record = |record: &Value| given.send(seq(&record["seq"]).unwrap()).is_err();
+            follow(&api, "fprime.event", Order::Flight, None, &mut 0, &|_| true, &mut on_record).await
         });
         // All but the window is given while the stream is not live yet.
         let mut order = Vec::new();
@@ -354,7 +372,7 @@ mod tests {
             }
             true
         };
-        follow(&api, "fprime.event", None, &mut after, true, &even, &mut on_record).await.unwrap();
+        follow(&api, "fprime.event", Order::Flight, None, &mut after, &even, &mut on_record).await.unwrap();
         assert_eq!((seen, after), (vec![6, 4], 6));
     }
 }

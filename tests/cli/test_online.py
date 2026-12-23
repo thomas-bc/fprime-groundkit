@@ -256,6 +256,37 @@ def test_a_wait_reads_an_answer_numbered_before_the_send(groundkit_bin, out):
         fake.stop()
 
 
+def test_order_received_prints_as_the_gds_received(groundkit_bin, out):
+    """Two events and two samples whose flight times are the reverse of their arrival, in both orders."""
+    gds = Gds(groundkit_bin, out, "--framing", "fprime", dictionary=Path(__file__).parents[1] / "data/dictionary.json")
+    link = socket.create_connection(("127.0.0.1", gds.link_port))
+    try:
+        for seconds in (100, 50):  # T.c.NoOp and T.c.Count, as flight software sends them
+            time = bytes([0, 2, 0]) + struct.pack(">II", seconds, 0)
+            for packet in (struct.pack(">HI", 2, 0x200) + time, struct.pack(">HI", 1, 0x300) + time + bytes(4)):
+                head = struct.pack(">II", 0xDEADBEEF, len(packet)) + packet
+                link.sendall(head + struct.pack(">I", zlib.crc32(head)))
+        wait_for("the items", lambda: len(gds.records(EVENT)) == 2 and len(gds.records("fprime.channel")) == 2)
+
+        for tool in ("events", "channels"):
+
+            def seconds(*options):
+                lines = gds.cli(tool, "--history", "--json", *options).stdout.splitlines()
+                return [json.loads(line)["flight_time"]["seconds"] for line in lines]
+
+            # The lines of --json are in the order of the text.
+            orders = (seconds("--no-follow"), seconds("--no-follow", "--order", "flight"), seconds("--no-follow", "--order", "received"))
+            assert orders == ([50, 100], [50, 100], [100, 50]), tool
+            text = gds.cli(tool, "--history", "--no-follow", "--order", "received").stdout.splitlines()
+            assert len(text) == 2 and text[0] > text[1], text  # a line starts with its flight time
+            # With a time, the one item is the first of the order.
+            assert (seconds("--timeout", "0"), seconds("--timeout", "0", "--order", "received")) == ([50], [100]), tool
+            assert gds.cli(tool, "--order", "arrival", check=False).returncode == 2
+    finally:
+        link.close()
+        gds.stop()
+
+
 def test_listings_and_time_outs(gds):
     assert "CdhCore.cmdDisp.NoOpReceived" in gds.cli("events", "--list").stdout
     assert "CdhCore.cmdDisp.CommandsDispatched" in gds.cli("channels", "--list").stdout
