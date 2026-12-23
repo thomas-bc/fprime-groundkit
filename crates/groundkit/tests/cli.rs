@@ -1172,8 +1172,9 @@ fn a_timeout_without_a_match_fails_with_no_follow_too() {
     let results = [ended(&["--timeout", "0"]), ended(&["--no-follow", "--timeout", "0"]), ended(&["--no-follow"])];
     server.kill().unwrap();
     server.wait().unwrap();
-    let nothing = |code| (Some(code), String::new(), String::new());
-    assert_eq!(results, [nothing(1), nothing(1), nothing(0)]);
+    // Nothing found in the time says so in one line on standard error, as `command-send --wait` does.
+    let none = |within: &str| (Some(1), String::new(), format!("nothing was found: no events matched {within}\n"));
+    assert_eq!(results, [none("in 0 s"), none("among those the GDS holds"), (Some(0), String::new(), String::new())]);
 }
 
 /// `seqgen` with a dictionary whose time base field is one byte (`FwTimeBaseStoreType`): what

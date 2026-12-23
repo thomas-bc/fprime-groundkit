@@ -180,6 +180,8 @@ impl Subcommand for Records {
                 .ok_or_else(|| Error::Server("the cursor has no sequence number".into()))?;
             let mut after = if args.get_flag("history") { 0 } else { now };
             let shown = std::cell::Cell::new(false);
+            // Said on standard error, as for a command of which nothing was reported.
+            let none = |within: &str| not_done("found", format!("no {} matched{within}", self.what));
             // The filter is applied before a record is held for ordering; only what it keeps is printed.
             let accepts = |record: &Value| filter.accepts(&Item::from_record(record));
             let mut on_record = |record: &Value| {
@@ -189,7 +191,8 @@ impl Subcommand for Records {
             if args.get_flag("no-follow") {
                 api::history(&api, self.kind, order, &mut after, Some(now), &accepts, &mut on_record).await?;
                 // With a time, nothing found is a failure here too: there is nothing to wait for.
-                return Ok(if timeout.is_some() && !shown.get() { ExitCode::FAILURE } else { ExitCode::SUCCESS });
+                let missed = timeout.is_some() && !shown.get();
+                return Ok(if missed { none(" among those the GDS holds") } else { ExitCode::SUCCESS });
             }
             if timeout.is_some() {
                 // What the GDS already holds is read whole, whatever the time given: the time is for what
@@ -220,7 +223,10 @@ impl Subcommand for Records {
             tokio::select! {
                 result = follow => result.map(|()| ExitCode::SUCCESS),
                 // Nothing in time is a failure, so that a script can wait for an event.
-                () = limit => Ok(if shown.get() { ExitCode::SUCCESS } else { ExitCode::FAILURE }),
+                () = limit => Ok(match timeout {
+                    Some(limit) if !shown.get() => none(&format!(" in {} s", limit.as_secs_f64())),
+                    _ => ExitCode::SUCCESS,
+                }),
             }
         })?
     }
