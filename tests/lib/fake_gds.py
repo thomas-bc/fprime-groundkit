@@ -1,6 +1,6 @@
 """A stand-in for the GDS, for what the real one does not do on request: answer late, stop and
 start again with another dictionary, send text with control characters. It speaks the part of
-the API `fprime-gk repl` and `fprime-gk tui` use.
+the API `fprime-gk tui` uses.
 """
 import base64
 import hashlib
@@ -52,20 +52,16 @@ def named(args):
 
 class Fake:
     """`posts` holds (path, body) of every POST, as it arrives. `delay` is how long `/commands` waits
-    before it answers. `refuse`, when set, is the message of a 400 answer to `/commands`. With `late`,
-    `/commands` answers with the number of a record that is not stored. `answer_first`, when set, is a
+    before it answers. With `late`, `/commands` answers with the number of a record that is not stored. `answer_first`, when set, is a
     record `/commands` makes before the one of the send, as when flight software answers before the GDS
     has numbered what it sent."""
 
-    def __init__(self, port, dictionary, version="one", kinds=KINDS, first_seq=1):
-        self.port, self.dictionary, self.version, self.kinds = port, dictionary, version, list(kinds)
-        self.posts, self.delay, self.refuse, self.streams, self.opened = [], 0.0, None, [], 0
-        # `fail`: a path and the (status, message) it answers with; `no_stream`: `/stream` answers 404.
-        # `stream_refusals`: how many times `/stream` answered so.
-        self.fail, self.no_stream, self.stream_refusals = {}, False, 0
-        self.late, self.refuse_status = False, 400  # of the answer `refuse` asks for
+    def __init__(self, port, dictionary, version="one"):
+        self.port, self.dictionary, self.version = port, dictionary, version
+        self.posts, self.delay, self.streams = [], 0.0, []
+        self.fail, self.late = {}, False  # `fail`: a path and the (status, message) it answers with
         self.answer_first, self.asked = None, {}  # `asked`: the kinds of each open stream
-        self.records, self.seq, self.lock = [], first_seq - 1, threading.Lock()
+        self.records, self.seq, self.lock = [], 0, threading.Lock()
         fake = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -93,15 +89,12 @@ class Fake:
                 if path in fake.fail:
                     status, message = fake.fail[path]
                     self.answer({"error": {"code": "x", "message": message}}, status)
-                elif path == "/stream" and fake.no_stream:
-                    fake.stream_refusals += 1
-                    self.answer({"error": {"code": "x", "message": "no stream here"}}, 404)
                 elif path == "/version":
                     self.answer({"api": 1, "gds": "fake", "dictionary": fake.version, "plugins": []})
                 elif path == "/dictionary":
                     self.answer(fake.dictionary)
                 elif path == "/kinds":
-                    self.answer([{"id": kind} for kind in fake.kinds])
+                    self.answer([{"id": kind} for kind in KINDS])
                 elif path == "/cursor":
                     self.answer({"seq": str(fake.seq)})
                 elif path == "/records":
@@ -110,8 +103,8 @@ class Fake:
                     found = [r for r in fake.records if after < int(r["seq"]) < before and r["kind"] in kinds]
                     self.answer({"records": found[:1], "next": None})
                 elif path == "/stream":
-                    asked = set(query["kind"][0].split(",")) if "kind" in query else set(fake.kinds)
-                    if not asked <= set(fake.kinds):
+                    asked = set(query["kind"][0].split(",")) if "kind" in query else set(KINDS)
+                    if not asked <= set(KINDS):
                         return self.answer({"error": {"message": "unknown kind"}}, 400)
                     accept = base64.b64encode(hashlib.sha1(
                         (self.headers["Sec-WebSocket-Key"] + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").encode()).digest()).decode()
@@ -124,7 +117,6 @@ class Fake:
                         self.connection.sendall(text_frame({"type": "live", "seq": query.get("after_seq", ["0"])[0]}))
                         fake.streams.append(self.connection)
                         fake.asked[self.connection] = asked
-                        fake.opened += 1
                     try:  # until the client or `stop` closes it
                         while self.connection.recv(4096):
                             pass
@@ -143,8 +135,6 @@ class Fake:
                 fake.posts.append((path, body))
                 if path == "/commands":
                     time.sleep(fake.delay)
-                    if fake.refuse:
-                        return self.answer({"error": {"message": fake.refuse}}, fake.refuse_status)
                     if fake.late:
                         return self.answer({"seq": str(fake.seq + 1)})
                     if fake.answer_first:

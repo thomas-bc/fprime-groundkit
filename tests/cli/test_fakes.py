@@ -105,7 +105,7 @@ def test_the_stand_in_of_the_terminal_checks_answers_as_groundkit_does(real):
         seen = answers(client, "A.b.GO", lambda: fake.streams)
     finally:
         fake.stop()
-    seen.pop("refusal", None)  # refuses when a check asks it to (`refuse`), not by the dictionary
+    seen.pop("refusal", None)  # refuses nothing by the dictionary
     assert not differences(seen, real), "\n".join(differences(seen, real))
 
 

@@ -6,7 +6,6 @@ import subprocess
 import termios
 
 import pytest
-
 from lib import fake_gds
 from lib.process import adopt, free_port, stop, wait_for
 
@@ -19,14 +18,13 @@ def unread(pipe):
 
 
 @pytest.mark.skipif(not hasattr(fcntl, "F_SETPIPE_SZ"), reason="the size of a pipe cannot be set here (macOS)")
-@pytest.mark.parametrize("subcommand", ["events", "repl"])
-def test_an_interrupt_ends_a_subcommand_whose_output_is_not_read(groundkit_bin, out, subcommand):
+def test_an_interrupt_ends_a_subcommand_whose_output_is_not_read(groundkit_bin, out):
     """`fprime-gk events | less`: the records wait for the reader, the interrupt does not."""
     fake = fake_gds.Fake(free_port(), fake_gds.dictionary("A.b.GO"))
     reader, writer = os.pipe()
     fcntl.fcntl(writer, fcntl.F_SETPIPE_SZ, CAPACITY)
     # With the default action for SIGINT, whatever this check itself was started with.
-    process = subprocess.Popen([groundkit_bin, subcommand, "--url", fake.url], stdin=subprocess.DEVNULL, stdout=writer,
+    process = subprocess.Popen([groundkit_bin, "events", "--url", fake.url], stdin=subprocess.DEVNULL, stdout=writer,
                                stderr=subprocess.DEVNULL, cwd=out, start_new_session=True,
                                preexec_fn=lambda: signal.signal(signal.SIGINT, signal.SIG_DFL))
     adopt(process)

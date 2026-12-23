@@ -135,6 +135,6 @@ def session(gds, dictionary):
 
     # Without a terminal.
     piped = subprocess.run([gds.binary, "tui", "--url", url], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=60)
-    require("fprime-gk tui stops and names fprime-gk repl", piped.returncode != 0 and "needs a terminal" in piped.stderr and not piped.stdout,
+    require("fprime-gk tui stops", piped.returncode != 0 and "needs a terminal" in piped.stderr and not piped.stdout,
             f"{piped.returncode} {piped.stdout} {piped.stderr}")
 

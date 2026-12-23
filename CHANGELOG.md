@@ -19,7 +19,7 @@ First version.
 - A standard error that is not read (a full pipe, a terminal stopped with Ctrl-S) no longer holds the GDS nor
   its stop: 10,000 lines of the log wait for the reader, the next ones are dropped. The log says how many, and
   `GET /status` has a warning and the counter `log_lines_dropped`.
-- Ctrl-C ends `fprime-gk events`, `channels` and `repl` at once while their output is not read (`| less`); it
+- Ctrl-C ends `fprime-gk events` and `channels` at once while their output is not read (`| less`); it
   waited for the reader. The records not printed yet are not printed, and the last line can be cut.
 - `--deployment` finds the dictionary and starts the flight application; `--app`, `--no-app`, `--open`.
   Only an executable file of `bin/` is an application: a `PrmDb.dat` saved there no longer refuses the deployment.
@@ -147,8 +147,8 @@ First version.
 - A field of a format string with a width is what the Python GDS writes: a character is at the right of its
   width and takes the `0` flag (`{5c}`, `{05c}`; it was at the left, without zeros). A 64-bit integer under `{f}`,
   `{e}` and `{g}`, and a Boolean under any conversion (1 or 0), are written; the field was left as written.
-- The text of a channel that is an array or a structure (`display_text`, which `fprime-gk channels`, the
-  REPL and the TUI print) has each member without a format string as the record has it: `[0,1]`, where it
+- The text of a channel that is an array or a structure (`display_text`, which `fprime-gk channels` and
+  the TUI print) has each member without a format string as the record has it: `[0,1]`, where it
   was `["0","1"]`. A 64-bit integer stays text, as in the value.
 - An `F32` without a precision in its format string (`{}`), and one of a channel value written as text, has
   the digits of 32 bits (`0.1`, `-3.4e+38`): it had those of the 64-bit number that carries it
@@ -296,7 +296,7 @@ First version.
 - `fprime-gk command-send`, `commands`, `events`, `channels`, `send-raw`, `file-uplink`, `files`.
 - `fprime-gk commands`, `events --list`, `channels --list` and a `command-send` of an unknown name read each
   definition of the dictionary once: with 30,000 commands they took 24 s.
-- `command-send`, the prompt and a sequence take a member of an array or a structure in the forms of a value
+- `command-send`, `fprime-gk tui` and a sequence take a member of an array or a structure in the forms of a value
   given alone: `"NaN"`, `"Infinity"`, `"-Infinity"`, a number as text. They refused text there.
 - The refusal of an argument that starts with a dash names `--arguments=-x`; it named `-- -x`, which is refused.
 - `fprime-gk command-send --wait [seconds]` waits for the completion or error event of the command and exits
@@ -355,7 +355,7 @@ First version.
   GDS answered when it refuses the stream: the `--allow-host` to give, or that too many streams are open
   (was `HTTP error: 403 Forbidden`).
 - The reason of a refused stream is printed also when the answer comes in two parts, the head and then the
-  body, as behind a proxy: `repl`, `tui` and the tools that follow records printed `404 Not Found: no message`.
+  body, as behind a proxy: `tui` and the tools that follow records printed `404 Not Found: no message`.
   The rest of the body is read for 2 s and 64 KiB at most.
 - `files upload` and `file-uplink` give the GDS, besides the 30 s of any request, the time it gives the body:
   30 s and then 8 KiB a second (the request was cut after 30 s in all).
@@ -365,14 +365,14 @@ First version.
 - The tools follow no redirect: behind an address that answers 301, 302 or 303, `file-uplink` printed `Queued`
   and exited 0 with nothing queued. A redirect is now an error that names where it leads; 307 and 308, which
   were followed, are too.
-- `fprime-gk repl` and `fprime-gk tui`.
+- `fprime-gk tui`.
   `cmd` refuses a line that names a parameter twice (`arg1=a arg1=b`); the last value was sent.
-- `fprime-gk tui`: a paste of several lines runs nothing before Enter, as at the prompt of `fprime-gk repl`;
+- `fprime-gk tui`: a paste of several lines runs nothing before Enter;
   the first line was sent. The screen asks the terminal for bracketed paste and puts it back when it leaves.
-- `fprime-gk tui`: a line feed (Ctrl-J) outside the marks of a paste is Enter, as a carriage return is and as
-  at the prompt of `fprime-gk repl`; a carriage return and the line feed after it are one Enter. The line
+- `fprime-gk tui`: a line feed (Ctrl-J) outside the marks of a paste is Enter, as a carriage return is;
+  a carriage return and the line feed after it are one Enter. The line
   feed was dropped: lines pasted with it on a terminal without bracketed paste were joined and none ran.
-- `fprime-gk repl` and `fprime-gk tui`: Tab counts an argument in quotes that holds spaces as one argument; it
+- `fprime-gk tui`: Tab counts an argument in quotes that holds spaces as one argument; it
   offered the values of the wrong parameter after one.
 - `fprime-gk seqgen`, `prm-write`, `prm-decode`, `merge-dictionary`, `dp decode`, `dp validate`.
 - The help of `check` says that it does not listen (an address of `--bind` that is in use passes), and the
