@@ -312,7 +312,7 @@ impl Drop for Forget {
 /// Wait until no process is left in the group of the application, and kill what is left at `deadline`:
 /// a script that started the application ends before it.
 async fn end_group(group: rustix::process::Pid, deadline: tokio::time::Instant, name: &str) {
-    while rustix::process::test_kill_process_group(group).is_ok() {
+    while group_runs(group) {
         if tokio::time::Instant::now() >= deadline {
             tracing::warn!(app = %name, "a process the flight application started did not end when asked: killed");
             let _ = rustix::process::kill_process_group(group, rustix::process::Signal::KILL);
@@ -320,6 +320,22 @@ async fn end_group(group: rustix::process::Pid, deadline: tokio::time::Instant, 
         }
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
+}
+
+/// Whether a process of the group still runs. One that ended and that its parent has not waited for yet is
+/// still in the group for a signal: what the application started has another parent once the application
+/// has ended, which may wait for it late. `/proc` tells them apart; without it, such a process counts.
+fn group_runs(group: rustix::process::Pid) -> bool {
+    if rustix::process::test_kill_process_group(group).is_err() {
+        return false;
+    }
+    let Ok(processes) = std::fs::read_dir("/proc") else { return true };
+    let group = group.as_raw_nonzero().to_string();
+    processes.flatten().filter_map(|process| std::fs::read_to_string(process.path().join("stat")).ok()).any(|stat| {
+        // After the name, which may hold spaces: the state, the parent, the group.
+        let mut fields = stat.rsplit(") ").next().unwrap_or_default().split(' ');
+        fields.next() != Some("Z") && fields.nth(1) == Some(&group)
+    })
 }
 
 /// Show the page in the browser of the operator. A machine without one is not an error of the GDS.
@@ -557,6 +573,22 @@ mod tests {
         let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
         let state = stat.rsplit(") ").next()?.chars().next()?;
         (state != 'Z').then_some(stat)
+    }
+
+    /// `stop` waited the whole `STOP_APP` and said it had killed a process, when what the application had
+    /// started had ended and its new parent had not waited for it yet.
+    #[test]
+    fn a_process_that_ended_and_is_not_waited_for_does_not_run_in_its_group() {
+        use std::os::unix::process::CommandExt as _;
+        let mut child = std::process::Command::new("/bin/sh").args(["-c", "exit"]).process_group(0).spawn().unwrap();
+        let group = rustix::process::Pid::from_child(&child);
+        while running(&child.id().to_string()).is_some() {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        // Not waited for: it is still there for a signal to its group.
+        assert!(rustix::process::test_kill_process_group(group).is_ok());
+        assert!(!group_runs(group));
+        child.wait().unwrap();
     }
 
     #[tokio::test]
