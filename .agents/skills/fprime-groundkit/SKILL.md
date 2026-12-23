@@ -62,7 +62,7 @@ kill <pid>                 # SIGTERM to the GDS: it stops, and the flight softwa
 | Wait until a downlinked file is whole | `fprime-gk files list --wait <destination> --timeout 60` (exit 0 when `finished`; the `--wait` of `SendFile` ends on the command, before the file is down) |
 | List and fetch downlinked files | `fprime-gk files list` (a line per downlink, `finished` when whole, then a line per file kept), `fprime-gk files download <name>` (the destination name, into the current directory) |
 | Build a command sequence | `fprime-gk seqgen <file.seq> -d <dictionary.json>` (writes `<file>.bin`) |
-| Write parameter values to a file `PrmDb` loads | `fprime-gk prm-write dat <file.json> -d <dictionary.json>` (writes `<file>.dat`; `prm-write seq` writes a sequence that sets them); the JSON is `{"<component>": {"<parameter>": <value>}}`, as `{"Ref.sendBuffComp": {"parameter3": 5}}` |
+| Write parameter values to a file `PrmDb` loads | `fprime-gk prm-write dat <file.json> -d <dictionary.json>` (writes `<file>.dat`; `prm-write seq` writes a sequence that sets them); the JSON is `{"<component>": {"<parameter>": <value>}}`, as `{"Ref.typeDemo": {"CHOICE_PRM": "ONE"}}` |
 | Read a parameter database file | `fprime-gk prm-decode <file.dat> -d <dictionary.json> --output <values.json>` (the JSON `prm-write` reads) |
 | Send bytes that are no command of the dictionary | `fprime-gk send-raw --hex-string <hex>` (one packet, framed; to test what the flight software does with bad input) |
 | One dictionary from two (two deployments on one link) | `fprime-gk merge-dictionary <first.json> <second.json> --output <merged.json>` |

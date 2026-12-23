@@ -317,7 +317,7 @@ fn finish(result: std::result::Result<(), String>) -> Result<ExitCode> {
     })
 }
 
-const JSON_FILE: &str = r#"Path of the JSON file of parameter values, an object of parameters by component: {"Ref.sendBuffComp": {"parameter3": 5}}"#;
+const JSON_FILE: &str = r#"Path of the JSON file of parameter values, an object of parameters by component: {"Ref.typeDemo": {"CHOICE_PRM": "ONE"}}"#;
 
 /// The checks before a tool starts; a refusal goes to the standard error.
 fn begin(verb: &str, name: &str, input: &Path, dictionary: &Path, output: &Path, format: &str) -> Option<ExitCode> {

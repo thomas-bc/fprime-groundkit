@@ -395,7 +395,7 @@ fn an_offline_tool_does_not_write_over_the_file_it_reads() {
 fn the_help_of_prm_write_shows_the_json_it_reads() {
     let dir = scratch("prm-help");
     let dictionary = concat!(env!("CARGO_MANIFEST_DIR"), "/../../fixtures/dictionary/RefTopologyDictionary.json");
-    let example = r#"{"Ref.sendBuffComp": {"parameter3": 5}}"#;
+    let example = r#"{"Ref.typeDemo": {"CHOICE_PRM": "ONE"}}"#;
     for subcommand in [&["prm-write"][..], &["prm-write", "dat"], &["prm-write", "seq"]] {
         let (_, help, _) = fprime_gk(&[subcommand, &["--help"]].concat(), &dir);
         assert!(help.contains(example), "{subcommand:?}: {help}");
