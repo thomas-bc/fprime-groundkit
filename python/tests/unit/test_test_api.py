@@ -386,7 +386,8 @@ def test_histories_clear_and_report_new_items(gds, api):
     assert len(gds.records) == 3, "nothing is deleted on the server"
 
 
-def test_a_record_of_before_the_case_does_not_enter_its_histories(gds, api):
+@pytest.mark.parametrize("clear", [lambda api: api.start_test_case("next", 1), lambda api: api.clear_histories()], ids=["case", "clear"])
+def test_a_record_of_before_a_clearing_does_not_enter_the_histories(gds, api, clear):
     """The cursor counts a record the stream has not delivered yet: it arrives after the histories were cleared."""
     while not gds.sockets:  # the stream of the API is open
         time.sleep(0.01)
@@ -394,7 +395,7 @@ def test_a_record_of_before_the_case_does_not_enter_its_histories(gds, api):
         held, gds.sockets = gds.sockets, []
     old = gds.event("a.b.Done")
     kept = api.get_event_subhistory()
-    api.start_test_case("next", 1)
+    clear(api)
     for _, connection in held:
         connection.sendall(fake_gds.text_frame(json.dumps({"type": "record", "record": old}).encode()))
     with gds.lock:

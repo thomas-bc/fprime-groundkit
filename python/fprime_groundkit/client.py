@@ -204,7 +204,7 @@ class Client:
         return self.get("dictionary")
 
     def cursor(self) -> int:
-        """Sequence number of the newest record: reading after it is "from now" (SCR-4)."""
+        """The last sequence number given to a record: reading after it is "from now" (SCR-4)."""
         return int(self.get("cursor")["seq"])
 
     # Records of any kind (SCR-1).
