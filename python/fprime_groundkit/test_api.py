@@ -310,7 +310,7 @@ class TestApi:
                     # Logged before a search can find it: the log holds an event the test has seen.
                     if isinstance(item, EventData) and self.event_log_filter(item):
                         self.__log(f"Received EVR: {item.get_str(verbose=True)}", sender="GDS")
-                    # With `start_test_case`: a record of before the case is not filed after its clearing.
+                    # A record of before the last clearing is not filed after it.
                     with self._changed:
                         histories = self._histories[type(item)]
                         for history in list(histories if seq > self._case_seq else histories[1:]):
@@ -356,11 +356,8 @@ class TestApi:
     def start_test_case(self, case_name: str, case_id: Any) -> None:
         """Mark the start of a case in the test log and clear the histories: the case sees only what arrives after."""
         self.__log(f"[STARTING CASE] {case_name} ({case_id})")
-        cursor = self.client.cursor()
-        with self._changed:
-            self._case_seq = cursor
-            self.get_latest_time()
-            self.clear_histories()
+        self.get_latest_time()
+        self.clear_histories()
 
     # Assertions.
 
@@ -439,10 +436,18 @@ class TestApi:
         return self.latest_time
 
     def clear_histories(self, time_stamp: Optional[Time] = None) -> None:
-        """Forget what this client received; nothing is deleted on the server (SCR-4)."""
-        self.event_history.clear(time_stamp)
-        self.telemetry_history.clear(time_stamp)
-        self.command_history.clear()
+        """Forget what this client received; nothing is deleted on the server (SCR-4).
+
+        Without `time_stamp`, what the GDS holds at the call and this client has not read yet is
+        not filed after it either, and `await_file_downlink` and `await_data_product` do not
+        count what was stored before it.
+        """
+        cursor = self.client.cursor() if time_stamp is None else self._case_seq
+        with self._changed:
+            self._case_seq = cursor
+            self.event_history.clear(time_stamp)
+            self.telemetry_history.clear(time_stamp)
+            self.command_history.clear()
         self.__log("Clearing Test Histories" + (f" after {time_stamp}" if time_stamp is not None else ""))
 
     def get_command_test_history(self) -> History:
@@ -823,7 +828,8 @@ class TestApi:
         """Wait for the downlink of the file `name` (its name on the ground) to end.
 
         Returns the content of the file, or `None` when the downlink failed or did not
-        end in time. Downlinks that ended before this test case started do not count, nor does
+        end in time. Downlinks that ended before this test case started, or before the last
+        `clear_histories()`, do not count, nor does
         one an earlier call of this test case returned for: a second downlink of the same name
         is waited for, and its content returned (the GDS stores it as `<name>.1`).
         """
@@ -851,7 +857,7 @@ class TestApi:
         Returns `{"product", "decoded", "error"}` as `Client.data_product`, with the numbers of the
         records as `int` and `float`, or `None` when none appeared in time. The GDS indexes the
         directory given by its data-products plugin option; products indexed before this test case
-        started do not count. Nor does one a call already returned: a second call for the same name
+        started, or before the last `clear_histories()`, do not count. Nor does one a call already returned: a second call for the same name
         waits for the file to be indexed again, and a call without a name for one no call returned.
         """
         indexed = self.__await_record(

@@ -147,6 +147,10 @@ with its text (`Ref.cmdSeq.CS_RUN failed: Opcode 0x10006000 completed with error
 | `await_data_product(name, timeout)` | Waits for the GDS to index a data product file and returns it decoded. A second call for the same name in a test case waits for the file to be indexed again; without a name, for a product no call returned yet |
 | `Client.downlinks`, `download`, `data_products`, `data_product` | The file and data-product routes |
 
+Both waits count only what the GDS stored after the test case started and after the last `clear_histories()`
+without a time stamp. That call clears up to what the GDS holds when it is made: an event the GDS had
+received and this client had not read yet does not enter the histories after it.
+
 **Dropped**
 
 | Python GDS | Reason |
