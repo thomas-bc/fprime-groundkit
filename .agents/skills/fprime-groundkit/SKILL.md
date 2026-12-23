@@ -14,9 +14,9 @@ clients of that API or work on files. Everything below was run against the `Ref`
 ## Start and stop
 
 ```sh
-fprime-gk run --deployment <build-artifacts/Linux/Ref> --no-page > gds.log 2>&1 &   # the GDS and the flight software
+fprime-gk run --deployment <build-artifacts/Linux/Ref> --no-page > gk.log 2>&1 &   # the GDS and the flight software
 timeout 30 sh -c 'until curl -sf http://127.0.0.1:5000/api/v1/status | grep -q "\"state\":\"connected\""; do sleep 0.2; done' \
-  || tail gds.log logs/*/app.log     # not connected after 30 s: the two logs say why
+  || tail gk.log logs/*/app.log     # not connected after 30 s: the two logs say why
 kill <pid>                 # SIGTERM to the GDS: it stops, and the flight software it started
 ```
 
@@ -177,16 +177,16 @@ moves it):
 
 | Path | Content |
 |---|---|
-| `gds.db` | Every record of the run (SQLite). Do not open it while its GDS runs: ask the GDS |
+| `gk-run.db` | Every record of the run (SQLite). Do not open it while its GDS runs: ask the GDS |
 | `raw.log` | The bytes received from and sent to the link: text, one line per read or write with its time and the bytes in hexadecimal |
-| `event.log`, `channel.log`, `command.log` | Only after the GDS stopped in order: one line per event, channel value and command sent, `<time received>,<flight time>,<name>,<identifier>,...`. After a kill (`kill -9`, out of memory) or a stop that ran out of time there are none: `fprime-gk export-logs --database <gds.db>` writes them from the database |
+| `event.log`, `channel.log`, `command.log` | Only after the GDS stopped in order: one line per event, channel value and command sent, `<time received>,<flight time>,<name>,<identifier>,...`. After a kill (`kill -9`, out of memory) or a stop that ran out of time there are none: `fprime-gk export-logs --database <gk-run.db>` writes them from the database |
 | `app.log` | Output of the flight software the GDS started; look here when it crashed or asserted |
 | `files/downlink/` | Downlinked files, data products (`.fdp`) among them. `<name>.incomplete` is what came of a file that lost packets: its transfer is `failed`, downlink it again |
 | `files/uplink/` | Each file being uplinked, removed when its uplink ends or the GDS stops |
 
 - During the run there are no event, channel or command log files: `fprime-gk events --json --history --no-follow`
   is that content, and `GET /api/v1/logs` lists text logs made on request.
-- A finished run is read with `fprime-gk run --replay <gds.db> --no-page` (no link, read only: it is ready
+- A finished run is read with `fprime-gk run --replay <gk-run.db> --no-page` (no link, read only: it is ready
   when `/api/v1/status` answers, with the link `disabled`), then `fprime-gk events --json --history --no-follow`
   for its last run, or `GET /api/v1/runs` and `GET /api/v1/records?run=<n>` for any.
 
@@ -196,7 +196,7 @@ moves it):
 |---|---|
 | `no GDS answers at http://127.0.0.1:5000/api/v1` | No `fprime-gk run` at that address: start one, or give `--url` |
 | `503 Service Unavailable: link down` | The GDS runs and no flight software is connected: see `app.log`, `/status`. No `app.log`: the GDS started none, `run` was given neither `--deployment` nor `--app <executable>`. Link error `Connection refused` under `--comm tcp-client`: this flight software connects and does not listen, drop the option |
-| Link `connected`, no event or channel arrives | Read `warnings` and `counters` of `/api/v1/status`. `bytes_discarded` grows, or `bytes_received` grows and `packets_received` does not: wrong `--framing` (`ccsds`, the default, which `check` prints as `ccsds-tm-tc > ccsds-space-packet`; `ccsds-space-packet`; `fprime`). `kind.gds.decode_error` grows: the dictionary is not the one of this flight software (`GET /api/v1/records?kind=gds.decode_error` gives the `reason` of each) |
+| Link `connected`, no event or channel arrives | Read `warnings` and `counters` of `/api/v1/status`. `bytes_discarded` grows, or `bytes_received` grows and `packets_received` does not: wrong `--framing` (`ccsds`, the default, which `check` prints as `ccsds-tm-tc > ccsds-space-packet`; `ccsds-space-packet`; `fprime`). `kind.gk.decode_error` grows: the dictionary is not the one of this flight software (`GET /api/v1/records?kind=gk.decode_error` gives the `reason` of each) |
 | `<name> is not a known command` | Not a full name of the dictionary: `fprime-gk commands --json` |
 | `<name> takes 1 arguments, 0 given` | The arguments follow `--arguments`, in order |
 | `--<option> is an option of fprime-gk run` | That subcommand talks to a running GDS and cannot honour it: drop the option |

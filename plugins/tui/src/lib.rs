@@ -418,7 +418,7 @@ mod tests {
         view.filter.mute(true, "A.b.D*");
         assert!(view.line(&channel, "me", false).is_none());
         assert!(view.line(&event("A.b.Done", "ACTIVITY_HI", json!({})), "me", false).is_none());
-        assert!(view.line(&json!({"kind": "gds.status", "body": {}}), "me", false).is_none());
+        assert!(view.line(&json!({"kind": "gk.status", "body": {}}), "me", false).is_none());
     }
 
     #[test]

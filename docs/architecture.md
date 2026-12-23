@@ -145,8 +145,8 @@ with `stored: false` and are not kept for a later write. The batch whose commit 
 if storage takes it in the end its records are stored although they were delivered with `stored: false`, and
 only what storage did not take is in the gap. A subscriber that joins meanwhile with a
 starting `seq` is given the records of that batch after its replay, as those already subscribed were. One batch at a time is offered to the storage again;
-when one is accepted, a `gds.storage_gap` record gives the range that was not stored and a
-`gds.storage_recovered` record follows. This is in the pipeline, so every storage gets it.
+when one is accepted, a `gk.storage_gap` record gives the range that was not stored and a
+`gk.storage_recovered` record follows. This is in the pipeline, so every storage gets it.
 
 ## Sending
 
@@ -198,8 +198,8 @@ held, a database that is damaged or in use.
 
 | Fault | What happens |
 |---|---|
-| Panic in a handler, a route or an adapter | Caught by the supervisor, published as `gds.plugin_fault` and shown in the status. The adapter is rebuilt; a handler stays stopped. A route answers 500 and the next request is served |
-| Panic or error in a decoder or a framing layer | Caught around the call: the input becomes a `gds.decode_error` or `raw.discarded` record, and a framing layer that panicked is rebuilt |
+| Panic in a handler, a route or an adapter | Caught by the supervisor, published as `gk.plugin_fault` and shown in the status. The adapter is rebuilt; a handler stays stopped. A route answers 500 and the next request is served |
+| Panic or error in a decoder or a framing layer | Caught around the call: the input becomes a `gk.decode_error` or `raw.discarded` record, and a framing layer that panicked is rebuilt |
 | A tab module that fails to load, or an element that throws | The page shows an error panel naming the plugin; the other tabs work |
 | Link lost | State `disconnected`, a new attempt every second; sends are refused |
 | Link disabled by an operator | Adapter closed, state `disabled`, no attempt until enabled. Enabled again: state `disconnected` at once, until a connection is made |
@@ -228,28 +228,28 @@ export default { element: "notes-tab" };
 ```
 
 `live: true` in that object says the tab works on the live GDS only: while a stored run is shown, the shell
-puts a panel with that reason in its place. An optional `setup(gds)` is called once, before any tab is shown.
+puts a panel with that reason in its place. An optional `setup(gk)` is called once, before any tab is shown.
 
-The shell (`crates/groundkit-shell/ui/shell.js`) sets the property `gds` of every tab element:
+The shell (`crates/groundkit-shell/ui/shell.js`) sets the property `gk` of every tab element:
 
 | Member | Purpose |
 |---|---|
-| `gds.api.get(path)`, `gds.api.post(path, body, query)` | Calls of `/api/v1`, each naming the live run the page knows; a refusal is thrown with the message of the API (`code` and `status` on the error). `body` is sent as JSON, or as it is when it is bytes (`Blob`, `File`, `ArrayBuffer`, typed array); `query` is an optional object of address parameters. A post to `/commands` is given `deadline=5`, the wait of the page, unless `query` names one |
-| `gds.records.follow(query, callback)` | The records of the run shown, in arrays: with `afterSeq` the stored ones after it, then (when that run is the live one) those that arrive, over a WebSocket opened again after a cut; without it only those that arrive. A kind this GDS does not have is not asked for. Returns the function that ends it |
-| `gds.records.query(query)`, `gds.records.latest(kind)` | One page of history; the current state per identifier or entity |
-| `gds.dictionary`, `gds.types` | The dictionary of the run shown and its type lookup |
-| `gds.run` | `{ number, started, live, replay }`: the run shown, when it started (with the number, what tells it from a run of another database), whether it is the live one, and whether the GDS only serves a database (`--replay`) and so has no live run |
-| `gds.status` | The status of the GDS, refreshed every second, with `subscribe(callback)`; a callback that throws is logged in the console and the others are still called |
-| `gds.clock.now()` | The time of the GDS in milliseconds, for what is compared with a ground time: the clock of the browser, corrected by the difference measured from the `/status` answers, about every second |
-| `gds.format` | Shared formatting: times, identifiers, values, ages, the table filter |
-| `gds.settings` | Values kept by the browser across reloads; `set` answers whether the value was kept (not in private mode, nor when the browser has no room left) |
-| `gds.tabs`, `gds.version` | The tabs registered; the answer of `/api/v1/version` |
+| `gk.api.get(path)`, `gk.api.post(path, body, query)` | Calls of `/api/v1`, each naming the live run the page knows; a refusal is thrown with the message of the API (`code` and `status` on the error). `body` is sent as JSON, or as it is when it is bytes (`Blob`, `File`, `ArrayBuffer`, typed array); `query` is an optional object of address parameters. A post to `/commands` is given `deadline=5`, the wait of the page, unless `query` names one |
+| `gk.records.follow(query, callback)` | The records of the run shown, in arrays: with `afterSeq` the stored ones after it, then (when that run is the live one) those that arrive, over a WebSocket opened again after a cut; without it only those that arrive. A kind this GDS does not have is not asked for. Returns the function that ends it |
+| `gk.records.query(query)`, `gk.records.latest(kind)` | One page of history; the current state per identifier or entity |
+| `gk.dictionary`, `gk.types` | The dictionary of the run shown and its type lookup |
+| `gk.run` | `{ number, started, live, replay }`: the run shown, when it started (with the number, what tells it from a run of another database), whether it is the live one, and whether the GDS only serves a database (`--replay`) and so has no live run |
+| `gk.status` | The status of the GDS, refreshed every second, with `subscribe(callback)`; a callback that throws is logged in the console and the others are still called |
+| `gk.clock.now()` | The time of the GDS in milliseconds, for what is compared with a ground time: the clock of the browser, corrected by the difference measured from the `/status` answers, about every second |
+| `gk.format` | Shared formatting: times, identifiers, values, ages, the table filter |
+| `gk.settings` | Values kept by the browser across reloads; `set` answers whether the value was kept (not in private mode, nor when the browser has no room left) |
+| `gk.tabs`, `gk.version` | The tabs registered; the answer of `/api/v1/version` |
 
-`<gds-table>` (`crates/groundkit-shell/ui/table.js`) is the one table of every tab: filter, sort, pages, follow,
+`<gk-table>` (`crates/groundkit-shell/ui/table.js`) is the one table of every tab: filter, sort, pages, follow,
 column choice and CSV export. The shared style sheet (`shell.css`) defines the colours as variables for the
 light and the dark theme; a tab uses the variables and no colour of its own.
 
-A Dashboard widget is a custom element named `gds-widget-<type>`; the Dashboard creates whatever element the
+A Dashboard widget is a custom element named `gk-widget-<type>`; the Dashboard creates whatever element the
 definition names and shows a placeholder for a name nothing defines ([dashboard.md](dashboard.md)).
 
 Values are placed in the page as text. The HTML-injection helpers of Lit (`unsafeHTML` and its relatives) are

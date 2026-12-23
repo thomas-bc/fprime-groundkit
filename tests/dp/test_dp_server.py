@@ -148,7 +148,7 @@ def test_a_product_of_a_stored_run_is_decoded_before_the_live_run_indexed_it(gro
     watched, product = os.path.join(cwd, "watched"), sha256(WHOLE.read_bytes())
     os.makedirs(watched)
     shutil.copy(WHOLE, f"{watched}/whole.fdp")
-    options = ("--database", f"{cwd}/gds.db", "--data-products-dir", watched, "--data-products-settle-ms")
+    options = ("--database", f"{cwd}/gk-run.db", "--data-products-dir", watched, "--data-products-settle-ms")
     first = Gds(groundkit_bin, cwd, *options, "300", dictionary=DATA / "dictionary_ref.json")
     try:
         wait_for("the product", lambda: product in products(first))

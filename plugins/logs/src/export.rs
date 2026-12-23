@@ -97,7 +97,7 @@ pub async fn export(storage: &dyn Storage, run: u32, dir: &Path) -> Result<[u64;
 pub(crate) fn after_stop() -> AfterStop {
     AfterStop {
         failed: "event.log, channel.log and command.log are not written, \
-                 `fprime-gk export-logs --database <gds.db of the run>` writes them",
+                 `fprime-gk export-logs --database <gk-run.db of the run>` writes them",
         run: std::sync::Arc::new(|stopped| {
             Box::pin(async move { export(&*stopped.storage, stopped.run.run, &stopped.run_dir).await.map(drop) })
         }),
@@ -143,7 +143,7 @@ impl Subcommand for ExportLogs {
             (Some(output), _) => output.clone(),
             (None, Some(beside)) if beside != Path::new("") => beside.to_path_buf(),
             (None, Some(_)) => PathBuf::from("."),
-            (None, None) => return Err(Error::Config("export-logs needs --database <gds.db> or --output".into())),
+            (None, None) => return Err(Error::Config("export-logs needs --database <gk-run.db> or --output".into())),
         };
         let (storage, last) = (env.storage)()?;
         let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().map_err(Error::Io)?;
@@ -213,6 +213,6 @@ mod tests {
     fn a_command_that_was_not_sent_and_a_record_of_another_kind_have_no_line() {
         let refused = json!({"name": "a.b.DO", "args": {}, "outcome": "link_down"});
         assert_eq!(csv_line(&record("fprime.command", 18, false, refused)), None);
-        assert_eq!(csv_line(&record("gds.status", 0, false, json!({"name": "x"}))), None);
+        assert_eq!(csv_line(&record("gk.status", 0, false, json!({"name": "x"}))), None);
     }
 }

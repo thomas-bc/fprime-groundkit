@@ -97,7 +97,7 @@ class Fake:
                     fake.stream_refusals += 1
                     self.answer({"error": {"code": "x", "message": "no stream here"}}, 404)
                 elif path == "/version":
-                    self.answer({"api": 1, "gds": "fake", "dictionary": fake.version, "plugins": []})
+                    self.answer({"api": 1, "gk": "fake", "dictionary": fake.version, "plugins": []})
                 elif path == "/dictionary":
                     self.answer(fake.dictionary)
                 elif path == "/kinds":

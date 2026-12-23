@@ -51,12 +51,12 @@ class ChannelsTab extends LitElement {
 
   connectedCallback() {
     super.connectedCallback();
-    const dictionary = this.gds.dictionary;
+    const dictionary = this.gk.dictionary;
     this.definitions = (dictionary.telemetryChannels || []).slice().sort((a, b) => a.id - b.id);
     // What the browser keeps is taken as a view only when it is a list of names.
-    const stored = this.gds.settings.get("channels.view", []);
+    const stored = this.gk.settings.get("channels.view", []);
     this.view = Array.isArray(stored) && stored.every((name) => typeof name === "string") ? stored : [];
-    const format = this.gds.format;
+    const format = this.gk.format;
     // A row is a channel `d` with its latest sample `r`, if it has one.
     this.columns = [
       { key: "time", title: "Last Sample Time", class: "nowrap mono", text: ({ r }) => (r ? format.flightTime(r.flight_time) : "") },
@@ -64,14 +64,14 @@ class ChannelsTab extends LitElement {
       // How long ago the GDS received the sample shown: a channel that stopped arriving grows old.
       // An old sample is marked, in the live run: in a stored run every sample is old.
       { key: "age", title: "Age", class: "nowrap mono", text: ({ r }) => (r ? format.age(r.ground_time) : ""),
-        cell: ({ r }) => (!r ? "" : this.gds.run.live && stale(r, this.gds.clock.now())
+        cell: ({ r }) => (!r ? "" : this.gk.run.live && stale(r, this.gk.clock.now())
           ? html`<span class="stale" title="No sample of this channel for more than a minute">${format.age(r.ground_time)} · stale</span>`
           : format.age(r.ground_time)),
         rank: ({ r }) => (r ? -Date.parse(r.ground_time) : -Infinity) },
       { key: "id", title: "Channel Id", class: "nowrap mono", text: ({ d }) => format.hexId(d.id) },
       { key: "name", title: "Channel Name", class: "nowrap", text: ({ d }) => d.name },
       { key: "value", title: "Channel Value", text: (row) => format.value(this.shown(row)),
-        cell: (row) => html`<gds-value .value=${this.shown(row)}></gds-value>` },
+        cell: (row) => html`<gk-value .value=${this.shown(row)}></gk-value>` },
     ];
     this.packets = (dictionary.telemetryPacketSets || [])
       .flatMap((set) => (set.members || []).map((p) => ({ name: `${set.name}.${p.name}`, id: p.id, members: new Set(p.members) })));
@@ -96,20 +96,20 @@ class ChannelsTab extends LitElement {
     // Without the latest values it starts at the present.
     let after;
     try {
-      const latest = (await this.gds.records.latest(KIND)).records;
+      const latest = (await this.gk.records.latest(KIND)).records;
       accept(latest);
       after = latest.reduce((max, r) => (BigInt(r.seq) > max ? BigInt(r.seq) : max), 0n).toString();
     } catch (error) {
       this.error = `The latest values could not be read (${error.message}): only samples received from now on are shown. Load the page again to read them.`;
     }
     if (!this.isConnected) return;
-    this.stop = this.gds.records.follow({ kinds: [KIND], afterSeq: after }, accept);
+    this.stop = this.gk.records.follow({ kinds: [KIND], afterSeq: after }, accept);
     if (!this.error) this.dataset.history = "loaded";
   }
 
   setView(names) {
     this.view = names;
-    this.gds.settings.set("channels.view", names);
+    this.gk.settings.set("channels.view", names);
   }
 
   disconnectedCallback() {
@@ -128,7 +128,7 @@ class ChannelsTab extends LitElement {
 
   // The column of "Edit View": a box per channel, and one in the header for every channel listed.
   boxes() {
-    const listed = () => this.querySelector("gds-table").view.map(({ d }) => d.name);
+    const listed = () => this.querySelector("gk-table").view.map(({ d }) => d.name);
     return {
       key: "view", fixed: true,
       title: html`<input type="checkbox" id="view-all" aria-label="Every channel listed in the view" .checked=${this.view.length === this.definitions.length}
@@ -142,11 +142,11 @@ class ChannelsTab extends LitElement {
 
   edit(on) {
     this.editing = on;
-    this.querySelector("gds-table").text = "";
+    this.querySelector("gk-table").text = "";
   }
 
   render() {
-    const format = this.gds.format;
+    const format = this.gk.format;
     const packet = this.packets.find((p) => p.name === this.packet);
     const components = [...new Set(this.definitions.map((d) => format.component(d.name)))].sort();
     const rows = this.definitions.filter((d) => {
@@ -161,7 +161,7 @@ class ChannelsTab extends LitElement {
     return html`
       <h2>Channels</h2>
       ${this.error ? html`<p id="channels-error" class="error-text" role="alert">${this.error}</p>` : ""}
-      <gds-table id="channels-table" name="channels" .columns=${this.editing ? [this.boxes(), ...this.columns] : this.columns} .rows=${rows}
+      <gk-table id="channels-table" name="channels" .columns=${this.editing ? [this.boxes(), ...this.columns] : this.columns} .rows=${rows}
         .rowClass=${({ d, r }) => { const limit = r ? beyond(d.limits, r.body.value) : ""; return limit ? `limit-${limit}` : ""; }}
         .rowId=${({ r }) => (r ? r.seq : "")}
         .controls=${html`
@@ -193,7 +193,7 @@ class ChannelsTab extends LitElement {
               href=${"data:text/plain;charset=utf-8," + encodeURIComponent(this.view.join("\n"))}>Save</a>
             <button class="action" id="view-done" @click=${() => this.edit(false)}>Done</button>`
           : html`<button id="view-edit" @click=${() => this.edit(true)}>Edit View</button>`}
-          <button id="channels-clear" title="Empty the table; the GDS keeps its records" @click=${() => { this.latest.clear(); this.version += 1; }}>Clear All</button>`}></gds-table>`;
+          <button id="channels-clear" title="Empty the table; the GDS keeps its records" @click=${() => { this.latest.clear(); this.version += 1; }}>Clear All</button>`}></gk-table>`;
   }
 }
 customElements.define("channels-tab", ChannelsTab);

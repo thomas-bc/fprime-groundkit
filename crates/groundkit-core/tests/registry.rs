@@ -92,7 +92,7 @@ fn duplicate_registrations_fail_naming_both_plugins() {
         assert!(message.contains("plugin \"first\" and plugin \"second\""), "{message}");
     }
     // The core's own kinds are protected the same way.
-    let core_kind: Register = |r| r.add_kind(KindSpec::new("gds.plugin_fault", ""));
+    let core_kind: Register = |r| r.add_kind(KindSpec::new("gk.plugin_fault", ""));
     let message = conflict(P("first", nothing), P("second", core_kind));
     assert!(message.contains("plugin \"core\" and plugin \"second\""), "{message}");
     assert!(conflict(P("same", nothing), P("same", nothing)).starts_with("plugin \"same\""));
@@ -244,7 +244,7 @@ fn a_plugin_takes_neither_a_route_of_the_core_nor_a_prefix_that_is_not_one_segme
 
 #[test]
 fn a_plugin_declares_no_kind_in_the_namespaces_of_the_core() {
-    for kind in ["gds.mine", "raw.mine"] {
+    for kind in ["gk.mine", "raw.mine"] {
         let refused = Registry::new().register(&Asks("things", kind)).unwrap_err().to_string();
         assert!(refused.contains("namespace") && refused.contains("\"p\""), "{refused}");
     }

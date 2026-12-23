@@ -49,7 +49,7 @@ def served(gds):
 
 
 def test_kill_restart_changed_dictionary_and_replay(groundkit_bin, ref_bin, dictionary, out):
-    database, link = f"{out}/gds.db", free_port()
+    database, link = f"{out}/gk-run.db", free_port()
 
     def run(described=dictionary):
         """`fprime-gk run` on the database, with a Ref connected: stopped with `stop_both`."""
@@ -181,7 +181,7 @@ def test_kill_restart_changed_dictionary_and_replay(groundkit_bin, ref_bin, dict
         with open(database, "rb") as file:
             return hashlib.sha256(file.read()).hexdigest()
     before, files = digest(), sorted(os.listdir(out))
-    assert "gds.db-wal" not in files, "the write-ahead log remains after a GDS that was stopped properly"
+    assert "gk-run.db-wal" not in files, "the write-ahead log remains after a GDS that was stopped properly"
     for options in (["--read-only", "--database", database], ["--replay", database]):
         served(Gds(groundkit_bin, out, *options))
     gds = Gds(groundkit_bin, out, "--replay", database)
@@ -203,14 +203,14 @@ def test_kill_restart_changed_dictionary_and_replay(groundkit_bin, ref_bin, dict
         gds.stop()
     assert digest() == before, "the database changed while it was open read-only"
     # The two files with which SQLite follows a GDS that starts on the database; the log is empty.
-    assert sorted(set(os.listdir(out)) - {"gds.db-shm", "gds.db-wal"}) == files, "files were created beside the database"
+    assert sorted(set(os.listdir(out)) - {"gk-run.db-shm", "gk-run.db-wal"}) == files, "files were created beside the database"
     assert os.path.getsize(f"{database}-wal") == 0, "a replay wrote to the write-ahead log"
 
 
 def test_a_gds_that_only_reads_a_database_refuses_to_switch_the_link(groundkit_bin, dictionary, out):
     """`POST /link` answered `{"enabled": true}` and enabled nothing: there is no link to switch."""
     gds = Gds(groundkit_bin, out, dictionary=dictionary)
-    database = f"{gds.run_dir()}/gds.db"
+    database = f"{gds.run_dir()}/gk-run.db"
     gds.stop()
     for options in (["--read-only", "--database", database], ["--replay", database]):
         gds = Gds(groundkit_bin, out, *options)
@@ -230,7 +230,7 @@ def test_a_gds_that_only_reads_a_database_refuses_to_switch_the_link(groundkit_b
 
 
 def test_a_replay_lists_the_files_of_its_run_and_transfers_none(groundkit_bin, dictionary, out):
-    """A run directory replayed from its `gds.db`: the files the run downlinked are listed and served from
+    """A run directory replayed from its `gk-run.db`: the files the run downlinked are listed and served from
     `files/downlink` beside it; an upload and the queue are refused as a replay, and nothing is written."""
     gds = Gds(groundkit_bin, out, dictionary=dictionary)
     run = gds.run_dir()
@@ -244,9 +244,9 @@ def test_a_replay_lists_the_files_of_its_run_and_transfers_none(groundkit_bin, d
     def tree():
         # Without the two files with which SQLite follows a GDS that starts on the database.
         return sorted(os.path.join(at, name) for at, _, names in os.walk(run) for name in names
-                      if name not in ("gds.db-shm", "gds.db-wal"))
+                      if name not in ("gk-run.db-shm", "gk-run.db-wal"))
     before = tree()
-    gds = Gds(groundkit_bin, out, "--replay", f"{run}/gds.db")
+    gds = Gds(groundkit_bin, out, "--replay", f"{run}/gk-run.db")
     try:
         assert gds.client.get("files/downlink")["files"] == [{"name": "kept.bin", "size": 10}]
         assert gds.client.download("kept.bin") == b"downlinked"

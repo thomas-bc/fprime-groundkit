@@ -22,7 +22,7 @@ def test_each_tab_loads_and_the_header_reports_the_gds_and_the_link(page, gds):
         assert page.locator(".error-panel").count() == 0
         page.screenshot(path=f"{gds.out}/{title.lower().replace(' ', '-')}.png")
     expect(page.locator("#link-state")).to_contain_text("connected")
-    expect(page.locator("#gds-state")).to_contain_text("running")
+    expect(page.locator("#gk-state")).to_contain_text("running")
 
 
 def test_the_keyboard_goes_through_the_header_in_the_order_it_is_seen(page, gds):
@@ -122,8 +122,8 @@ def test_a_status_subscriber_that_throws_does_not_keep_the_status_from_the_other
         const { gds } = await import('/ui/shell.js');
         window.told = 0;
         let first = true;
-        gds.status.subscribe(() => { if (first) first = false; else throw new Error('a subscriber that fails'); });
-        gds.status.subscribe(() => { window.told += 1; }); }""")
+        gk.status.subscribe(() => { if (first) first = false; else throw new Error('a subscriber that fails'); });
+        gk.status.subscribe(() => { window.told += 1; }); }""")
     # Once when it subscribed, then at each status read: the page reads it every second.
     page.wait_for_function("() => window.told >= 3")
     assert problems and all("a subscriber that fails" in problem for problem in problems), problems

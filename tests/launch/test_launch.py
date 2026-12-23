@@ -55,11 +55,11 @@ def test_one_command_starts_and_stops_the_gds_and_the_application(groundkit_bin,
             assert file.read() == CONTENT
         # The application runs where the GDS was started and keeps its own files there (DpCat).
         assert set(os.listdir(out)) == {"down-source.bin", "fprime-gk.log", "logs", "DpCat"}
-        assert {"app.log", "files", "gds.db", "raw.log"} <= set(os.listdir(run))
+        assert {"app.log", "files", "gk-run.db", "raw.log"} <= set(os.listdir(run))
 
         storage = gds.client.status()["storage"]
         assert storage["state"] == "ok" and storage["unstored"] == 0 and storage["gap"] is None, storage
-        assert storage["size_bytes"] >= os.path.getsize(f"{run}/gds.db") > 0 and storage["free_bytes"] > 0, storage
+        assert storage["size_bytes"] >= os.path.getsize(f"{run}/gk-run.db") > 0 and storage["free_bytes"] > 0, storage
         assert storage["low_space"] is False, storage
         assert gds.client.status()["application"] == {"state": "running", "exit_code": None, "signal": None}
 
@@ -96,7 +96,7 @@ def test_a_signal_that_ends_the_gds_stops_the_application(groundkit_bin, ref_bin
         assert gds.process.wait(timeout=10) == 0
         wait_for("the end of the application", lambda: not applications(), 5)
         # The run is closed: the database needs no write-ahead log.
-        assert "gds.db-wal" not in os.listdir(gds.run_dir())
+        assert "gk-run.db-wal" not in os.listdir(gds.run_dir())
     finally:
         gds.stop()
         for pid in applications():

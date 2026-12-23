@@ -25,7 +25,7 @@ def test_a_sample_older_than_a_minute_is_marked_stale_in_its_age_cell(page):
     age = page.locator(f"#channels-table tr:has(td[data-col=name]:text-is('{COUNTER}')) td[data-col=age] .stale")
     assert age.count() == 0
     # Two minutes later by both clocks: the page is kept from measuring the difference between them again.
-    page.evaluate("() => { window.gds.clock.measure = () => {}; window.realNow = Date.now; Date.now = () => window.realNow() + 120000; }")
+    page.evaluate("() => { window.gk.clock.measure = () => {}; window.realNow = Date.now; Date.now = () => window.realNow() + 120000; }")
     expect(age).to_have_count(1)
     expect(age).to_contain_text("· stale")
     page.evaluate("() => { Date.now = window.realNow; }")
@@ -43,10 +43,10 @@ def test_the_age_is_counted_with_the_clock_of_the_gds_not_the_one_of_the_browser
         shown(page)
         expect(age).to_have_text(re.compile(r"^[1-5]?\d s$"))
         # The difference is known to the second: the GDS gives its time in whole seconds.
-        assert abs(page.evaluate("() => window.gds.clock.offset") + minutes * 60000) < 2000
+        assert abs(page.evaluate("() => window.gk.clock.offset") + minutes * 60000) < 2000
         # The clock of the browser is set while the page is open: the difference is measured again.
         page.evaluate(f"() => {{ Date.now = () => window.realNow() + {minutes * 60000 + 120000}; }}")
-        page.wait_for_function(f"() => Math.abs(window.gds.clock.offset + {minutes * 60000 + 120000}) < 2000")
+        page.wait_for_function(f"() => Math.abs(window.gk.clock.offset + {minutes * 60000 + 120000}) < 2000")
         expect(age).to_have_text(re.compile(r"^[1-5]?\d s$"))
 
 
@@ -133,7 +133,7 @@ def test_a_view_loaded_from_a_file_holds_its_names_and_an_empty_file_is_no_view(
     page.click("#view-edit")
     for text, view in ((f"{COUNTER}\n", [COUNTER]), ("\n", [])):
         page.locator("#view-load").set_input_files({"name": "current-view.txt", "mimeType": "text/plain", "buffer": text.encode()})
-        page.wait_for_function("(view) => localStorage.getItem('gds.channels.view') === view", arg=json.dumps(view, separators=(",", ":")))
+        page.wait_for_function("(view) => localStorage.getItem('gk.channels.view') === view", arg=json.dumps(view, separators=(",", ":")))
     page.click("#view-done")
     page.wait_for_function(f"() => document.querySelectorAll('#channels-table tbody tr').length >= {every}")
 
@@ -143,7 +143,7 @@ def test_a_stored_view_that_is_not_a_list_of_names_is_no_view(page):
     shown(page)
     every = page.locator("#channels-table tbody tr").count()
     for stored in ("5", "[5]", '{"0":"a"}'):
-        page.evaluate("(stored) => localStorage.setItem('gds.channels.view', stored)", stored)
+        page.evaluate("(stored) => localStorage.setItem('gk.channels.view', stored)", stored)
         page.reload()
         page.wait_for_selector("body[data-ready=true]")
         shown(page)

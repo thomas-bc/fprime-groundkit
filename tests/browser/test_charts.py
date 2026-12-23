@@ -74,7 +74,7 @@ def test_a_chart_plots_from_the_first_sample_after_it_was_chosen_and_changes_siz
 def test_the_present_of_a_chart_is_the_one_of_the_gds_not_the_one_of_the_browser(page, charts, gds):
     """With the browser 10 minutes ahead, the minute shown ended 10 minutes after the newest sample: an empty chart."""
     page.evaluate("() => { const real = Date.now.bind(Date); Date.now = () => real() + 600000; }")
-    page.wait_for_function("() => Math.abs(window.gds.clock.offset + 600000) < 2000")
+    page.wait_for_function("() => Math.abs(window.gk.clock.offset + 600000) < 2000")
     known = len(samples(gds, COUNTER))
     charts.locator(".chart-channel").first.select_option(COUNTER)
     canvas = charts.locator("canvas")
@@ -98,9 +98,9 @@ def test_a_flight_time_that_is_not_the_time_of_day_is_plotted_up_to_its_newest_s
     note = charts.locator(".chart-apart")
     expect(note).to_have_count(0)
     accept = """([name, base, seconds]) => {
-        const at = seconds === null ? gds.clock.now() / 1000 : seconds < 0 ? gds.clock.now() / 1000 + seconds : seconds;
+        const at = seconds === null ? gk.clock.now() / 1000 : seconds < 0 ? gk.clock.now() / 1000 + seconds : seconds;
         document.querySelector("charts-tab").accept({
-            kind: "fprime.channel", seq: "1", ground_time: new Date(gds.clock.now()).toISOString(),
+            kind: "fprime.channel", seq: "1", ground_time: new Date(gk.clock.now()).toISOString(),
             flight_time: { base, context: 0, seconds: Math.floor(at), microseconds: 0 }, body: { name, value: 5 } });
         return { ...document.querySelector("charts-tab canvas").dataset }; }"""
     drawn = page.evaluate(accept, [COUNTER, 1, 100])
@@ -126,14 +126,14 @@ def test_a_flight_time_that_is_not_the_time_of_day_is_plotted_up_to_its_newest_s
     expect(canvas).to_have_count(2)
     charts.locator("#chart-lock").click()
     # The clock moves on at each reading here, as it may between the two charts; each chart is moved in turn.
-    views = page.evaluate("""() => { const tab = document.querySelector("charts-tab"), clock = gds.clock.now;
-        let tick = clock.call(gds.clock);
-        gds.clock.now = () => tick++;
+    views = page.evaluate("""() => { const tab = document.querySelector("charts-tab"), clock = gk.clock.now;
+        let tick = clock.call(gk.clock);
+        gk.clock.now = () => tick++;
         const views = [3760000, 0].flatMap((newest, leader) => {
             const now = newest || tick;
             tab.view(tab.charts[leader], { x: [now - 30000, now - 10000] });
             return [...tab.querySelectorAll("canvas")].map((c) => [c.dataset.from - c.dataset.now, c.dataset.to - c.dataset.now]); });
-        gds.clock.now = clock;
+        gk.clock.now = clock;
         return views; }""")
     assert all(abs(low + 30000) < 1 and abs(high + 10000) < 1 for low, high in views) and len(views) == 4, views
     charts.locator(".chart-reset").first.click()
@@ -143,11 +143,11 @@ def test_a_flight_time_that_is_not_the_time_of_day_is_plotted_up_to_its_newest_s
     wait_for("the first chart drawn again, on its first view", lambda: canvas.get_attribute("data-zoomed") == "false")
     # The time of day of a clock that is two hours late is no nearer to the present of the GDS.
     drawn = page.evaluate(accept, [COUNTER, 2, -7200])
-    assert drawn["points"] == "1" and float(drawn["to"]) == float(drawn["now"]) < float(page.evaluate("gds.clock.now()")) - 7000000, drawn
+    assert drawn["points"] == "1" and float(drawn["to"]) == float(drawn["now"]) < float(page.evaluate("gk.clock.now()")) - 7000000, drawn
     expect(note).to_have_count(1)
     # A sample of the present: the chart ends at the clock of the GDS, as before, and the line leaves.
     drawn = page.evaluate(accept, [COUNTER, 2, None])
-    assert drawn["points"] == "1" and abs(float(drawn["to"]) - float(page.evaluate("gds.clock.now()"))) < 10000, drawn
+    assert drawn["points"] == "1" and abs(float(drawn["to"]) - float(page.evaluate("gk.clock.now()"))) < 10000, drawn
     expect(note).to_have_count(0)
 
 
@@ -161,7 +161,7 @@ def test_a_flight_clock_that_steps_back_starts_the_series_again(page, charts, gd
     page.evaluate('() => { const tab = document.querySelector("charts-tab"); tab.stop(); tab.stop = () => {}; }')
     accept = """([name, seconds, value]) => {
         document.querySelector("charts-tab").accept({
-            kind: "fprime.channel", seq: "1", ground_time: new Date(gds.clock.now()).toISOString(),
+            kind: "fprime.channel", seq: "1", ground_time: new Date(gk.clock.now()).toISOString(),
             flight_time: { base: 1, context: 0, seconds, microseconds: 0 }, body: { name, value } });
         const chart = Chart.getChart(document.querySelector("charts-tab canvas"));
         return { ...document.querySelector("charts-tab canvas").dataset, values: chart.data.datasets[0].data.map((p) => p.y) }; }"""

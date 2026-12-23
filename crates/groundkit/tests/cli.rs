@@ -94,7 +94,7 @@ fn check_prints_what_would_start_and_command_line_wins_over_the_file() {
         "framing: ccsds-tm-tc > ccsds-space-packet",
         "server: http://127.0.0.1:2",
         "--comm-tcp-address = 10.0.0.1:7",
-        "record kinds: raw.discarded, gds.decode_error, gds.unknown_packet, gds.plugin_fault, gds.storage_gap, gds.status, gds.storage_recovered",
+        "record kinds: raw.discarded, gk.decode_error, gk.unknown_packet, gk.plugin_fault, gk.storage_gap, gk.status, gk.storage_recovered",
     ] {
         assert!(stdout.contains(line), "missing \"{line}\" in:\n{stdout}");
     }
@@ -195,9 +195,9 @@ fn check_refuses_the_application_the_database_and_the_logs_run_refuses() {
         (&["--app", "Ref"], "--app Ref: No such file or directory"),
         (&["--database", ""], ": No such file or directory"),
         (&["--database", "."], ".: Is a directory"),
-        (&["--database", "missing/gds.db"], "missing/gds.db: No such file or directory"),
-        (&["--database", "data/gds.db"], "data/gds.db: Not a directory"),
-        (&["--database", "closed/gds.db"], "closed/gds.db: Permission denied"),
+        (&["--database", "missing/gk-run.db"], "missing/gk-run.db: No such file or directory"),
+        (&["--database", "data/gk-run.db"], "data/gk-run.db: Not a directory"),
+        (&["--database", "closed/gk-run.db"], "closed/gk-run.db: Permission denied"),
         (&["--logs", "data"], "data: File exists"),
         (&["--logs", "data/logs"], "data/logs: Not a directory"),
         (&["--logs", "closed/logs"], "closed/logs: Permission denied"),

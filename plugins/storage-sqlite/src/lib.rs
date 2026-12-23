@@ -39,7 +39,7 @@ CREATE TABLE IF NOT EXISTS dictionaries (hash TEXT PRIMARY KEY, json BLOB NOT NU
 CREATE TABLE IF NOT EXISTS runs (
     run INTEGER PRIMARY KEY,
     started INTEGER NOT NULL,
-    gds_version TEXT NOT NULL,
+    gk_version TEXT NOT NULL,
     dictionary_version TEXT NOT NULL,
     dictionary_hash TEXT NOT NULL,
     plugins TEXT NOT NULL,
@@ -182,11 +182,11 @@ fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// The file of the database: the one given, or `gds.db` in the run's log directory (STO-3).
+/// The file of the database: the one given, or `gk-run.db` in the run's log directory (STO-3).
 fn database_path(cfg: &StorageConfig) -> Result<PathBuf> {
     match (&cfg.database, &cfg.run_dir) {
         (Some(path), _) => Ok(path.clone()),
-        (None, Some(dir)) => Ok(dir.join("gds.db")),
+        (None, Some(dir)) => Ok(dir.join("gk-run.db")),
         (None, None) => Err(Error::Config("storage sqlite needs a database file or a log directory".into())),
     }
 }
@@ -300,7 +300,7 @@ fn run_from(row: &rusqlite::Row<'_>) -> rusqlite::Result<RunInfo> {
     Ok(RunInfo {
         run: row.get(0)?,
         started: Timestamp(row.get(1)?),
-        gds_version: row.get(2)?,
+        gk_version: row.get(2)?,
         dictionary_version: row.get(3)?,
         dictionary_hash: row.get(4)?,
         plugins: serde_json::from_str(&plugins).unwrap_or_default(),
@@ -309,7 +309,7 @@ fn run_from(row: &rusqlite::Row<'_>) -> rusqlite::Result<RunInfo> {
     })
 }
 
-const RUN_COLUMNS: &str = "run, started, gds_version, dictionary_version, dictionary_hash, plugins, first_seq";
+const RUN_COLUMNS: &str = "run, started, gk_version, dictionary_version, dictionary_hash, plugins, first_seq";
 
 fn read_runs(conn: &Connection) -> Result<Vec<RunInfo>> {
     let reserved = meta(conn, "reserved_seq")?.unwrap_or(0) as u64;
@@ -438,7 +438,7 @@ impl Open {
         let info = RunInfo {
             run,
             started: Timestamp::now(),
-            gds_version: cfg.gds_version.clone(),
+            gk_version: cfg.gk_version.clone(),
             dictionary_version: cfg.dictionary_version.clone(),
             plugins: cfg.plugins.clone(),
             first_seq,
@@ -455,7 +455,7 @@ impl Open {
             params![
                 run,
                 info.started.0,
-                info.gds_version,
+                info.gk_version,
                 info.dictionary_version,
                 info.dictionary_hash,
                 serde_json::to_string(&info.plugins).unwrap_or_default(),
@@ -1030,7 +1030,7 @@ mod tests {
     use super::*;
 
     fn opened(dir: &tempfile::TempDir) -> (PathBuf, Open) {
-        let path = dir.path().join("gds.db");
+        let path = dir.path().join("gk-run.db");
         let cfg = StorageConfig { database: Some(path.clone()), ..Default::default() };
         (path, Open::writable(&cfg).unwrap().0)
     }
@@ -1039,7 +1039,7 @@ mod tests {
     #[test]
     fn close_ends_a_query_that_is_still_running() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("gds.db");
+        let path = dir.path().join("gk-run.db");
         let runtime = tokio::runtime::Runtime::new().unwrap();
         let outcome = runtime.block_on(async {
             let storage = Arc::new(SqliteStorage::default());
@@ -1069,7 +1069,7 @@ mod tests {
         });
         // Not `drop`, which would wait for a query that was not ended.
         runtime.shutdown_background();
-        assert_eq!(outcome, (true, Some(true), vec![std::ffi::OsString::from("gds.db")]));
+        assert_eq!(outcome, (true, Some(true), vec![std::ffi::OsString::from("gk-run.db")]));
     }
 
     #[test]
@@ -1094,7 +1094,7 @@ mod tests {
         let (path, open) = opened(&dir);
         drop(open);
         let before = std::fs::read(&path).unwrap();
-        let backup = dir.path().join("gds.db.bak");
+        let backup = dir.path().join("gk-run.db.bak");
         let mut conn = Connection::open(&path).unwrap();
         let version = |conn: &Connection| meta(conn, "schema_version").unwrap();
 
@@ -1105,7 +1105,7 @@ mod tests {
         // A step that fails leaves the database and its version as they were.
         let steps = ["ALTER TABLE runs ADD COLUMN note TEXT", "ALTER TABLE absent ADD COLUMN x"];
         let failed = migrate(&mut conn, &path, &steps).unwrap_err().to_string();
-        assert!(failed.contains("gds.db: migration failed"), "{failed}");
+        assert!(failed.contains("gk-run.db: migration failed"), "{failed}");
         assert_eq!(version(&conn), Some(1));
         assert!(conn.prepare("SELECT note FROM runs").is_err());
 

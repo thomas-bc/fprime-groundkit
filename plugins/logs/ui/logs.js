@@ -34,7 +34,7 @@ class LogsTab extends LitElement {
     if (this.listing) return;
     this.listing = true;
     try {
-      this.logs = await this.gds.api.get("/logs");
+      this.logs = await this.gk.api.get("/logs");
       this.problem = "";
       this.choose(this.logs.length ? this.logs[0].name : "");
     } catch (error) {
@@ -66,7 +66,7 @@ class LogsTab extends LitElement {
     this.reading = generation;
     try {
       for (;;) {
-        const page = await this.gds.api.get(`/logs/${encodeURIComponent(this.selected)}?after_seq=${this.after}&limit=5000`);
+        const page = await this.gk.api.get(`/logs/${encodeURIComponent(this.selected)}?after_seq=${this.after}&limit=5000`);
         if (generation !== this.generation) break;
         this.lines.push(...page.lines);
         if (this.lines.length > KEEP) this.lines.splice(0, this.lines.length - KEEP);
@@ -89,7 +89,7 @@ class LogsTab extends LitElement {
     const log = this.logs.find((l) => l.name === this.selected);
     return html`
       <h2>Logs</h2>
-      <gds-table id="logs-text" name="logs" latest="last" .columns=${COLUMNS} .rows=${this.lines} .version=${this.version}
+      <gk-table id="logs-text" name="logs" latest="last" .columns=${COLUMNS} .rows=${this.lines} .version=${this.version}
         .controls=${html`
           <label>Log
             <select id="logs-select" @change=${(e) => this.choose(e.target.value)}>
@@ -98,7 +98,7 @@ class LogsTab extends LitElement {
           </label>
           <a class="action secondary" id="logs-download" href=${`/api/v1/logs/${encodeURIComponent(this.selected)}?format=text`}
             download=${`${this.selected}.log`} title=${log ? log.description : ""}>Download</a>
-          <span class="error-text" role="alert">${this.problem}</span>`}></gds-table>`;
+          <span class="error-text" role="alert">${this.problem}</span>`}></gk-table>`;
   }
 }
 customElements.define("logs-tab", LogsTab);

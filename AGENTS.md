@@ -65,7 +65,7 @@ of a machine with 4 cores, after `setup`:
 ## Fixing a bug
 
 1. Reproduce it: the skill [gk-dev-reproduce](.agents/skills/gk-dev-reproduce/SKILL.md) starts `fprime-gk`
-   and `Ref` headless, or replays the `gds.db` of an issue. For a bad link:
+   and `Ref` headless, or replays the `gk-run.db` of an issue. For a bad link:
    [gk-dev-link](.agents/skills/gk-dev-link/SKILL.md). For the page:
    [gk-dev-page](.agents/skills/gk-dev-page/SKILL.md).
 2. Write the test that fails for the reason of the report, at the lowest level that shows it

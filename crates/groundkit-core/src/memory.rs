@@ -68,7 +68,7 @@ impl Storage for MemoryStorage {
         let run = RunInfo {
             run: 1,
             started: Timestamp::now(),
-            gds_version: cfg.gds_version.clone(),
+            gk_version: cfg.gk_version.clone(),
             dictionary_version: cfg.dictionary_version.clone(),
             plugins: cfg.plugins.clone(),
             first_seq: 1,

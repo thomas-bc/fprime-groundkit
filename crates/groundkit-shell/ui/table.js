@@ -1,4 +1,4 @@
-// <gds-table>: the one table of the page. Every tabular view gives it its rows and its
+// <gk-table>: the one table of the page. Every tabular view gives it its rows and its
 // columns and gets the text filter, the sorting, the paging, "follow latest", the column
 // chooser and the CSV export. Only the rows of the page shown are in the document, so a
 // table of hundreds of thousands of rows stays fast.
@@ -19,7 +19,7 @@
 //   latest    "first" or "last": where the newest rows are; gives the "Follow latest" switch
 //   plain     no toolbar: a short table that is only sorted
 import { LitElement, html, nothing } from "/ui/lit.js";
-import { gds } from "/ui/shell.js";
+import { gk } from "/ui/shell.js";
 
 const SIZES = [50, 200, 1000];
 const UNSHOWN = "(cannot be shown)";
@@ -77,8 +77,8 @@ class GdsTable extends LitElement {
   connectedCallback() {
     super.connectedCallback();
     // What the browser stored is used only when it is what the table stores.
-    const hidden = gds.settings.get(`${this.name}.hidden`, []);
-    const size = gds.settings.get(`${this.name}.rows`, 200);
+    const hidden = gk.settings.get(`${this.name}.hidden`, []);
+    const size = gk.settings.get(`${this.name}.rows`, 200);
     this.hidden = new Set(Array.isArray(hidden) ? hidden : []);
     this.size = SIZES.includes(size) ? size : 200;
   }
@@ -118,7 +118,7 @@ class GdsTable extends LitElement {
     // filtering and sorting what it holds again for each of them keeps the page busy.
     const arrived = !this.held && (changed.has("rows") || changed.has("version"));
     if (!cleared && !arrived && !["held", "text", "accept", "order", "columns"].some((name) => changed.has(name))) return;
-    const matches = gds.format.filter(this.text);
+    const matches = gk.format.filter(this.text);
     let view = this.held || this.rows;
     if (this.accept || this.text) {
       view = view.filter((row) => (!this.accept || this.accept(row)) && matches(this.texts(row).line));
@@ -167,7 +167,7 @@ class GdsTable extends LitElement {
     const hidden = new Set(this.hidden);
     if (on) hidden.delete(key); else hidden.add(key);
     this.hidden = hidden;
-    gds.settings.set(`${this.name}.hidden`, [...hidden]);
+    gk.settings.set(`${this.name}.hidden`, [...hidden]);
   }
 
   // The rows the filters keep, every page of them, in the columns shown.
@@ -220,7 +220,7 @@ class GdsTable extends LitElement {
         ${button("next", ">", Math.min(end, first + size), "The rows after")}${button("last", "Last", end, "The last rows")}
         <select id="${name}-rows" title="Rows on a page" @change=${(e) => {
           this.size = Number(e.target.value);
-          gds.settings.set(`${name}.rows`, this.size);
+          gk.settings.set(`${name}.rows`, this.size);
         }}>${SIZES.map((n) => html`<option value=${n} ?selected=${n === size}>${n} rows</option>`)}</select>
       </span>
       ${this.latest ? html`<button type="button" class="action ${this.following ? "" : "secondary"}" id="${name}-follow"
@@ -239,7 +239,7 @@ class GdsTable extends LitElement {
     const order = this.order;
     return html`
       ${this.plain ? nothing : this.toolbar(first, first + page.length)}
-      <table class="gds">
+      <table class="gk">
         <thead><tr>${columns.map((c) => (c.fixed ? html`<th data-col=${c.key}>${c.title}</th>`
           : html`<th class="sortable" data-col=${c.key} tabindex="0" title="Sort by this column"
             aria-sort=${order && order.key === c.key ? (order.ascending ? "ascending" : "descending") : "none"}
@@ -254,4 +254,4 @@ class GdsTable extends LitElement {
       ${page.length ? nothing : html`<div class="muted empty">No rows.</div>`}`;
   }
 }
-customElements.define("gds-table", GdsTable);
+customElements.define("gk-table", GdsTable);

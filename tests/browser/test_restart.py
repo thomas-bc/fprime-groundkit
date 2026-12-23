@@ -38,7 +38,7 @@ def test_a_page_open_across_a_restart_moves_to_the_new_live_run_and_a_stored_run
     expect(page.locator("#notice")).to_be_hidden()
     assert page.locator("#run-select option").all_text_contents()[0].strip() == "Run 1 (live)"
     gds.stop()
-    expect(page.locator("#gds-state .badge")).to_have_text("unreachable", timeout=10000)
+    expect(page.locator("#gk-state .badge")).to_have_text("unreachable", timeout=10000)
     gds.start()
     # Run 2 is the live one everywhere: the notice, the selector, the footer, the events, the command sent.
     expect(page.locator("#notice")).to_contain_text(re.compile(r"run 1, started [-0-9]{10} [:0-9]{8}, is over"), timeout=30000)
@@ -109,7 +109,7 @@ def test_a_page_that_shows_a_run_that_is_over_as_live_sends_no_command(page, gds
 
 
 def test_a_file_chosen_in_a_page_that_shows_a_run_that_is_over_as_live_is_not_queued(page, gds):
-    """The file goes through `gds.api` as a command does: with the run the page takes for the live one."""
+    """The file goes through `gk.api` as a command does: with the run the page takes for the live one."""
     seen = []
     page.on("request", lambda request: seen.append(request.headers.get("x-groundkit-run")) if "/files/uplink?" in request.url else None)
     live = gds.client.status()["run"]
@@ -133,7 +133,7 @@ def test_the_status_bar_names_the_last_record_and_shows_nothing_of_a_gds_that_is
     expect(bar).to_contain_text(re.compile(r"Storage\s+ok"))
     expect(bar).not_to_contain_text("Records")
     gds.stop()
-    expect(page.locator("#gds-state .badge")).to_have_text("unreachable", timeout=10000)
+    expect(page.locator("#gk-state .badge")).to_have_text("unreachable", timeout=10000)
     for label in ("Link peer", "Storage", "Run", "Last record", "Received", "Decode problems"):
         expect(bar).to_contain_text(re.compile(label + r"\s+unknown"))
     expect(bar).to_contain_text("Dictionary Version")
@@ -150,7 +150,7 @@ def test_a_sequence_being_written_is_still_there_after_a_restart(page, gds):
     page.fill("#sequence-name", "draft.seq")
     page.evaluate('(value) => document.querySelector("#sequence-editor .CodeMirror").CodeMirror.setValue(value)', text)
     gds.stop()
-    expect(page.locator("#gds-state .badge")).to_have_text("unreachable", timeout=10000)
+    expect(page.locator("#gk-state .badge")).to_have_text("unreachable", timeout=10000)
     gds.start()
     expect(page.locator("#notice")).to_contain_text("The GDS was restarted", timeout=30000)
     page.wait_for_selector("body[data-ready=true]")
@@ -175,13 +175,13 @@ def test_a_gds_that_does_not_answer_is_shown_so_and_a_command_pressed_meanwhile_
     before = len(flown(gds))
     os.kill(gds.process.pid, signal.SIGSTOP)
     try:
-        expect(page.locator("#gds-state .badge")).to_have_text("not answering", timeout=15000)
+        expect(page.locator("#gk-state .badge")).to_have_text("not answering", timeout=15000)
         expect(page.locator("#link-state .badge")).to_have_text("unknown")
         page.click("#command-send")
         expect(page.locator("#command-message")).to_contain_text("the GDS did not answer within 5 s; whether it was sent is not known", timeout=15000)
     finally:
         os.kill(gds.process.pid, signal.SIGCONT)
-    expect(page.locator("#gds-state .badge")).to_have_text("running", timeout=15000)
+    expect(page.locator("#gk-state .badge")).to_have_text("running", timeout=15000)
     expect(page.locator("#link-state .badge")).to_have_text("connected")
     # Whether the GDS sent it or not, the history of the page says what the GDS has.
     sent = len(flown(gds)) - before

@@ -5,7 +5,7 @@ export { html };
 
 // A tab that keeps `this.data` equal to one GET, refreshed when a record of `kind` arrives.
 export class FilesTab extends LitElement {
-  static properties = { gds: {}, data: { state: true }, error: { state: true }, readError: { state: true } };
+  static properties = { gk: {}, data: { state: true }, error: { state: true }, readError: { state: true } };
 
   createRenderRoot() { return this; }
 
@@ -13,7 +13,7 @@ export class FilesTab extends LitElement {
     super.connectedCallback();
     this.refresh();
     // Records tell when something changed; the route gives the whole state.
-    this.unsubscribe = this.gds.records.follow({ kinds: [this.kind] }, () => this.refresh());
+    this.unsubscribe = this.gk.records.follow({ kinds: [this.kind] }, () => this.refresh());
     this.timer = setInterval(() => this.refresh(), 2000);
   }
 
@@ -26,7 +26,7 @@ export class FilesTab extends LitElement {
   // `readError` is of the last read alone; `error` is of an action and stays until the next one.
   async refresh() {
     try {
-      this.data = await this.gds.api.get(this.path);
+      this.data = await this.gk.api.get(this.path);
       this.readError = "";
     } catch (e) {
       this.readError = e.message;

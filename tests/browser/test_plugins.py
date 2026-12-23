@@ -38,5 +38,5 @@ def test_a_widget_type_of_a_project_plugin_is_shown_with_the_options_of_the_defi
     show(page, "dashboard")
     page.locator("#dashboard-file").set_input_files({"name": "project.json", "mimeType": "application/json", "buffer": json.dumps(
         {"widgets": [{"type": "link-state", "label": "Radio"}]}).encode()})
-    expect(page.locator("gds-widget-link-state")).to_have_text("Radio: connected")
+    expect(page.locator("gk-widget-link-state")).to_have_text("Radio: connected")
     assert page.locator(".widget-problem").count() == 0

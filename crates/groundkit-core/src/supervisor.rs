@@ -11,7 +11,7 @@ pub(crate) fn panic_message(panic: &Box<dyn Any + Send>) -> String {
         .unwrap_or_else(|| "panic without a message".into())
 }
 
-/// Record a caught panic: a `gds.plugin_fault` record and the plugin's status (MNT-7).
+/// Record a caught panic: a `gk.plugin_fault` record and the plugin's status (MNT-7).
 pub async fn report_fault(records: &Records, status: &Status, plugin: &str, message: &str) {
     tracing::error!(plugin, message, "plugin fault");
     status.handle(plugin).set_fault(message);

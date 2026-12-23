@@ -47,7 +47,7 @@ pub async fn storage_conformance(make: impl Fn() -> Arc<dyn Storage>) {
 /// The suite for a storage that needs more than the defaults to open (a database file).
 pub async fn storage_conformance_with(make: impl Fn() -> Arc<dyn Storage>, base: StorageConfig) {
     let storage = make();
-    let cfg = StorageConfig { kinds: kinds(), gds_version: "1".into(), ..base };
+    let cfg = StorageConfig { kinds: kinds(), gk_version: "1".into(), ..base };
     let run = storage.open(&cfg).await.expect("open");
     assert!(run.first_seq >= 1, "sequence numbers start at 1 or above");
     assert_eq!(storage.runs().await.expect("runs"), vec![run.clone()]);
@@ -186,7 +186,7 @@ pub async fn storage_conformance_with(make: impl Fn() -> Arc<dyn Storage>, base:
 pub async fn persistence_conformance(make: impl Fn() -> Arc<dyn Storage>, base: StorageConfig) {
     let config = |dictionary: &str, hash: &str| StorageConfig {
         kinds: kinds(),
-        gds_version: "1".into(),
+        gk_version: "1".into(),
         dictionary_version: dictionary.into(),
         dictionary_json: format!("{{\"v\": \"{dictionary}\"}}").into_bytes(),
         dictionary_hash: hash.into(),

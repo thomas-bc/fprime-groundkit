@@ -95,7 +95,7 @@ def test_dev_gds_replays_a_database_and_page_shot_pictures_its_tabs(groundkit_bi
         after = gds.client.cursor()
         gds.send(NO_OP)
         gds.wait_for_event("OpCodeCompleted", after)
-        database = f"{gds.run_dir()}/gds.db"
+        database = f"{gds.run_dir()}/gk-run.db"
     finally:
         stop(ref)
         gds.stop()
@@ -119,7 +119,7 @@ def test_a_degraded_link_loses_and_corrupts_bytes_and_the_gds_keeps_decoding(gro
     gds.link_port = proxy.port
     ref = start_ref(ref_bin, gds)
     try:
-        wait_for("bytes the GDS could not decode", lambda: gds.records(["gds.decode_error", "raw.discarded"], limit=1), 120)
+        wait_for("bytes the GDS could not decode", lambda: gds.records(["gk.decode_error", "raw.discarded"], limit=1), 120)
         after = gds.client.cursor()
         wait_for("telemetry after them", lambda: gds.records("fprime.channel", after_seq=after, limit=1), 120)
         gds.healthy()

@@ -18,7 +18,7 @@ def gds(request, groundkit_bin, ref_bin, dictionary, ref_fprime_bin, dictionary_
     with flight(groundkit_bin, ref, described, f"{module_out}/{request.param}", "--framing", request.param) as gds:
         gds.framing, gds.dictionary = request.param, described
         yield gds
-        problems = gds.records(["gds.decode_error", "gds.unknown_packet", "raw.discarded"])
+        problems = gds.records(["gk.decode_error", "gk.unknown_packet", "raw.discarded"])
         assert not problems, problems[:3]
         gds.healthy()
 

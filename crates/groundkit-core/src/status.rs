@@ -3,7 +3,7 @@ use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
-/// The state of the flight link, `state` of `link` in `GET /status` and `link` of a `gds.status` record.
+/// The state of the flight link, `state` of `link` in `GET /status` and `link` of a `gk.status` record.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum LinkState {
     #[default]

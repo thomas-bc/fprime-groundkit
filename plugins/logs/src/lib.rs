@@ -1,5 +1,5 @@
 //! Text logs: the records of the run as lines of text, one log per record kind and one
-//! (`gds`) for what the GDS itself reports (decode errors, unknown packets, discarded
+//! (`gk`) for what the GDS itself reports (decode errors, unknown packets, discarded
 //! bytes, plugin faults, storage gaps). Routes `/logs` and `/logs/:name`, and the Logs tab.
 //! `export`: `event.log`, `channel.log` and `command.log` of a stored run, in the columns of the Python GDS.
 
@@ -21,7 +21,7 @@ use std::collections::HashMap;
 const FILES: &[(&str, &[u8])] = &[("logs.js", include_bytes!("../ui/logs.js"))];
 
 /// The log of the GDS itself.
-const GDS_LOG: &str = "gds";
+const GDS_LOG: &str = "gk";
 const DEFAULT_LINES: u32 = 1000;
 const MAX_LINES: u32 = 10000;
 
@@ -46,7 +46,7 @@ impl Plugin for LogsPlugin {
 
 /// Whether a kind belongs to the log of the GDS itself.
 fn is_gds_kind(kind: &str) -> bool {
-    kind.starts_with("gds.") || kind.starts_with("raw.")
+    kind.starts_with("gk.") || kind.starts_with("raw.")
 }
 
 /// The kinds of a log, or `None` when there is no such log.

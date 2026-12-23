@@ -11,7 +11,7 @@ fn make() -> Arc<dyn Storage> {
 
 fn config(dir: &tempfile::TempDir) -> StorageConfig {
     let kinds = vec![KindSpec::new("t.sample", "")];
-    StorageConfig { database: Some(dir.path().join("gds.db")), kinds, ..Default::default() }
+    StorageConfig { database: Some(dir.path().join("gk-run.db")), kinds, ..Default::default() }
 }
 
 fn record(seq: u64, run: u32) -> Record {
@@ -49,7 +49,7 @@ async fn the_database_is_in_the_log_directory_unless_a_file_is_given() {
     let dir = tempfile::tempdir().unwrap();
     let storage = make();
     storage.open(&StorageConfig { run_dir: Some(dir.path().into()), ..Default::default() }).await.unwrap();
-    assert!(dir.path().join("gds.db").is_file());
+    assert!(dir.path().join("gk-run.db").is_file());
     let nowhere = make().open(&StorageConfig::default()).await.unwrap_err();
     assert!(matches!(nowhere, Error::Config(_)), "{nowhere}");
 }
@@ -76,7 +76,7 @@ async fn a_stored_body_that_is_not_json_or_meta_that_is_no_object_is_served_as_a
     drop(storage);
     let altered =
         [("body", "not json"), ("body", ""), ("body", "{\"a\":"), ("meta", "[]"), ("meta", "x"), ("meta", "5")];
-    let conn = rusqlite::Connection::open(dir.path().join("gds.db")).unwrap();
+    let conn = rusqlite::Connection::open(dir.path().join("gk-run.db")).unwrap();
     for (n, (column, value)) in altered.iter().enumerate() {
         let seq = (run.first_seq + n as u64) as i64;
         conn.execute(&format!("UPDATE records SET {column} = ?1 WHERE seq = ?2"), rusqlite::params![value, seq])
@@ -110,7 +110,7 @@ async fn a_database_in_use_is_refused_under_every_name_of_the_file() {
     let storage = make();
     let run = storage.open(&config(&dir)).await.unwrap();
     storage.append(&[record(run.first_seq, run.run)]).await.unwrap();
-    let database = dir.path().join("gds.db");
+    let database = dir.path().join("gk-run.db");
     let (symbolic, hard) = (dir.path().join("symbolic.db"), dir.path().join("hard.db"));
     std::os::unix::fs::symlink(&database, &symbolic).unwrap();
     std::fs::hard_link(&database, &hard).unwrap();
@@ -216,20 +216,20 @@ async fn a_database_in_use_is_refused_and_read_only_changes_no_byte() {
     storage.close().await.unwrap();
     drop(storage);
 
-    let path = dir.path().join("gds.db");
+    let path = dir.path().join("gk-run.db");
     let files = || {
         let mut names: Vec<_> = std::fs::read_dir(dir.path()).unwrap().map(|e| e.unwrap().file_name()).collect();
         names.sort();
         names
     };
-    assert_eq!(files(), ["gds.db"], "a closed database is one file");
+    assert_eq!(files(), ["gk-run.db"], "a closed database is one file");
     let before = std::fs::read(&path).unwrap();
     // First in a directory that cannot be written, where no file can be made, then in one that can:
     // there SQLite makes the two files with which a reader follows a GDS that starts on the database.
     use std::os::unix::fs::PermissionsExt;
     let followed: &[&str] =
-        if cfg!(target_os = "macos") { &["gds.db"] } else { &["gds.db", "gds.db-shm", "gds.db-wal"] };
-    for (mode, beside) in [(0o555, &["gds.db"][..]), (0o755, followed)] {
+        if cfg!(target_os = "macos") { &["gk-run.db"] } else { &["gk-run.db", "gk-run.db-shm", "gk-run.db-wal"] };
+    for (mode, beside) in [(0o555, &["gk-run.db"][..]), (0o755, followed)] {
         std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(mode)).unwrap();
         // Root writes to a directory of any mode: the first case is then the second.
         let made =
@@ -244,7 +244,7 @@ async fn a_database_in_use_is_refused_and_read_only_changes_no_byte() {
         assert_eq!(files(), beside, "read-only creates no other file");
     }
     assert!(
-        !std::fs::metadata(dir.path().join("gds.db-wal")).is_ok_and(|m| m.len() > 0),
+        !std::fs::metadata(dir.path().join("gk-run.db-wal")).is_ok_and(|m| m.len() > 0),
         "nothing is written to the log"
     );
 
@@ -257,12 +257,12 @@ async fn a_database_in_use_is_refused_and_read_only_changes_no_byte() {
 #[tokio::test]
 async fn a_file_that_is_not_a_database_is_refused_by_name_and_left_as_it_is() {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("gds.db");
+    let path = dir.path().join("gk-run.db");
     std::fs::write(&path, b"not a database, but long enough to be read as a header ".repeat(40)).unwrap();
     let before = std::fs::read(&path).unwrap();
     for read_only in [false, true] {
         let refused = make().open(&StorageConfig { read_only, ..config(&dir) }).await.unwrap_err().to_string();
-        assert!(refused.contains("gds.db"), "{refused}");
+        assert!(refused.contains("gk-run.db"), "{refused}");
         assert_eq!(std::fs::read(&path).unwrap(), before);
     }
 }
@@ -274,7 +274,7 @@ async fn a_database_of_a_newer_gds_is_refused() {
     storage.open(&config(&dir)).await.unwrap();
     storage.close().await.unwrap();
     drop(storage);
-    let conn = rusqlite::Connection::open(dir.path().join("gds.db")).unwrap();
+    let conn = rusqlite::Connection::open(dir.path().join("gk-run.db")).unwrap();
     conn.execute("UPDATE meta SET value = 99 WHERE key = 'schema_version'", []).unwrap();
     drop(conn);
     for read_only in [false, true] {
@@ -341,7 +341,7 @@ async fn a_filter_that_matches_little_reads_a_bounded_number_of_rows_a_page() {
 #[tokio::test]
 async fn a_damaged_database_is_refused_by_name_and_left_as_it_is() {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("gds.db");
+    let path = dir.path().join("gk-run.db");
     let storage = make();
     let run = storage.open(&config(&dir)).await.unwrap();
     let batch: Vec<Record> = (0..2_000).map(|n| record(run.first_seq + n, run.run)).collect();
@@ -357,7 +357,10 @@ async fn a_damaged_database_is_refused_by_name_and_left_as_it_is() {
         let refused = make().open(&StorageConfig { read_only, ..config(&dir) }).await.unwrap_err();
         assert!(matches!(refused, Error::Config(_)), "{refused}");
         let refused = refused.to_string();
-        assert!(refused.contains("gds.db: the database is damaged") && refused.contains("left as it is"), "{refused}");
+        assert!(
+            refused.contains("gk-run.db: the database is damaged") && refused.contains("left as it is"),
+            "{refused}"
+        );
         assert_eq!(std::fs::read(&path).unwrap(), bytes, "neither repaired nor replaced");
     }
 }
@@ -366,7 +369,7 @@ async fn a_damaged_database_is_refused_by_name_and_left_as_it_is() {
 /// stored then cannot be read (STO-9): the next commit is refused, and so is every read and commit after it.
 #[tokio::test]
 async fn a_database_or_a_log_made_shorter_takes_no_record_and_is_not_read_again() {
-    for emptied in ["gds.db", "gds.db-wal"] {
+    for emptied in ["gk-run.db", "gk-run.db-wal"] {
         let dir = tempfile::tempdir().unwrap();
         // A run of an earlier GDS, as with `--database`: the file holds it once that GDS has stopped.
         let storage = make();
@@ -407,10 +410,10 @@ async fn a_run_long_enough_for_the_log_to_be_moved_into_the_database_is_stored_w
     let (mut seq, mut moved) = (run.first_seq, 0);
     // A commit a record, as a slow link gives: the log grows by pages, not by records.
     while moved < 3 {
-        let before = size("gds.db");
+        let before = size("gk-run.db");
         storage.append(&[record(seq, run.run)]).await.unwrap();
         seq += 1;
-        moved += usize::from(size("gds.db") > before);
+        moved += usize::from(size("gk-run.db") > before);
         assert!(seq < run.first_seq + 20_000, "the log was never moved into the database");
     }
     let all = Query { limit: 1, ..Default::default() };
@@ -433,7 +436,7 @@ async fn a_read_that_finds_the_database_damaged_fails_the_commits_after_it() {
     let storage = make();
     let run = storage.open(&config(&dir)).await.unwrap();
     // Written over, at the same length: no file is shorter.
-    let file = dir.path().join("gds.db");
+    let file = dir.path().join("gk-run.db");
     let length = std::fs::metadata(&file).unwrap().len() as usize;
     let mut database = std::fs::OpenOptions::new().write(true).open(&file).unwrap();
     std::io::Write::write_all(&mut database, &vec![0x5a; length]).unwrap();
@@ -500,7 +503,7 @@ async fn a_query_with_more_identifiers_than_a_statement_binds_is_answered() {
 #[tokio::test]
 async fn a_database_whose_index_differs_from_its_table_is_refused_read_only_and_after_an_unclean_stop() {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("gds.db");
+    let path = dir.path().join("gk-run.db");
     let storage = make();
     let run = storage.open(&config(&dir)).await.unwrap();
     let batch: Vec<Record> = (0..40).map(|n| record(run.first_seq + n, run.run)).collect();
@@ -526,7 +529,7 @@ async fn a_database_whose_index_differs_from_its_table_is_refused_read_only_and_
             Ok(_) => assert_eq!(replay.query(&by_kind).await.unwrap().records.len(), 40, "byte {at}"),
             Err(e) => {
                 let e = e.to_string();
-                assert!(e.contains("gds.db: the database is damaged") && e.contains("left as it is"), "{e}");
+                assert!(e.contains("gk-run.db: the database is damaged") && e.contains("left as it is"), "{e}");
                 refused.push(*at);
             }
         }
@@ -540,11 +543,11 @@ async fn a_database_whose_index_differs_from_its_table_is_refused_read_only_and_
     let next = running.open(&config(&dir)).await.expect("the short check of a database that was closed properly");
     running.append(&[record(next.first_seq, next.run)]).await.unwrap();
     let killed = tempfile::tempdir().unwrap();
-    for name in ["gds.db", "gds.db-wal"] {
+    for name in ["gk-run.db", "gk-run.db-wal"] {
         std::fs::copy(dir.path().join(name), killed.path().join(name)).unwrap();
     }
     let refused = make().open(&config(&killed)).await.expect_err("an unclean stop is checked in full").to_string();
-    assert!(refused.contains("gds.db: the database is damaged"), "{refused}");
+    assert!(refused.contains("gk-run.db: the database is damaged"), "{refused}");
 }
 
 /// A replay does not keep a GDS from starting on its database, and goes on answering with what is in
@@ -582,12 +585,12 @@ async fn a_replay_follows_a_gds_that_starts_on_its_database() {
     // A GDS that stops properly leaves its records in the file itself, an open replay or not.
     second.close().await.unwrap();
     assert_eq!(
-        std::fs::metadata(dir.path().join("gds.db-wal")).unwrap().len(),
+        std::fs::metadata(dir.path().join("gk-run.db-wal")).unwrap().len(),
         0,
         "the log was not folded into the file"
     );
     let alone = tempfile::tempdir().unwrap();
-    std::fs::copy(dir.path().join("gds.db"), alone.path().join("gds.db")).unwrap();
+    std::fs::copy(dir.path().join("gk-run.db"), alone.path().join("gk-run.db")).unwrap();
     let copy = make();
     let last = copy.open(&StorageConfig { read_only: true, ..config(&alone) }).await.unwrap();
     assert_eq!(last.run, next.run, "the file alone holds the run of the GDS that stopped");
@@ -785,7 +788,7 @@ async fn the_latest_records_are_those_of_the_run_the_kinds_the_identifiers_and_t
     storage.close().await.unwrap();
 
     // The same database without its indexes, as another tool may have made it, replayed.
-    let database = rusqlite::Connection::open(dir.path().join("gds.db")).unwrap();
+    let database = rusqlite::Connection::open(dir.path().join("gk-run.db")).unwrap();
     database.execute_batch("DROP INDEX records_kind_id; DROP INDEX records_kind; DROP INDEX records_time").unwrap();
     drop(database);
     let replayed = make();

@@ -22,8 +22,8 @@ class EventsTab extends LitElement {
 
   connectedCallback() {
     super.connectedCallback();
-    const format = this.gds.format;
-    this.commands = new Map((this.gds.dictionary.commands || []).map((c) => [c.opcode, c.name]));
+    const format = this.gk.format;
+    this.commands = new Map((this.gk.dictionary.commands || []).map((c) => [c.opcode, c.name]));
     this.columns = [
       { key: "time", title: "Event Time", class: "nowrap mono", text: (r) => format.flightTime(r.flight_time) },
       { key: "ground", title: "Ground time", class: "nowrap mono", text: (r) => format.groundTime(r.ground_time) },
@@ -33,7 +33,7 @@ class EventsTab extends LitElement {
       { key: "text", title: "Event Description", text: (r) => this.flat(r), cell: (r) => this.message(r) },
     ];
     // With `keep`, the reading the header counts its severities from: the run is read once for both.
-    this.stop = this.gds.records.follow({ kinds: [KIND], afterSeq: 0, keep: KEEP }, (records) => {
+    this.stop = this.gk.records.follow({ kinds: [KIND], afterSeq: 0, keep: KEEP }, (records) => {
       this.events.push(...records);
       if (this.events.length > KEEP) this.events.splice(0, this.events.length - KEEP);
       this.version += 1;
@@ -65,7 +65,7 @@ class EventsTab extends LitElement {
   // The message; the opcode and the arguments of the event are in its tooltip.
   message(record) {
     const [before, name, after, opcode] = this.parts(record);
-    const args = this.gds.format.value(record.body.args);
+    const args = this.gk.format.value(record.body.args);
     return name === undefined ? html`<span title=${args}>${before}</span>` : html`<span title=${`${opcode} ${args}`}>${before}${name}${after}</span>`;
   }
 
@@ -84,18 +84,18 @@ class EventsTab extends LitElement {
   // The filter of the tab is made when it changes, not at each event: the table makes its view again for another one.
   willUpdate(changed) {
     if (!changed.has("severities") && !changed.has("component")) return;
-    const format = this.gds.format;
+    const format = this.gk.format;
     const every = this.severities.size === SEVERITIES.length && !this.component;
     this.accept = every ? null
       : (r) => this.severities.has(r.body.severity) && (!this.component || format.component(r.body.name) === this.component);
   }
 
   render() {
-    const format = this.gds.format;
-    const components = [...new Set((this.gds.dictionary.events || []).map((e) => format.component(e.name)))].sort();
+    const format = this.gk.format;
+    const components = [...new Set((this.gk.dictionary.events || []).map((e) => format.component(e.name)))].sort();
     return html`
       <h2>Events</h2>
-      <gds-table id="events-table" name="events" latest="last" .columns=${this.columns} .rows=${this.events} .version=${this.version}
+      <gk-table id="events-table" name="events" latest="last" .columns=${this.columns} .rows=${this.events} .version=${this.version}
         .accept=${this.accept} .rowClass=${(r) => `sev-${r.body.severity}`} .rowId=${(r) => r.seq}
         .controls=${html`
           <label>Component
@@ -106,7 +106,7 @@ class EventsTab extends LitElement {
           </label>
           <span class="severities">${SEVERITIES.map((s) => html`<label class="sev-${s}"><input type="checkbox" data-severity=${s}
             .checked=${this.severities.has(s)} @change=${(e) => this.toggleSeverity(s, e.target.checked)}>${s}</label>`)}</span>
-          <button id="events-clear" title="Empty the table; the GDS keeps its records" @click=${() => this.clear()}>Clear All</button>`}></gds-table>`;
+          <button id="events-clear" title="Empty the table; the GDS keeps its records" @click=${() => this.clear()}>Clear All</button>`}></gk-table>`;
   }
 }
 customElements.define("events-tab", EventsTab);

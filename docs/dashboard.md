@@ -49,10 +49,10 @@ that the dictionary does not have) is a box that says so; the other widgets work
 
 ## A widget type of a project
 
-A widget type `name` is the custom element `gds-widget-name`. A plugin adds a type by serving a module that
+A widget type `name` is the custom element `gk-widget-name`. A plugin adds a type by serving a module that
 defines the element. Before the element is put in the page it is given two properties:
 
-- `gds`: the object every tab receives (records, dictionary, status, API, formatting);
+- `gk`: the object every tab receives (records, dictionary, status, API, formatting);
 - `options`: the object of the widget in the definition file. It comes from a file: check it, and show it as text.
 
 ```js
@@ -60,13 +60,13 @@ defines the element. Before the element is put in the page it is given two prope
 class LinkStateWidget extends HTMLElement {
   connectedCallback() {
     const label = typeof this.options.label === "string" ? this.options.label : "Link";
-    this.stop = this.gds.status.subscribe((status) => { this.textContent = `${label}: ${status.link.state}`; });
+    this.stop = this.gk.status.subscribe((status) => { this.textContent = `${label}: ${status.link.state}`; });
   }
   disconnectedCallback() {
     if (this.stop) this.stop();
   }
 }
-customElements.define("gds-widget-link-state", LinkStateWidget);
+customElements.define("gk-widget-link-state", LinkStateWidget);
 ```
 
 The plugin registers the module as a UI bundle without a title, which the page loads without showing a tab:

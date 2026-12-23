@@ -328,7 +328,7 @@ of Advanced is remembered by the browser for that run: another GDS at the same a
 | Sequences | An editor for command sequences with completion of command names and arguments. Enter takes the entry chosen in the completion list, and starts a new line when that entry is already written in full. Errors are listed with line and column as the text is written. In the editor Tab indents: `Esc` then `Tab` (or `Shift`+`Tab`) leaves it for the next (or the previous) control. `Uplink` builds the binary and uplinks it to `Uplink Directory`, a directory on board, `/seq` unless another is typed: the flight software must be able to write there, and a `Ref` run on a workstation is given a directory relative to where it runs, or the uplink fails with `FileOpenError`. It says when the file only waits in the queue (the link is not connected, which it names first, or the queue is paused); `Run` sends the command that runs the sequence uplinked last. `Run` is enabled once the uplink is accepted, before the file is on board: confirm the events of the uplink, listed under the editor, first. It is disabled again when the flight software says that it could not open, write or check the file, until a file is received there. `Load` and `Save` read and write a file of the workstation. |
 | Dictionaries | The commands, events, channels, parameters and other definitions of the dictionary of the run shown. |
 | Charts | Channels plotted over time. A chart starts empty and plots the samples received from then on: what is stored is not plotted. Alt and the wheel zoom, Alt and a drag zoom on a selection, Shift and a drag pan; `Help` in the tab lists the keys and the time modes. `Save` and `Load` keep a set of charts in a file; a chart exports its samples as CSV, with each value as its record gives it, and its picture as PNG. `Data Window` is the number of seconds of samples a chart keeps, 1 or more: another value is refused and the field shows the window kept. In `Realtime`, when the flight time is not the time of day (a time base other than the workstation clock, or a time more than a minute from the clock of the GDS), the chart ends at its newest sample instead of the present and says so. A sample earlier than the newest one by more than the minute the axis shows is of a flight clock that stepped back (flight software that started again with an earlier time): the chart starts again from it and drops the samples of before, which `Export Data` then no longer holds; a smaller step back, as of two samples that arrive out of order, keeps them. `Earth Received Time` plots by the time of arrival, which such a step does not change. |
-| Logs | The records as lines of text: one log per record kind, and `gds`, the records the GDS writes about itself (decode errors, discarded bytes, plugin faults, changes of the link state, and one line for each packet sent as given, `raw.sent`: every packet of a file uplink is one). The process log of `fprime-gk` is not here: it goes to the terminal. |
+| Logs | The records as lines of text: one log per record kind, and `gk`, the records the GDS writes about itself (decode errors, discarded bytes, plugin faults, changes of the link state, and one line for each packet sent as given, `raw.sent`: every packet of a file uplink is one). The process log of `fprime-gk` is not here: it goes to the terminal. |
 | Dashboard | A page of widgets laid out by a definition file: [dashboard.md](dashboard.md). |
 | Advanced | Link and storage state with the link switch; the count of each record kind; the problems (discarded bytes, packets no decoder matches, decode errors, plugin faults, storage gaps) with the reason and the bytes; versions, plugins and runs. |
 | Data Products | The data products found in the directory of `--data-products-dir`: the files named `*.fdp`, and `*.fdp.<n>`, the name a downlink takes when a file already has its own; a product opens decoded, and downloads as the file or as JSON. A product over `--data-products-max-bytes` (256 MiB) or with more records than `--data-products-max-records` (100,000) is listed with that error and is not decoded. |
@@ -423,7 +423,7 @@ is printed after them. With `--json`, `seq` gives the order of arrival.
 | `fprime-gk prm-decode <dat>` | Decode a parameter database file (`--format json`, `text` or `csv`). |
 | `fprime-gk dp decode`, `fprime-gk dp validate` | Decode a data product file to JSON; check its header and checksums. Without `--dictionary` both read the dictionary of the configuration file; `dp validate` guesses the size of the header when there is none, or with `--guess-size`. |
 | `fprime-gk merge-dictionary <first> <second>` | Merge two dictionaries into one. |
-| `fprime-gk export-logs --database <gds.db>` | Write `event.log`, `channel.log` and `command.log` of a stored run: [Text logs](#text-logs). |
+| `fprime-gk export-logs --database <gk-run.db>` | Write `event.log`, `channel.log` and `command.log` of a stored run: [Text logs](#text-logs). |
 
 Those that need the dictionary take `--dictionary` (`-d` for `prm-write`, `prm-decode` and `dp`, as in the
 Python tools).
@@ -667,7 +667,7 @@ cc 7b                  TC frame error control
 Each start of `fprime-gk run` is a run. Records are stored as they are received, before anything is shown, each with
 a sequence number.
 
-- By default each run has its own database, `gds.db` in its run directory.
+- By default each run has its own database, `gk-run.db` in its run directory.
 - `--database <file>` keeps one database across runs. The run selector of the page then offers the earlier
   runs, and `--storage-sqlite-keep-runs <n>` deletes, at start, the runs before the last `n`.
 - `--storage memory` keeps the records in memory only (`--storage-memory-max-records`).
@@ -678,14 +678,14 @@ a sequence number.
   A command, a raw send, a file upload and the uplink queue are refused with 503 `read_only` and a message that
   says so: `this GDS replays a stored run (--replay or --read-only) and has no link`; `fprime-gk command-send`
   and `fprime-gk file-uplink` print it. `fprime-gk files list` and `files download` give the files of
-  `files/downlink` beside the database, which are those the run downlinked when the database is the `gds.db`
+  `files/downlink` beside the database, which are those the run downlinked when the database is the `gk-run.db`
   of a run directory; the transfers of the run are in its `fprime.file.downlink` records, not in that list. With
   `--database` or `--files-directory` in the run, give the replay the same `--files-directory`.
   A GDS can start on the database while it is replayed: the replay then answers from the file as that GDS
-  changes it. For that SQLite makes `gds.db-shm` and an empty `gds.db-wal` beside the database, which a GDS
-  that stops on that file when no replay is open removes; `gds.db` itself is not changed. A GDS that stops
-  while the replay is open leaves all its records in `gds.db` and the log empty, unless the replay is answering
-  a query at that moment for more than 1 s: the records then stay in `gds.db-wal`, the stop gives no error, and
+  changes it. For that SQLite makes `gk-run.db-shm` and an empty `gk-run.db-wal` beside the database, which a GDS
+  that stops on that file when no replay is open removes; `gk-run.db` itself is not changed. A GDS that stops
+  while the replay is open leaves all its records in `gk-run.db` and the log empty, unless the replay is answering
+  a query at that moment for more than 1 s: the records then stay in `gk-run.db-wal`, the stop gives no error, and
   the next start reads them. In a directory that cannot be written
   no file is made, and a replay does not follow a GDS that starts on the database
   ([known-limitations.md](known-limitations.md#checks)).
@@ -695,7 +695,7 @@ About the database:
 - Every commit is synchronised to the disk: what the status counts as stored survives a kill of the process
   and a power loss.
 - The file is checked when it is opened. `--replay`, `--read-only` and the start that follows a GDS that did
-  not stop properly (its `gds.db-wal` is still there) also compare every index with its table, and the log
+  not stop properly (its `gk-run.db-wal` is still there) also compare every index with its table, and the log
   says `checking the database and its indexes`: about 1.6 s for a million records (260 MB) already in the
   cache of the operating system, against 0.4 s for the check of the other starts.
   A damaged file is refused by name and left as it is.
@@ -734,7 +734,7 @@ With `--logs <directory>` (default `logs`) every run has its own directory, `<lo
 
 | File | Content |
 |---|---|
-| `gds.db` | The records, unless `--database` names another file |
+| `gk-run.db` | The records, unless `--database` names another file |
 | `raw.log` | The bytes received from and sent to the link |
 | `event.log`, `channel.log`, `command.log` | Once the GDS has stopped in order: one line per event, channel value and command sent (see below) |
 | `app.log` | The output of the application started with `--app` or `--deployment` |
@@ -765,8 +765,8 @@ line. `command.log` has the commands that were sent, not those refused.
   no time left: the files have at most 0.8 s of the 5 s of a stop (150,000 events on the machine it was
   measured on, [known limitations](known-limitations.md#storage)), and the log then
   says `event.log, channel.log and command.log are not written`. The stop itself does not fail.
-- **Afterwards**, `fprime-gk export-logs --database <gds.db>` writes them from what the database holds (keep
-  `gds.db-wal` beside it after a kill), in the directory of the database or in `--output <directory>`, for
+- **Afterwards**, `fprime-gk export-logs --database <gk-run.db>` writes them from what the database holds (keep
+  `gk-run.db-wal` beside it after a kill), in the directory of the database or in `--output <directory>`, for
   its last run or `--run <number>`. It starts no GDS; 1,000,000 records take about 9 s.
 - A GDS started with `--replay` or `--read-only` writes none: nothing is written beside a database that is
   only read.

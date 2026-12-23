@@ -77,14 +77,14 @@ class DictionaryTab extends LitElement {
         columns: section.columns.map((title, i) => ({
           key: title.toLowerCase(), title, class: i < 2 ? "nowrap" : "text", text: (row) => row[i],
         })),
-        rows: (section.source(this.gds.dictionary) || []).map((item) => section.row(item, this.gds.format)),
+        rows: (section.source(this.gk.dictionary) || []).map((item) => section.row(item, this.gk.format)),
       });
     }
     return this.tables.get(section.id);
   }
 
   render() {
-    const dictionary = this.gds.dictionary;
+    const dictionary = this.gk.dictionary;
     const meta = dictionary.metadata || {};
     const section = SECTIONS.find((s) => s.id === this.section);
     const { columns, rows } = this.table(section);
@@ -102,7 +102,7 @@ class DictionaryTab extends LitElement {
           @click=${() => { this.section = s.id; }}>${s.title} (${(s.source(dictionary) || []).length})</button>`)}
       </div>
       <h3>${section.title}</h3>
-      <gds-table id="dictionary-table" name="dictionary" .columns=${columns} .rows=${rows}></gds-table>`;
+      <gk-table id="dictionary-table" name="dictionary" .columns=${columns} .rows=${rows}></gk-table>`;
   }
 }
 customElements.define("dictionary-tab", DictionaryTab);

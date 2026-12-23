@@ -87,7 +87,7 @@ First version.
   the raw log is written by a thread of its own, the link, the API and commanding go on, and storage is `failed`
   after 2 s as for any commit that does not finish. Up to 16 MiB of raw log lines wait for the file; the lines
   beyond are dropped and counted in `raw log not written`, and a stop waits at most 2 s for those that wait.
-- A database or its write-ahead log emptied during a run (`: > gds.db-wal`, `truncate -s 0 gds.db`), or one
+- A database or its write-ahead log emptied during a run (`: > gk-run.db-wal`, `truncate -s 0 gk-run.db`), or one
   SQLite reports as damaged or unreadable (a malformed file, a disk I/O error), is a failed storage for the
   rest of the run: the status and a warning name the file, records are marked as not stored, and the database
   is neither read nor written again. The commits went on, the status said `ok`, and what was stored could not
@@ -105,14 +105,14 @@ First version.
 - A storage failure of any cause is also listed in the `warnings` of the status, until the GDS stops.
 - The packet types are those of the dictionary: a project whose `ComCfg.Apid` gives `FW_PACKET_PACKETIZED_TLM`
   or another type a value of its own has its packets decoded and its commands and files sent with that value
-  (`PacketType::in_dictionary`); they were `gds.unknown_packet` records.
-- A storage that fails again while it writes the `gds.storage_gap` record loses no gap: the next gap record
+  (`PacketType::in_dictionary`); they were `gk.unknown_packet` records.
+- A storage that fails again while it writes the `gk.storage_gap` record loses no gap: the next gap record
   names what the lost one named. Records of a transient kind alone are no recovery of a failed storage.
 - A handler that falls behind is no longer given records stored before it subscribed, those of an earlier
   run included: a file uplink is not stopped by an old `FATAL` event.
 - `WS /api/v1/stream` without `after_seq` has every record made once its client is answered: one made in the
   instant after the answer was not sent, and a client that waited for it waited without end.
-- `WS /api/v1/stream`: a stream with `kind` is sent the `gds.storage_gap` published after it went live, and a
+- `WS /api/v1/stream`: a stream with `kind` is sent the `gk.storage_gap` published after it went live, and a
   stream opened with `after_seq` during a commit slower than 2 s is sent the records of that commit before `live`.
 - `--data-products-max-records` (100,000 by default): a data product with more records is listed with an
   error and is not decoded, by the GDS and by `fprime-gk dp decode`. A product of a few kilobytes could
@@ -120,7 +120,7 @@ First version.
 - `GET /api/v1/data-products` lists every product of the run; it listed 10,000 at most.
 - Decoding a data product for one client no longer delays the answers to the others.
 - A telemetry packet with a channel that does not decode keeps its other channels; that channel is one
-  `gds.decode_error` record. A packet whose values are not the size of its channels in the dictionary is a
+  `gk.decode_error` record. A packet whose values are not the size of its channels in the dictionary is a
   decode error, and a dictionary with several packet sets is a warning of the status: the first is used.
 - The time base and the time context of a flight time are kept up to 32 bits (`FwTimeBaseStoreType`,
   `FwTimeContextStoreType`); a value beyond 32 bits is a decode error, and a data product with such a value
@@ -187,7 +187,7 @@ First version.
   `-3.4e+38`), not with those of the 64-bit number that carries it (`0.10000000149011612`,
   `-3.3999999521443642e+38`). The value sent, and sent again, is unchanged.
 - Events: the events of the run are read once for the header counters and the tab; each read the whole
-  history and held a stream of its own. `gds.records.follow` takes `keep` for a reading that followers share.
+  history and held a stream of its own. `gk.records.follow` takes `keep` for a reading that followers share.
 - Run selector: any stored run, read only; the tabs that work on the live GDS only say so.
 - Run selector: an address that names a run the database does not hold (`?run=99`) says `Run 99 is not
   stored` and to choose one, where it said that the tab "GDS" failed, with a stack. The notice of a GDS that
@@ -210,7 +210,7 @@ First version.
 - Channels marks a sample older than a minute as stale; its checkbox `Show the last sample received`
   replaces the setting of Advanced.
 - `Clear All` of the problems of Advanced is kept for the run it was made in: it no longer hides the
-  problems of another GDS at the same address whose run has the same number. `gds.run` has `started`.
+  problems of another GDS at the same address whose run has the same number. `gk.run` has `started`.
 - A value the browser holds for what `Clear All` cleared that is not a sequence number is not used: it
   ended the Advanced tab.
 - Advanced keeps the last 200,000 problems in the page, as Events keeps its events; it kept every one.
@@ -218,7 +218,7 @@ First version.
 - Sequences: the message of a build without a file name (`Supply filename with .seq suffix`) goes once a name
   ending in `.seq` is written, instead of staying under the toolbar.
 - Sequences: the text and the name being written are still there after the page was loaded again because
-  the GDS was restarted (they were lost). The page sends the event `gds-reload` to `window` before it does so.
+  the GDS was restarted (they were lost). The page sends the event `gk-reload` to `window` before it does so.
 - Sequences: the editor of a page loaded on the Sequences tab measures its column of line numbers again once
   its style sheets are applied. Made before them (in Firefox, each time), it kept a column as wide as the
   editor, and the text written was out of view.
@@ -269,7 +269,7 @@ First version.
 
 ### Tools
 
-- `fprime-gk export-logs --database <gds.db>` writes `event.log`, `channel.log` and `command.log` of a stored
+- `fprime-gk export-logs --database <gk-run.db>` writes `event.log`, `channel.log` and `command.log` of a stored
   run, one line per record in the columns of the files of the Python GDS; `--run` takes another run than
   the last, `--output` another directory than that of the database. No GDS is started.
 - `prm-write seq` writes the value of an array or structure parameter as a quoted JSON text, so that
@@ -388,6 +388,13 @@ First version.
 
 ### Interfaces
 
+- The names that held `gds` hold `gk`. The database of a run is `gk-run.db` (it was `gds.db`), and a `gds.db`
+  is not looked for. The record kinds of the GDS itself are `gk.decode_error`, `gk.unknown_packet`,
+  `gk.plugin_fault`, `gk.storage_gap`, `gk.storage_recovered` and `gk.status`, its log is `gk`, and the
+  namespace `gk.` is the one a plugin cannot register. `gds_version` of a run and `gds` of `GET /version` are
+  `gk_version` and `gk`. In the page: the object a tab receives is `gk`, the elements and classes are
+  `gk-table`, `gk-value`, `gk-widget-*` and `table.gk`, the event is `gk-reload`, and what the browser keeps
+  is under `gk.`.
 - The plugin of `fprime-gk tui` is named `tui` (it was `repl`): the name `disabled_plugins` takes, the crate
   `groundkit-tui` and the cargo feature `tui`.
 - `Registry::add_after_stop` with `AfterStop`, `AfterStopRun` and `Stopped`: what a plugin does with the
@@ -445,7 +452,7 @@ First version.
   `prm-write`), as `command-send` refuses the word; it was sent as 1 or 0.
 - `Dictionary::packet_sets` names the telemetry packet sets of the dictionary.
 - `GET /api` lists the API versions served; `/version` has `revision`; `from` and `to` take ISO 8601.
-- A plugin route prefix is one segment of `a-z`, `0-9`, `-` that is no core route; record kinds under `gds.`
+- A plugin route prefix is one segment of `a-z`, `0-9`, `-` that is no core route; record kinds under `gk.`
   and `raw.` are the core's.
 - `FramingLayer` is built by a `FramingFactory` (`Fn(&PluginConfig, &Dictionary) -> Result<Arc<dyn FramingLayer>>`);
   `deframer` takes the peer, `framer` and `trial_framer` take nothing. `Adapter::app_arguments` tells
@@ -490,8 +497,8 @@ First version.
   destination (it was accepted with a destination of its own): the name is sent in the source path.
 - A request with the header `x-groundkit-run` that names a run that is no longer the live one answers 409
   `run_changed`; a file route of a GDS that has no directory for files answers 507 `no_directory`.
-- Page modules: a tab module exports `{ element, live? }`; `gds.records.follow` is the one way to read
-  records (`gds.records.subscribe` and `gds.session` are gone).
+- Page modules: a tab module exports `{ element, live? }`; `gk.records.follow` is the one way to read
+  records (`gk.records.subscribe` and `gk.session` are gone).
 - The packages of the stock plugins are named `groundkit-<name>`; every dependency is declared in
   `[workspace.dependencies]`. `groundkit_core::hex`, `unhex` and `seconds`; `groundkit-client` has `url_arg`,
   `Client::for_cli`, `block_on` and `Client::dictionary`.
@@ -538,7 +545,7 @@ First version.
   order, the ones found, and the first not found with its predicate. The test log has the same lines.
 - A timeout or cooldown above 1e9 s is refused. A link address that is not of this machine is a warning of
   the status, for TCP and UDP.
-- Page: `gds.api.post(path, body, query)` sends bytes as they are; `gds.records.follow` leaves out kinds
+- Page: `gk.api.post(path, body, query)` sends bytes as they are; `gk.records.follow` leaves out kinds
   that no plugin registers, so the shell works without the events or channels plugin. A page that shows a
   stored run stays on it, read only, when the GDS is restarted.
 - `GET /data-products/<hash>` finds a product of any stored run, also before the live run indexed its file.

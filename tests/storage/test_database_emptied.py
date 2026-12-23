@@ -17,11 +17,11 @@ def stored(gds):
     return [r for r in gds.records(COMMAND) if r["stored"]]
 
 
-@pytest.mark.parametrize("emptied, earlier_run", [("gds.db-wal", False), ("gds.db", False), ("gds.db", True)])
+@pytest.mark.parametrize("emptied, earlier_run", [("gk-run.db-wal", False), ("gk-run.db", False), ("gk-run.db", True)])
 def test_a_database_emptied_during_the_run_is_reported_and_reads_are_refused_as_storage(
     groundkit_bin, dictionary_kept, out, emptied, earlier_run
 ):
-    """`: > gds.db-wal` or `truncate -s 0 gds.db`, on the database of the run or on one given with `--database`
+    """`: > gk-run.db-wal` or `truncate -s 0 gk-run.db`, on the database of the run or on one given with `--database`
     that holds an earlier run: SQLite takes the commits that follow and cannot read them back. Storage must be
     failed with a warning that names the file, the records since marked not stored, every read refused with
     503 `storage_failed`, and a stream of new records still opened."""
@@ -48,7 +48,7 @@ def test_a_database_emptied_during_the_run_is_reported_and_reads_are_refused_as_
         for path in READS:
             assert gds.fetch(path)[0] == 200, path
 
-        file = database + emptied[len("gds.db"):] if earlier_run else os.path.join(gds.run_dir(), emptied)
+        file = database + emptied[len("gk-run.db"):] if earlier_run else os.path.join(gds.run_dir(), emptied)
         os.truncate(file, 0)
         with gds.client.stream(COMMAND) as live:
             gds.send(NO_OP)
@@ -92,7 +92,7 @@ def test_a_wait_for_the_outcome_is_refused_before_the_send_when_storage_cannot_b
         wait_for("the link connected", lambda: gds.client.status()["link"]["state"] == "connected", 10)
         gds.send(NO_OP)
         wait_for("the command stored", lambda: stored(gds), 10)
-        os.truncate(os.path.join(gds.run_dir(), "gds.db-wal"), 0)
+        os.truncate(os.path.join(gds.run_dir(), "gk-run.db-wal"), 0)
         gds.send(NO_OP)
         wait_for("storage reported as failed", lambda: gds.client.status()["storage"]["state"].startswith("failed"))
         sent = gds.client.cursor()

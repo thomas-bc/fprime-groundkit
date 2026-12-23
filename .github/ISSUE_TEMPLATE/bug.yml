@@ -48,7 +48,7 @@ body:
     attributes:
       label: Files of the run
       description: >-
-        From the directory of the run (`logs/<start time>/`): attach `app.log` and `raw.log`, and `gds.db`
+        From the directory of the run (`logs/<start time>/`): attach `app.log` and `raw.log`, and `gk-run.db`
         when the bug is in what was stored or shown. Attach the dictionary when the deployment is not `Ref`.
         Add what the GDS printed on its terminal.
   - type: input

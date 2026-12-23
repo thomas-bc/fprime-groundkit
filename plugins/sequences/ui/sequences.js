@@ -22,7 +22,7 @@ const NAME = /^[^;\\/]+\.seq$/;
 const NO_NAME = "Supply filename with .seq suffix"; // the answer of the Python GDS to a build without such a name
 
 // Where the text and the name being written are kept while the page is loaded again.
-const DRAFT = "gds.sequences.draft";
+const DRAFT = "gk.sequences.draft";
 
 // Colours only: a comment, the time tag that starts a statement, quoted text, numbers.
 CodeMirror.defineMode("fprime-sequence", () => ({
@@ -81,8 +81,8 @@ class SequencesTab extends LitElement {
 
   connectedCallback() {
     super.connectedCallback();
-    const types = this.gds.types;
-    this.commands = new Map((this.gds.dictionary.commands || []).map((c) => [c.name,
+    const types = this.gk.types;
+    this.commands = new Map((this.gk.dictionary.commands || []).map((c) => [c.name,
       { name: c.name, params: c.formalParams.map((p) => ({ name: p.name, type: types.resolve(p.type) })) }]));
   }
 
@@ -115,7 +115,7 @@ class SequencesTab extends LitElement {
         if (draft.text || draft.name) sessionStorage.setItem(DRAFT, JSON.stringify(draft));
       } catch { /* no room for it: it is lost, as before */ }
     };
-    window.addEventListener("gds-reload", this.keep);
+    window.addEventListener("gk-reload", this.keep);
     try {
       const draft = JSON.parse(sessionStorage.getItem(DRAFT));
       sessionStorage.removeItem(DRAFT);
@@ -145,7 +145,7 @@ class SequencesTab extends LitElement {
   disconnectedCallback() {
     super.disconnectedCallback();
     if (this.resized) this.resized.disconnect();
-    if (this.keep) window.removeEventListener("gds-reload", this.keep);
+    if (this.keep) window.removeEventListener("gk-reload", this.keep);
     if (this.stop) this.stop();
   }
 
@@ -155,7 +155,7 @@ class SequencesTab extends LitElement {
     const check = (this.checks = (this.checks || 0) + 1);
     let problems;
     try {
-      problems = (await this.gds.api.post("/sequences/check", { text })).diagnostics;
+      problems = (await this.gk.api.post("/sequences/check", { text })).diagnostics;
     } catch (e) {
       problems = [{ line: 1, column: 1, message: e.message }];
     }
@@ -218,10 +218,10 @@ class SequencesTab extends LitElement {
     let made = null; // not `this.built`: after a build that failed it still holds the binary of the one before
     try {
       // The messages name the sequence by the path of its staged copy, as the Python GDS does.
-      const queue = await this.gds.api.get("/files/uplink").catch(() => ({}));
+      const queue = await this.gk.api.get("/files/uplink").catch(() => ({}));
       const path = queue.directory ? `${queue.directory}/${name}` : name;
       const text = this.editor.getValue();
-      const built = await this.gds.api.post("/sequences/compile", { name: path, text });
+      const built = await this.gk.api.post("/sequences/compile", { name: path, text });
       const bytes = Uint8Array.from(built.hex.match(/../g) || [], (pair) => parseInt(pair, 16));
       made = { name: name.replace(/\.seq$/, ".bin"), bytes };
       // Kept for Save Binary only when it is the binary of the text shown: the text may change during the build.
@@ -241,17 +241,17 @@ class SequencesTab extends LitElement {
     try {
       const directory = this.field("sequence-directory").value.trim() || "/seq";
       const destination = directory.replace(/\/$/, "") + "/" + built.name;
-      const cursor = this.gds.status.current.cursor;
-      await this.gds.api.post("/files/uplink", built.bytes, { name: built.name, destination });
+      const cursor = this.gk.status.current.cursor;
+      await this.gk.api.post("/files/uplink", built.bytes, { name: built.name, destination });
       // Only now: an uplink that is refused leaves the events of the sequence that Run still names.
       if (this.stop) this.stop();
       this.events = [];
-      this.stop = this.gds.records.follow({ kinds: ["fprime.event"], afterSeq: cursor }, (records) => {
+      this.stop = this.gk.records.follow({ kinds: ["fprime.event"], afterSeq: cursor }, (records) => {
         this.events = [...this.events, ...records.filter((r) => r.body.display_text.includes(destination))];
       });
       // The file is in the queue: it is not sent while the link is not connected or the queue is paused. The
       // link is named first: a queue cannot be resumed without it, and a link that dropped has paused it.
-      const queue = await this.gds.api.get("/files/uplink").catch(() => ({}));
+      const queue = await this.gk.api.get("/files/uplink").catch(() => ({}));
       const resume = "resume it in Uplink (Unpause)";
       const waits = queue.link && queue.link !== "connected"
         ? `the link is ${queue.link}${queue.paused ? `, and the uplink queue is paused: ${resume} once the link is connected` : ""}`
@@ -275,7 +275,7 @@ class SequencesTab extends LitElement {
 
   async run() {
     if (!this.uplinked || this.refused) return;
-    const command = (this.gds.dictionary.commands || []).find((c) => c.name.endsWith(".CS_RUN") || c.name === "CS_RUN");
+    const command = (this.gk.dictionary.commands || []).find((c) => c.name.endsWith(".CS_RUN") || c.name === "CS_RUN");
     this.output = "";
     this.error = "";
     if (!command) {
@@ -284,7 +284,7 @@ class SequencesTab extends LitElement {
     }
     this.active = true;
     try {
-      await this.gds.api.post("/commands", { name: command.name, args: [this.uplinked, "BLOCK"] });
+      await this.gk.api.post("/commands", { name: command.name, args: [this.uplinked, "BLOCK"] });
       this.output = "Sent CS_RUN for " + this.uplinked;
     } catch (e) {
       this.error = e.message || "Failed to send CS_RUN command";
@@ -355,9 +355,9 @@ class SequencesTab extends LitElement {
       <h3>Build</h3>
       <textarea id="sequence-result" rows="4" readonly aria-label="Sequence compilation output" .value=${this.output}></textarea>
       ${this.uplinked ? html`<h3>Events that name ${this.uplinked}</h3>
-        <ul id="sequence-events">${this.events.map((r) => html`<li>${this.gds.format.flightTime(r.flight_time)} ${r.body.name} (${r.body.severity}): ${r.body.display_text}</li>`)}</ul>
+        <ul id="sequence-events">${this.events.map((r) => html`<li>${this.gk.format.flightTime(r.flight_time)} ${r.body.name} (${r.body.severity}): ${r.body.display_text}</li>`)}</ul>
         ${this.events.length ? "" : html`<div class="muted empty">None yet.</div>`}` : ""}
-      ${this.problems.length ? html`<table class="gds" id="sequence-problems">
+      ${this.problems.length ? html`<table class="gk" id="sequence-problems">
         <thead><tr><th>Line</th><th>Problem</th></tr></thead>
         <tbody>${this.problems.map((p) => html`<tr>
           <td class="where mono" @click=${() => this.show(p)}><button title="Go to this place in the editor">${p.line}:${p.column}</button></td><td class="text">${p.message}</td></tr>`)}</tbody>

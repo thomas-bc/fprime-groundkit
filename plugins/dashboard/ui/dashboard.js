@@ -89,10 +89,10 @@ class DashboardTab extends LitElement {
 
   connectedCallback() {
     super.connectedCallback();
-    const kept = this.gds.settings.get(KEPT, null);
+    const kept = this.gk.settings.get(KEPT, null);
     // Only what this tab wrote is shown; anything else under that name is forgotten.
     if (kept && typeof kept.name === "string" && typeof kept.text === "string") this.show(kept.name, kept.text);
-    else if (kept !== null) this.gds.settings.set(KEPT, null);
+    else if (kept !== null) this.gk.settings.set(KEPT, null);
   }
 
   show(name, text) {
@@ -102,7 +102,7 @@ class DashboardTab extends LitElement {
       this.error = "";
       // Kept once it was drawn: a definition the browser cannot draw is not shown again at the next visit.
       this.updateComplete.then(() => requestAnimationFrame(() => setTimeout(() => {
-        if (this.loaded === loaded && !this.gds.settings.set(KEPT, { name, text })) {
+        if (this.loaded === loaded && !this.gk.settings.set(KEPT, { name, text })) {
           this.error = `${name} is shown, but the browser could not keep it (too large, or private mode): load it again at the next visit`;
         }
       })));
@@ -130,7 +130,7 @@ class DashboardTab extends LitElement {
   close() {
     this.loaded = null;
     this.error = "";
-    this.gds.settings.set(KEPT, null);
+    this.gk.settings.set(KEPT, null);
   }
 
   render() {
@@ -153,7 +153,7 @@ class DashboardTab extends LitElement {
   body(loaded) {
     if (this.made !== loaded) {
       this.made = loaded;
-      this.content = widgets(this.gds, loaded.definition.widgets);
+      this.content = widgets(this.gk, loaded.definition.widgets);
       this.content.id = "dashboard-widgets";
     }
     return this.content;

@@ -73,7 +73,7 @@ class GroundkitUplink extends FilesTab {
       let answer;
       try {
         // The body is the file itself.
-        answer = await this.gds.api.post("/files/uplink", file, query);
+        answer = await this.gk.api.post("/files/uplink", file, query);
       } catch (error) {
         // A file the GDS refuses for what it is (its name, its destination, its size, its packets) leaves
         // the staged rows and is named with the reason; the files after it are still sent. Anything else
@@ -91,7 +91,7 @@ class GroundkitUplink extends FilesTab {
 
   render() {
     const data = this.data || { files: [], paused: false, link: "" };
-    const post = (path) => () => this.act(() => this.gds.api.post("/files/uplink" + path, {}));
+    const post = (path) => () => this.act(() => this.gk.api.post("/files/uplink" + path, {}));
     const active = (t) => t.state === "queued" || t.state === "transferring";
     const button = (label, click, name = "") => html`<button class=${name} @click=${click}>${label}</button>`;
     const control = (t) => (t.staged
@@ -130,9 +130,9 @@ class GroundkitUplink extends FilesTab {
         <span class="error-text">${this.packetError}</span>
         <button class="action" id="packets-save" title="Save" ?disabled=${this.packetError !== ""} @click=${() => this.savePackets()}>Save</button>
       </div>` : ""}
-      <gds-table id="uplink-table" name="uplink" .columns=${columns(control)}
+      <gk-table id="uplink-table" name="uplink" .columns=${columns(control)}
         .rows=${[...this.staged, ...data.files.slice().reverse()]}
-        .rowClass=${(t) => (t.staged ? "staged" : rowClass(t))}></gds-table>`;
+        .rowClass=${(t) => (t.staged ? "staged" : rowClass(t))}></gk-table>`;
   }
 }
 

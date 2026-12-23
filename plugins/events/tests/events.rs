@@ -28,7 +28,7 @@ async fn events_are_decoded_with_their_arguments_and_text() {
     // The last packet holds a whole event before the byte that is not one: it is kept.
     assert_eq!(events.len(), 3);
     assert_eq!(events[2].id, Some(512));
-    let errors = gds.records(&["gds.decode_error"]).await;
+    let errors = gds.records(&["gk.decode_error"]).await;
     assert_eq!(errors[2].raw.as_ref(), &[0]);
     assert_eq!(errors[2].body["partial"], true);
     assert_eq!(events[0].id, Some(512));
@@ -45,7 +45,7 @@ async fn events_are_decoded_with_their_arguments_and_text() {
                "display_text": "Mode ON at level 0x1ff"})
     );
 
-    let errors = gds.records(&["gds.decode_error"]).await;
+    let errors = gds.records(&["gk.decode_error"]).await;
     let reasons: Vec<_> = errors.iter().map(|r| r.body["reason"].as_str().unwrap()).collect();
     assert_eq!(reasons.len(), 3);
     assert_eq!(reasons[0], "event 999 is not in the dictionary");

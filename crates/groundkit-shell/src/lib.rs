@@ -347,7 +347,7 @@ async fn this_server(State(core): State<Arc<Core>>, request: Request, next: Next
 }
 
 /// Run a plugin's route in its own task, so that a panic there becomes a 500 answer,
-/// a `gds.plugin_fault` record and a fault in the status; the server keeps running (MNT-7).
+/// a `gk.plugin_fault` record and a fault in the status; the server keeps running (MNT-7).
 async fn contain(State((core, plugin)): State<(Arc<Core>, String)>, request: Request, next: Next) -> Response {
     match tokio::spawn(next.run(request)).await {
         Ok(response) => response,

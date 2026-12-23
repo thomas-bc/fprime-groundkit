@@ -1,6 +1,6 @@
 ---
 name: gk-dev-reproduce
-description: For work on the fprime-groundkit repository itself, not for users of fprime-gk. Recreate a reported bug - start fprime-gk with the Ref flight software headless on free ports in a scratch directory, with either framing, or replay a gds.db attached to an issue - then read what happened and turn it into a failing test. Use when fixing a bug of fprime-gk, when an issue gives a command line or run files, or when a change needs to be tried against running flight software.
+description: For work on the fprime-groundkit repository itself, not for users of fprime-gk. Recreate a reported bug - start fprime-gk with the Ref flight software headless on free ports in a scratch directory, with either framing, or replay a gk-run.db attached to an issue - then read what happened and turn it into a failing test. Use when fixing a bug of fprime-gk, when an issue gives a command line or run files, or when a change needs to be tried against running flight software.
 ---
 
 # Reproduce a bug of fprime-gk, and keep it as a test
@@ -22,9 +22,9 @@ URL=$(sed -n 's/.*"url": "\(.*\)".*/\1/p' target/dev/gds/gds.json)
 | Options of `fprime-gk run` | after `--`, for instance `-- --no-page` |
 | A second GDS at the same time | `--out target/dev/<name>` |
 | A bad link | `--link ...`: the skill `gk-dev-link` |
-| A `gds.db` is attached | `--replay <gds.db>`: serves a copy, without `Ref`; see below |
+| A `gk-run.db` is attached | `--replay <gk-run.db>`: serves a copy, without `Ref`; see below |
 
-`gds.json` names everything: `url`, `run` (the run directory, with `gds.db` and `raw.log`), `gds_log` (what
+`gds.json` names everything: `url`, `run` (the run directory, with `gk-run.db` and `raw.log`), `gds_log` (what
 the GDS printed), `ref_log` (what `Ref` printed; with `--deployment` the GDS writes that to `app.log`
 instead), `ref_directory` (where `Ref` runs: relative paths of commands are there), `pid`.
 
