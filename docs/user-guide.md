@@ -640,8 +640,11 @@ line. `command.log` has the commands that were sent, not those refused.
   `event.log, channel.log and command.log are not written`
   ([known limitations](known-limitations.md#storage)).
 - **Afterwards**, `fprime-gk export-logs --database <gk-run.db>` writes them from what the database holds (keep
-  `gk-run.db-wal` beside it after a kill), in the directory of the database or in `--output <directory>`, for
-  its last run or `--run <number>`. It starts no GDS; 1,000,000 records take about 9 s.
+  `gk-run.db-wal` beside it after a kill), in the directory of the database or in `--output <directory>`, which
+  it makes, for its last run or `--run <number>`. It starts no GDS; 1,000,000 records take about 9 s. In a
+  database that holds several runs (`run --database` adds one), an export without `--run` replaces the files
+  of the first run, beside the database, with those of the last, and says so on standard error:
+  `run 2 was exported, the last of the 2 runs of the database: --run <number> exports another`.
 - **During the run** they are not files: the Logs tab and `GET /api/v1/logs/<name>` make them from the
   stored records of the live run.
 - A GDS started with `--replay` or `--read-only` writes none: nothing is written beside a database that is

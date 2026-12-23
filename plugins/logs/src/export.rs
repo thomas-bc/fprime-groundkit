@@ -115,7 +115,9 @@ impl Subcommand for ExportLogs {
                  in the columns of the files the Python GDS writes (the differences: \
                  https://github.com/thomas-bc/fprime-groundkit/blob/main/docs/migrating-from-fprime-gds.md). A GDS that stops in order has written them in its run directory; this writes them \
                  for a GDS that was killed, for another run of the database, or again. No GDS is needed, and one \
-                 that runs on the database is not disturbed. A file is written whole or not at all.",
+                 that runs on the database is not disturbed. A file is written whole or not at all, and replaces \
+                 the one of that name: without --run, in a database of several runs, the files of the last run \
+                 replace those of an earlier one, and standard error names the run exported.",
             )
             .arg(
                 Arg::new("run")
@@ -124,13 +126,9 @@ impl Subcommand for ExportLogs {
                     .value_parser(value_parser!(u32))
                     .help("The run to export [default: the last run of the database]"),
             )
-            .arg(
-                Arg::new("output")
-                    .long("output")
-                    .value_name("DIR")
-                    .value_parser(value_parser!(PathBuf))
-                    .help("Where the files are written [default: the directory of the database]"),
-            )
+            .arg(Arg::new("output").long("output").value_name("DIR").value_parser(value_parser!(PathBuf)).help(
+                "Where the files are written, made when it is not there [default: the directory of the database]",
+            ))
     }
 
     fn honours(&self) -> &'static [&'static str] {
@@ -138,29 +136,42 @@ impl Subcommand for ExportLogs {
     }
 
     fn run(&self, args: &ArgMatches, env: &CliEnv) -> Result<ExitCode> {
-        let database = env.config.database.as_deref();
-        let dir = match (args.get_one::<PathBuf>("output"), database.and_then(Path::parent)) {
+        let Some(database) = env.config.database.as_deref() else {
+            return Err(Error::Config("export-logs needs --database <gk-run.db>".into()));
+        };
+        let dir = match (args.get_one::<PathBuf>("output"), database.parent()) {
             (Some(output), _) => output.clone(),
             (None, Some(beside)) if beside != Path::new("") => beside.to_path_buf(),
-            (None, Some(_)) => PathBuf::from("."),
-            (None, None) => return Err(Error::Config("export-logs needs --database <gk-run.db> or --output".into())),
+            (None, _) => PathBuf::from("."),
         };
         let (storage, last) = (env.storage)()?;
         let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().map_err(Error::Io)?;
         let exported = runtime.block_on(async {
             let run = args.get_one::<u32>("run").copied().unwrap_or(last.run);
-            let known = storage.runs().await.map(|runs| runs.iter().any(|r| r.run == run));
-            let exported = match known {
-                Ok(true) => export(&*storage, run, &dir).await.map(|lines| (run, lines)),
-                Ok(false) => Err(Error::Invalid(format!("the database has no run {run}"))),
+            let exported = match storage.runs().await {
+                Ok(runs) if runs.iter().any(|r| r.run == run) => {
+                    let made = tokio::fs::create_dir_all(&dir).await.map_err(|e| at(&dir, e));
+                    let lines = match made {
+                        Ok(()) => export(&*storage, run, &dir).await,
+                        Err(e) => Err(e),
+                    };
+                    lines.map(|lines| (run, lines, runs.len()))
+                }
+                Ok(_) => Err(Error::Invalid(format!("the database has no run {run}"))),
                 Err(e) => Err(e),
             };
             let _ = storage.close().await;
             exported
         });
-        let (run, lines) = exported?;
+        let (run, lines, runs) = exported?;
         for ((_, name), lines) in FILES.iter().zip(lines) {
             groundkit_core::out!("{}: {lines} lines (run {run})", dir.join(name).display());
+        }
+        // The files of an earlier run in that directory were replaced: say which run these are.
+        if runs > 1 && !args.contains_id("run") {
+            groundkit_core::err!(
+                "run {run} was exported, the last of the {runs} runs of the database: --run <number> exports another"
+            );
         }
         Ok(ExitCode::SUCCESS)
     }
