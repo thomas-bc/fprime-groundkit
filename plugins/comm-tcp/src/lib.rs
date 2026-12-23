@@ -111,11 +111,16 @@ impl Adapter for Server {
         let listener = self.listener.clone();
         // One connection at a time (LNK-5): another peer is closed at once, not kept waiting.
         self.refusing = Some(tokio::spawn(async move {
+            // Said once per host, not once per attempt: flight software left running tries many times a second.
+            let mut refused = None;
             loop {
                 tokio::select! {
                     _ = &mut closed => return,
                     accepted = listener.accept() => match accepted {
-                        Ok((_, other)) => tracing::warn!(peer = %other, "connection refused: the link is already connected"),
+                        Ok((_, other)) if refused.replace(other.ip()) != Some(other.ip()) => {
+                            tracing::warn!(peer = %other, "connection refused, as any other of this host: the link is already connected");
+                        }
+                        Ok(_) => {}
                         Err(_) => tokio::time::sleep(std::time::Duration::from_millis(100)).await,
                     },
                 }
