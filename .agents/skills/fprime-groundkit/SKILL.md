@@ -61,7 +61,7 @@ kill <pid>                 # SIGTERM to the GDS: it stops, and the flight softwa
 | Downlink a file | `fprime-gk command-send FileHandling.fileDownlink.SendFile --arguments <source> <destination> --wait` |
 | Downlink a file over CFDP | `fprime-gk command-send FileHandlingCfdp.cfdpManager.SendFile --arguments 0 100 CLASS_1 KEEP 0 <source> <destination>` |
 | Wait until a downlinked file is whole | `fprime-gk files list --wait <destination> --timeout 60` (exit 0 when `finished`; the `--wait` of `SendFile` ends on the command, before the file is down) |
-| List and fetch downlinked files | `fprime-gk files list` (a line per downlink, `finished` when whole), `fprime-gk files download <name>` (the destination name, into the current directory) |
+| List and fetch downlinked files | `fprime-gk files list` (a line per downlink, `finished` when whole, then a line per file kept), `fprime-gk files download <name>` (the destination name, into the current directory) |
 | Build a command sequence | `fprime-gk seqgen <file.seq> -d <dictionary.json>` (writes `<file>.bin`) |
 | Decode or check a data product | `fprime-gk dp decode -b <file.fdp> -d <dictionary.json>` (writes `<file>.json`), `fprime-gk dp validate -b <file.fdp> -d <dictionary.json>` |
 
@@ -69,7 +69,8 @@ kill <pid>                 # SIGTERM to the GDS: it stops, and the flight softwa
   completed; a refusal lists the names that resemble it. `-s` matches text of the
   printed line; `-c <component>` and `-i <id>` filter too.
 - `--json` prints one record per line: `seq`, `kind`, `id`, `ground_time`, `flight_time`, and `body` with
-  `name`, `display_text` and `args` (event) or `value` (channel).
+  `name`, `display_text` and `args` (event, an object by argument name) or `value` (channel). The time of
+  a printed line is the flight time; `ground_time` is when the record reached the GDS.
 - An argument that is an array or a structure is its JSON text: `--arguments '{"x": 1, "gains": [0.5, "NaN"]}'`.
   A member is taken in the forms of a value given alone, at any depth: a number or its text, `"NaN"`,
   `"Infinity"`, `"-Infinity"`. So the `args` of a command record can be given back. An argument that starts
@@ -107,8 +108,8 @@ another ground system) can make it wrong. An error output that says `<name> was 
 or `its outcome could not be followed`) means the command is on the link: read the events before sending it
 again. By hand: records are numbered (`seq`) and stored before they are
 shown, so note a `seq`, send, then read what follows; do not sleep and hope.
-The sends themselves are the records of kind `fprime.command` (`/api/v1/records?kind=fprime.command`); their
-`outcome` (`sent`, `rejected`, `failed`) is what the GDS did, never the answer of the flight software.
+The sends themselves are the records of kind `fprime.command` (`/api/v1/records?kind=fprime.command`, `body` with
+`name`, `opcode`, `args`, `outcome`); their `outcome` (`sent`, `rejected`, `failed`) is what the GDS did, never the answer of the flight software.
 
 ```sh
 curl -s http://127.0.0.1:5000/api/v1/cursor                         # {"seq":"502","run":1}
@@ -157,6 +158,7 @@ with TestApi("http://127.0.0.1:5000") as api:
   the methods, which are those of the test API of `fprime-gds`: `assert_*` fails the test when nothing matches
   in `timeout`, `await_*` returns `None` instead and asserts nothing. A value is compared for equality; for a
   condition give a predicate (`from fprime_groundkit import predicates`, `value=predicates.greater_than(3)`).
+  The arguments of a command are a list after its name (`send_and_assert_command(name, ["hello"], max_delay=5)`).
   An enumeration constant is its name as text (`"ON"`), in Python and after `--arguments`. The arguments of
   an event are a list in order (`assert_event(name, args=["ON"])`, `.get_args()` of what is returned).
 - Both see only what arrives after the object was made. The value a channel has now:
