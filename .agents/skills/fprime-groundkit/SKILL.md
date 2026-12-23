@@ -217,6 +217,27 @@ moves it):
   `fprime-gk run --files-directory files --data-products-dir files/downlink` (a file is indexed 2 s after its
   last change).
 
+## A dashboard file
+
+`Load` of the Dashboard tab reads a JSON file: `title` (optional) and `widgets`, each an object with a `type`
+and the options of that type. Names are full names of the dictionary.
+
+```json
+{"title": "Ref", "widgets": [
+  {"type": "text", "text": "Signal generator 1"},
+  {"type": "row", "widgets": [
+    {"type": "channels", "channels": ["Ref.SG1.Output", "CdhCore.cmdDisp.CommandsDispatched"]},
+    {"type": "chart", "channel": "Ref.SG1.Output", "window": 120}]},
+  {"type": "command", "command": "Ref.SG1.Toggle", "label": "Start or stop"},
+  {"type": "events", "rows": 5}
+]}
+```
+
+The types, with their options: `text` (`text`), `box` (`title`, `widgets`), `row` (`widgets`), `tabs` (`tabs`:
+a list of `{"title", "widgets"}`), `channels` (`title`, `channels`), `events` (`title`, `rows`, `severities`,
+`component`), `chart` (`channel`, `title`, `window` in seconds), `command` (`command`, `label`, `args`: a list
+of values; without it the widget has an input per argument).
+
 ## Common errors
 
 | Message | Cause |
