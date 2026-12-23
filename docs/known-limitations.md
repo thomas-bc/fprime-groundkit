@@ -36,7 +36,9 @@ What `fprime-gk` 0.1.0 does not do. Differences from the Python GDS that are del
 - CCSDS framing: a TM frame count or a Space Packet sequence count that does not follow the one before is no
   record and no count of the status. It is at most a warning in the log of the GDS.
 - The `tcp-server` adapter keeps listening while the link is disabled.
-- The log of the GDS itself goes to the terminal, not to a file.
+- The log of the GDS itself goes to the terminal, not to a file. When nobody reads it (a pipe that is full,
+  a terminal stopped with Ctrl-S) the GDS goes on: 10,000 lines wait and the next ones are dropped, with a
+  warning in the status and the counter `log_lines_dropped`.
 - The deadline of a command (`?deadline=`, 10 s) counts from when the GDS reads the request: a GDS process
   that is stopped (`SIGSTOP`, a suspended machine) before it reads a command sends it when it goes on.
   `send-raw` (`POST /raw`) and the packets of a file uplink have no deadline.
@@ -296,6 +298,8 @@ meets in part:
   it. The replay then does not follow that GDS: its pages can show runs that were deleted or answer
   `database disk image is malformed`; start the replay again. On macOS the replay of a database whose GDS was
   killed (a `gk-run.db-wal` remains) keeps a GDS from starting on it until the replay is stopped.
+- A replay makes `gk-run.db-shm` and an empty `gk-run.db-wal` beside the database it reads, which a GDS that stops
+  on that file when no replay is open removes; `gk-run.db` itself is not changed.
 - A GDS that stops while a replay of its database is answering a query waits 1 s for it, then stops without
   an error and leaves its last records in `gk-run.db-wal`: the next start reads them and makes the longer check.
 - The code blocks of [plugins.md](plugins.md) are compared with the code, not compiled: a block whose parts
