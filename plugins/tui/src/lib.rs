@@ -278,7 +278,10 @@ impl Session {
 
     /// Does what `line` asks and returns what to print, as a terminal may be given it; `None` to leave.
     fn handle(&self, line: &str) -> Option<Vec<String>> {
-        Some(self.answer(line)?.iter().map(|line| show::visible(line)).collect())
+        let answer = self.answer(line)?;
+        // `HELP` is text of this program that says how a `\` is typed: `visible` would double each.
+        let as_written = matches!(line::parse(line), Ok(Line::Help(None)));
+        Some(if as_written { answer } else { answer.iter().map(|line| show::visible(line)).collect() })
     }
 
     fn answer(&self, line: &str) -> Option<Vec<String>> {
