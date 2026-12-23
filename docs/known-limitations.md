@@ -50,6 +50,9 @@ Stopping, and the flight application:
 - A GDS that is killed (`kill -9`, the out-of-memory killer) cannot stop the application it started: the
   application keeps running, and the next `run --deployment` starts a second one. Stop it by hand
   (`pkill -f bin/<name>`) before starting again.
+- An application that ended is not started again, and one started by hand in its place is not followed:
+  `application` of `GET /status` stays `ended` while the link is `connected` again. Its arguments are in the
+  log of the GDS; a restart of the GDS starts it anew.
 - An application that ends by itself while the GDS runs (a script that starts the flight software and does
   not wait for it) is no longer stopped with the GDS: what it started keeps running.
 - The flight application is started before storage is opened, so that one that cannot start leaves no run
@@ -82,6 +85,12 @@ Plugins:
 - The stream cannot be limited to one run: it sends the stored records of every run after `after_seq`. So
   `events --history` and `channels --history` without `--no-follow` print every run of a reused database;
   with `--no-follow` they give the current run only.
+- Python client: a `TestApi` used without `with` (or the fixture `groundkit_api`) fails at its first call
+  with `AttributeError`. A name the dictionary does not have raises `KeyError`, as with `fprime-gds`, not
+  `ApiError`. After a restart of the GDS, make a new `TestApi`.
+- `assert_*` and `await_*` of the Python client search from when the `TestApi` was made, or from the last
+  `clear_histories()`: `assert_telemetry` passes on a sample received before the call, also after the flight
+  software ended. Call `clear_histories()` first to ask for a new one.
 - A `gk.storage_gap` record is sent on a stream whatever kinds were asked: `events` and `channels` print it as
   a line without a name, and the page gives it to every tab that follows records.
 - `GET /records?run=<n>` of a run that is not in the database answers an empty page, not 404.
@@ -154,7 +163,9 @@ Plugins:
 
 - Retention is by run (`--storage-sqlite-keep-runs`), applied at start. There is no size limit: a disk that
   fills is a storage failure, with a warning before it. Records received while storage has failed are shown
-  live and are not stored afterwards.
+  live and are not stored afterwards. The warning `storage failed, records since are not stored` stays in
+  `warnings` after storage takes records again (`storage.state` is `ok`): records of the run were lost, and
+  the `gk.storage_gap` record names them.
 - The packets of a file transfer (`fprime.file.packet`) are not stored: they cannot be read again, and their
   sequence numbers are gaps in the history ([api.md](api.md#records)).
 - Opening a database that already holds runs takes time in proportion to its size: its integrity is checked
@@ -215,6 +226,7 @@ Files beside the database:
 - In a stored run, Uplink, Downlink, Charts, Logs and Sequences are not available: they work on the live GDS.
 - A chart of Charts, and a `chart` widget of the Dashboard, plot the samples received after they are added:
   the earlier samples of the run are stored and listed by `fprime-gk channels --history`, but not drawn.
+- Charts are not kept over a reload of the page: `Save` writes them to a file that `Load` reads.
 - Events keeps the last 200,000 events in the browser, and Advanced the last 200,000 problems; older ones
   are reached through the API.
 - `Run` of Sequences is enabled as soon as the uplink is accepted, also while the file is still queued or in
