@@ -111,7 +111,7 @@ async fn version(State(core): Shared) -> Json<Value> {
     Json(json!({
         "api": groundkit_core::API_VERSION,
         "revision": groundkit_core::API_REVISION,
-        "gds": groundkit_core::VERSION,
+        "gk": groundkit_core::VERSION,
         "dictionary": core.dictionary.version(),
         "plugins": plugins.map(|m| json!({"name": m.name, "version": m.version})).collect::<Vec<_>>(),
     }))

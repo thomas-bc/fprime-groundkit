@@ -161,7 +161,7 @@ def test_the_problems_listed_are_those_of_the_last_text_whatever_order_the_answe
         held[0].continue_()
     assert late.value.finished() is None
     # A request of the page made after the late answer: once it is answered, the page has read the late one.
-    page.evaluate('() => document.querySelector("groundkit-sequences").gds.api.post("/sequences/check", { text: "" })')
+    page.evaluate('() => document.querySelector("groundkit-sequences").gk.api.post("/sequences/check", { text: "" })')
     expect(tab.locator("#sequence-problems")).to_have_text("No problems found in the sequence.")
     assert tab.locator(".CodeMirror-lint-marker-error").count() == 0
 

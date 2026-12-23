@@ -59,7 +59,7 @@ struct Shared {
     raw_log: Option<RawLog>,
     /// Changed when a write fails: the read loop drops the connection and reconnects.
     reset: watch::Sender<u64>,
-    /// Set by `start`; link state changes are published as `gds.status` records.
+    /// Set by `start`; link state changes are published as `gk.status` records.
     records: OnceLock<Records>,
     write_timeout_ms: AtomicU64,
 }
@@ -314,7 +314,7 @@ impl Link {
         self.0.write_timeout_ms.store(limit.as_millis() as u64, Ordering::SeqCst);
     }
 
-    /// Set the link state in the status and, when it changed, publish it (`gds.status`).
+    /// Set the link state in the status and, when it changed, publish it (`gk.status`).
     fn set_state(&self, state: LinkState, peer: Option<String>, error: Option<String>) {
         if !self.0.status.set_link_state(state, peer.clone(), error.clone()) {
             return;

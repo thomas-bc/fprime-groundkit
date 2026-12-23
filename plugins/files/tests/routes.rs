@@ -445,7 +445,7 @@ async fn downlink_packets_that_are_wrong_are_reported_and_leave_no_file_outside_
         if let Some(report) = report {
             // The report too is written by the plugin, after `receive` has returned.
             wait_for!(format!("{what}: a report with {report:?}"), {
-                let reports = server.gds.records(&["fprime.file.problem", "gds.decode_error"]).await;
+                let reports = server.gds.records(&["fprime.file.problem", "gk.decode_error"]).await;
                 reports.iter().any(|r| r.body.to_string().contains(report)).then_some(())
             });
         }
@@ -1515,7 +1515,7 @@ impl Server {
     }
 
     async fn reports(&self) -> Vec<String> {
-        let reports = self.gds.records(&["fprime.file.problem", "gds.decode_error"]).await;
+        let reports = self.gds.records(&["fprime.file.problem", "gk.decode_error"]).await;
         reports.iter().map(|r| r.body.to_string()).collect()
     }
 }
@@ -1926,7 +1926,7 @@ async fn cfdp_pdus_cut_or_changed_fault_nothing_and_give_no_wrong_file() {
         assert_eq!(std::fs::read(downlink.join(name)).unwrap(), content, "{name}");
     }
     assert_eq!(names(&downlink.join(".partial")), Vec::<String>::new());
-    let refused = server.gds.records(&["gds.decode_error"]).await;
+    let refused = server.gds.records(&["gk.decode_error"]).await;
     assert!(refused.len() > 100, "{} decode errors", refused.len());
     assert!(
         !refused.iter().any(|r| r.body.to_string().contains("panic")),

@@ -13,7 +13,7 @@ from lib.gds import EVENT, Gds
 from lib.process import start, stop, wait_for
 
 NO_OP = "CdhCore.cmdDisp.CMD_NO_OP"
-PROBLEMS = ["gds.decode_error", "gds.unknown_packet"]
+PROBLEMS = ["gk.decode_error", "gk.unknown_packet"]
 # The sizes of the pieces of the first link, over and over: a frame is cut anywhere, its header included.
 SIZES = (1, 2, 5, 13, 89, 610, 3)
 

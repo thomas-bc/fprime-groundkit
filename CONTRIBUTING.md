@@ -125,7 +125,7 @@ design, to discuss before it is written.
 | Rule | Held by |
 |---|---|
 | The record is the one data model of plugins, storage, API, page and Python | [docs/architecture.md](docs/architecture.md#records) |
-| A record is numbered, stored, then broadcast, in that order; a storage failure is a `gds.storage_gap` record, never a silent loss | `crates/groundkit-core/tests/core.rs`, `storage_failure.rs` |
+| A record is numbered, stored, then broadcast, in that order; a storage failure is a `gk.storage_gap` record, never a silent loss | `crates/groundkit-core/tests/core.rs`, `storage_failure.rs` |
 | Plugins are composed at compile time, one line each in `crates/groundkit/src/lib.rs`; nothing is loaded at run time | `examples/custom-gds`, built and run by `scripts/check.sh fast` |
 | A plugin depends on no other plugin | `scripts/check.sh fast` reads the crate graph |
 | Two plugins that register the same name stop the start, with both names | `crates/groundkit-core/tests/registry.rs` |

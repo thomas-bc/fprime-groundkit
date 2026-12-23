@@ -1,11 +1,11 @@
 /* The Dashboard tab. Colours are the variables of the page shell. */
 .widgets { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
-gds-widget-row > .widgets { flex-direction: row; flex-wrap: wrap; align-items: flex-start; }
-gds-widget-row > .widgets > * { flex: 1 1 320px; min-width: 0; }
-gds-widget-box { display: block; border: 1px solid var(--border); border-radius: var(--radius); padding: 8px 10px; }
+gk-widget-row > .widgets { flex-direction: row; flex-wrap: wrap; align-items: flex-start; }
+gk-widget-row > .widgets > * { flex: 1 1 320px; min-width: 0; }
+gk-widget-box { display: block; border: 1px solid var(--border); border-radius: var(--radius); padding: 8px 10px; }
 .widget-title { font-weight: 600; margin: 0 0 6px; }
-gds-widget-text { display: block; white-space: pre-wrap; }
-gds-widget-channels, gds-widget-events, gds-widget-command, gds-widget-tabs, gds-widget-chart { display: block; min-width: 0; }
-gds-widget-command form { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
-gds-widget-chart .widget-chart { position: relative; height: 14rem; }
+gk-widget-text { display: block; white-space: pre-wrap; }
+gk-widget-channels, gk-widget-events, gk-widget-command, gk-widget-tabs, gk-widget-chart { display: block; min-width: 0; }
+gk-widget-command form { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+gk-widget-chart .widget-chart { position: relative; height: 14rem; }
 .widget-problem { border: 1px dashed var(--bad); border-radius: var(--radius); padding: 6px 10px; color: var(--bad); }

@@ -5056,10 +5056,10 @@ Apache License 2.0 (Apache-2.0), used by:
   groundkit-logs
   groundkit-online
   groundkit-params
-  groundkit-repl
   groundkit-sequences
   groundkit-storage-memory
   groundkit-storage-sqlite
+  groundkit-tui
   allocator-api2 (https://github.com/zakarumych/allocator-api2)
   async-trait (https://github.com/dtolnay/async-trait)
   document-features (https://github.com/slint-ui/document-features)

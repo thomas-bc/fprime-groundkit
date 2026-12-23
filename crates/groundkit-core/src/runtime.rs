@@ -359,7 +359,7 @@ fn storage_config(
     StorageConfig {
         options: config.plugin_config(registry, plugin).unwrap_or_default(),
         kinds: registry.kinds.clone(),
-        gds_version: VERSION.to_string(),
+        gk_version: VERSION.to_string(),
         dictionary_version: dictionary.map(|d| d.version().to_string()).unwrap_or_default(),
         dictionary_hash: Sha256::digest(&dictionary_json).iter().map(|b| format!("{b:02x}")).collect(),
         dictionary_json,

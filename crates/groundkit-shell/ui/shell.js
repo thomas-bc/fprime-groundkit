@@ -1,5 +1,5 @@
-// The page shell: navigation, status bar, and the `gds` object every tab receives.
-// Tabs reach the GDS only through `gds`, which uses the public API (/api/v1) alone.
+// The page shell: navigation, status bar, and the `gk` object every tab receives.
+// Tabs reach the GDS only through `gk`, which uses the public API (/api/v1) alone.
 import { html, render } from "/ui/lit.js";
 
 let leaving = false;
@@ -30,7 +30,7 @@ const api = {
 let liveRun = null;
 let liveStarted = null;
 let kinds = new Set(); // the record kinds the plugins of this GDS registered
-const NOTICE = "gds.notice";
+const NOTICE = "gk.notice";
 
 // The clock of the GDS, for what is compared with a ground time (the age of a sample, the present of a
 // chart): the clock of this computer may differ from it, and may be set while the page is open. The
@@ -61,17 +61,17 @@ function restarted() {
   if (leaving) return;
   leaving = true;
   const address = new URL(location.href);
-  if (gds.run.live) {
+  if (gk.run.live) {
     // The run is named with the time it started: a GDS without `--database` writes run 1 again.
     const started = liveStarted ? `, started ${liveStarted.slice(0, 19).replace("T", " ")},` : "";
     sessionStorage.setItem(NOTICE, `The GDS was restarted: run ${liveRun}${started} is over. The page now shows the new live run.`);
     address.searchParams.delete("run");
   } else {
-    sessionStorage.setItem(NOTICE, `The GDS was restarted: a new live run is in the run selector. The page still shows stored run ${gds.run.number}.`);
+    sessionStorage.setItem(NOTICE, `The GDS was restarted: a new live run is in the run selector. The page still shows stored run ${gk.run.number}.`);
   }
   history.replaceState(null, "", address);
   // A tab keeps what was being written (in sessionStorage) for the page that comes next.
-  window.dispatchEvent(new Event("gds-reload"));
+  window.dispatchEvent(new Event("gk-reload"));
   location.reload();
 }
 
@@ -112,7 +112,7 @@ function params(query = {}) {
   if (query.afterSeq !== undefined) out.set("after_seq", query.afterSeq);
   if (query.beforeSeq !== undefined) out.set("before_seq", query.beforeSeq);
   // A stored run is read with its number; the live run is the one the GDS writes.
-  if (!gds.run.live) out.set("run", gds.run.number);
+  if (!gk.run.live) out.set("run", gk.run.number);
   if (query.limit !== undefined) out.set("limit", query.limit);
   if (query.text) out.set("text", query.text);
   for (const filter of query.filters || []) out.append("filter", filter);
@@ -187,13 +187,13 @@ const records = {
     const wanted = query.kinds.filter((kind) => kinds.has(kind));
     const deliver = (list) => {
       // The stream replays what is after a record whatever its run: only the run shown is delivered.
-      const fresh = list.filter((r) => (last === null || BigInt(r.seq) > last) && r.run === gds.run.number);
+      const fresh = list.filter((r) => (last === null || BigInt(r.seq) > last) && r.run === gk.run.number);
       if (!fresh.length || stopped) return;
       last = BigInt(fresh[fresh.length - 1].seq);
       callback(fresh);
     };
     const open = () => {
-      if (stopped || !gds.run.live) return;
+      if (stopped || !gk.run.live) return;
       const scheme = location.protocol === "https:" ? "wss" : "ws";
       const q = params({ kinds: wanted, afterSeq: last === null ? undefined : last.toString() });
       socket = new WebSocket(`${scheme}://${location.host}/api/v1/stream?${q}`);
@@ -379,21 +379,21 @@ function renderStatus() {
   const link = silent ? "unknown" : status.error ? "unreachable" : s ? s.link.state : "…";
   const badge = (text, good) => html`<span class="badge ${good ? "good" : "bad"}">${text}</span>`;
   const item = (label, value) => html`<span><span class="label">${label}</span> ${value}</span>`;
-  const errors = (counters["kind.gds.decode_error"] || 0) + (counters["kind.gds.unknown_packet"] || 0)
-    + (counters["kind.raw.discarded"] || 0) + (counters["kind.gds.plugin_fault"] || 0);
+  const errors = (counters["kind.gk.decode_error"] || 0) + (counters["kind.gk.unknown_packet"] || 0)
+    + (counters["kind.raw.discarded"] || 0) + (counters["kind.gk.plugin_fault"] || 0);
   // The last answer of a GDS that no longer answers is not shown as its state: the foot is about the GDS
   // (the run it writes, the last sequence number it gave), whatever run the page shows.
   const gone = Boolean(status.error);
   const known = (value) => (gone ? "unknown" : value);
   // `projectVersion` and `frameworkVersion` of the metadata, `unknown` without.
-  const metadata = (gds.dictionary && gds.dictionary.metadata) || {};
+  const metadata = (gk.dictionary && gk.dictionary.metadata) || {};
   // The application the GDS started ended by itself: why no flight software is connected.
   const app = !status.error && s && s.application && s.application.state === "ended" ? s.application : null;
   const ended = !app ? "" : `application ended (${app.signal !== null ? `signal ${app.signal}`
     : app.exit_code !== null ? `exit code ${app.exit_code}` : "status unknown"})`;
   // In the header, always in sight: is the GDS answering, and is the flight software connected to it.
   render(html`
-    <span id="gds-state" title=${silent ? "The GDS is running but does not answer: what is shown is not current" : "The GDS answers this page"}>GDS ${badge(silent ? "not answering" : status.error ? "unreachable" : "running", !status.error)}</span>
+    <span id="gk-state" title=${silent ? "The GDS is running but does not answer: what is shown is not current" : "The GDS answers this page"}>GDS ${badge(silent ? "not answering" : status.error ? "unreachable" : "running", !status.error)}</span>
     <span id="link-state" title=${(s && (s.link.error || s.link.peer)) || ""}>Link ${badge(link, link === "connected")} <span id="app-state">${ended}</span></span>
   `, document.querySelector("#health"));
   render(html`
@@ -412,22 +412,22 @@ function renderStatus() {
 const settings = {
   get(name, fallback) {
     try {
-      const stored = localStorage.getItem("gds." + name);
+      const stored = localStorage.getItem("gk." + name);
       return stored === null ? fallback : JSON.parse(stored);
     } catch { return fallback; }
   },
   set(name, value) {
     // Whether it was kept: not in private mode, nor when the browser has no room left for it.
-    try { localStorage.setItem("gds." + name, JSON.stringify(value)); return true; } catch { return false; }
+    try { localStorage.setItem("gk." + name, JSON.stringify(value)); return true; } catch { return false; }
   },
 };
 
-export const gds = { api, records, format, status, clock, settings, run: { number: null, live: true }, dictionary: null, types: null, version: null, tabs: [] };
-window.gds = gds;
+export const gk = { api, records, format, status, clock, settings, run: { number: null, live: true }, dictionary: null, types: null, version: null, tabs: [] };
+window.gk = gk;
 
 // ---- shared elements ------------------------------------------------------------------
 
-// <gds-value>: a decoded value, shown as text whatever it contains.
+// <gk-value>: a decoded value, shown as text whatever it contains.
 // An array or a structure is one line that opens into its members, each under its index or its name.
 class GdsValue extends HTMLElement {
   set value(value) {
@@ -439,7 +439,7 @@ function members(value) {
   return html`<div class="members">${Object.entries(value).map(([key, member]) => html`<span class="key">${key}</span>
     ${typeof member === "object" && member !== null ? members(member) : html`<span>${format.value(member)}</span>`}`)}</div>`;
 }
-customElements.define("gds-value", GdsValue);
+customElements.define("gk-value", GdsValue);
 
 // ---- tabs -----------------------------------------------------------------------------
 
@@ -466,8 +466,8 @@ function unavailablePanel(tab) {
   panel.dataset.unavailable = tab.id;
   render(html`
     <h2>${tab.title}</h2>
-    <div>${UNAVAILABLE}: this tab works on the live GDS only, and run ${gds.run.number} is read from the database.
-      ${gds.run.replay ? "There is none to choose: this GDS only serves a database (--replay) and has no live run."
+    <div>${UNAVAILABLE}: this tab works on the live GDS only, and run ${gk.run.number} is read from the database.
+      ${gk.run.replay ? "There is none to choose: this GDS only serves a database (--replay) and has no live run."
         : "Choose the live run in the run selector of the header to use it."}</div>
   `, panel);
   return panel;
@@ -507,7 +507,7 @@ function mount(tab) {
         thrown = new Error(`<${tab.definition.element}> could not be created`);
       }
       if (!thrown) {
-        element.gds = gds;
+        element.gk = gk;
         main.append(element);
         tab.panel = element;
       }
@@ -596,14 +596,14 @@ function theme(name) {
 function runSelector(runs, live, missing = null) {
   const select = document.querySelector("#run-select");
   render([missing === null ? "" : html`<option selected disabled>Run ${missing} (not stored)</option>`,
-    ...runs.slice().reverse().map((r) => html`<option value=${r.run} ?selected=${missing === null && r.run === gds.run.number}>
+    ...runs.slice().reverse().map((r) => html`<option value=${r.run} ?selected=${missing === null && r.run === gk.run.number}>
     Run ${r.run}${r.run === live ? " (live)" : ` – ${r.started.slice(0, 19).replace("T", " ")}`}</option>`)], select);
   select.onchange = () => {
     const address = new URL(location.href);
     if (Number(select.value) === live) address.searchParams.delete("run"); else address.searchParams.set("run", select.value);
     location.assign(address);
   };
-  document.querySelector("#stored-run").hidden = gds.run.live;
+  document.querySelector("#stored-run").hidden = gk.run.live;
 }
 
 async function start() {
@@ -626,12 +626,12 @@ async function start() {
       document.querySelector("#tab").append(panel);
       return;
     }
-    gds.run = { number, started: shown.started, live: number === live, replay: live === null };
+    gk.run = { number, started: shown.started, live: number === live, replay: live === null };
     liveRun = current.run;
     runSelector(runs, live);
-    [gds.dictionary, gds.version] = await Promise.all([api.get(`/dictionary?run=${number}`), api.get("/version")]);
+    [gk.dictionary, gk.version] = await Promise.all([api.get(`/dictionary?run=${number}`), api.get("/version")]);
     kinds = new Set((await api.get("/kinds")).map((kind) => kind.id));
-    gds.types = typeResolver(gds.dictionary);
+    gk.types = typeResolver(gk.dictionary);
   } catch (error) {
     document.querySelector("#tab").append(errorPanel({ id: "shell", title: "GDS", module: "/api/v1" }, error));
     return;
@@ -649,7 +649,7 @@ async function start() {
   document.querySelector("#new-window").onclick = () => window.open(window.location);
   const flow = document.querySelector("#data-flow");
   let quiet = null;
-  gds.records.follow({ kinds: ["fprime.event", "fprime.channel"] }, (records) => {
+  gk.records.follow({ kinds: ["fprime.event", "fprime.channel"] }, (records) => {
     if (!records.length) return;
     flow.dataset.flow = "on";
     flow.title = "Data is arriving";
@@ -657,7 +657,7 @@ async function start() {
     quiet = setTimeout(() => { flow.dataset.flow = "off"; flow.title = "No data for 5 seconds"; }, 5000);
   });
   // With `keep`, the reading the Events tab asks for: the events of the run are read once for both.
-  gds.records.follow({ kinds: ["fprime.event"], afterSeq: 0, keep: EVENTS_KEPT }, (records) => {
+  gk.records.follow({ kinds: ["fprime.event"], afterSeq: 0, keep: EVENTS_KEPT }, (records) => {
     for (const record of records) if (record.body.severity in counts) counts[record.body.severity] += 1;
     showCounts();
   });
@@ -687,13 +687,13 @@ async function start() {
     try {
       await within((async () => {
         const module = (await import(entry.module)).default || {};
-        if (module.setup) await module.setup(gds);
+        if (module.setup) await module.setup(gk);
       })(), entry.module);
     } catch (error) {
       console.error(`module ${entry.id}`, error);
     }
   }));
-  gds.tabs = tabs.map((t) => ({ id: t.id, title: t.title, module: t.module }));
+  gk.tabs = tabs.map((t) => ({ id: t.id, title: t.title, module: t.module }));
   // One module failing to load or to set up must not stop the others (UI-3).
   await Promise.all(tabs.map(async (tab) => {
     try {
@@ -701,9 +701,9 @@ async function start() {
         const module = await import(tab.module);
         tab.definition = module.default || {};
         if (!tab.definition.element) throw new Error("the module has no default export naming its element");
-        if (tab.definition.setup) await tab.definition.setup(gds);
+        if (tab.definition.setup) await tab.definition.setup(gk);
       })(), tab.module);
-      tab.unavailable = !gds.run.live && tab.definition.live === true;
+      tab.unavailable = !gk.run.live && tab.definition.live === true;
       tab.button.classList.toggle("unavailable", tab.unavailable);
       if (tab.unavailable) tab.button.title = UNAVAILABLE;
     } catch (error) {

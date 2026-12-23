@@ -296,8 +296,8 @@ class CommandsTab extends LitElement {
 
   connectedCallback() {
     super.connectedCallback();
-    const types = this.gds.types;
-    const listed = (this.gds.dictionary.commands || [])
+    const types = this.gk.types;
+    const listed = (this.gk.dictionary.commands || [])
       .map((c) => ({
         name: c.name, opcode: c.opcode, annotation: c.annotation || "",
         params: c.formalParams.map((p) => ({ name: p.name, annotation: p.annotation || "", type: types.resolve(p.type) })),
@@ -307,7 +307,7 @@ class CommandsTab extends LitElement {
     // with CMD_NO_OP is selected at start, or else the first command.
     const first = listed.find((c) => c.name.split(".").pop().startsWith("CMD_NO_OP")) || listed[0];
     if (first) this.show(first);
-    const format = this.gds.format;
+    const format = this.gk.format;
     const opcode = (r) => r.id ?? (this.commands.find((c) => c.name === r.body.name) || {}).opcode;
     this.columns = [
       { key: "ground", title: "Ground time", class: "nowrap mono", text: (r) => format.groundTime(r.ground_time) },
@@ -318,9 +318,9 @@ class CommandsTab extends LitElement {
         <button class="action secondary" type="button" data-action="load" title="Put this command and its arguments in the form"
           @click=${() => this.loadRecord(r)}>Load</button>
         <button class="action secondary" type="button" data-action="resend" title="Send this command again as it was sent"
-          ?disabled=${!this.gds.run.live || this.sending} @click=${() => this.send({ name: r.body.name, args: r.body.args || {} })}>Resend</button>` },
+          ?disabled=${!this.gk.run.live || this.sending} @click=${() => this.send({ name: r.body.name, args: r.body.args || {} })}>Resend</button>` },
     ];
-    this.stop = this.gds.records.follow({ kinds: [KIND], afterSeq: 0 }, (records) => this.sent(records));
+    this.stop = this.gk.records.follow({ kinds: [KIND], afterSeq: 0 }, (records) => this.sent(records));
     this.stop.ready.then(() => { this.dataset.history = "loaded"; });
   }
 
@@ -340,7 +340,7 @@ class CommandsTab extends LitElement {
   argumentText(record) {
     const command = this.commands.find((c) => c.name === record.body.name);
     const args = record.body.args || {};
-    if (!command || Array.isArray(args)) return this.gds.format.value(Object.values(args));
+    if (!command || Array.isArray(args)) return this.gk.format.value(Object.values(args));
     return command.params.map((p) => shown(p.type, args[p.name])).join(", ");
   }
 
@@ -534,7 +534,7 @@ class CommandsTab extends LitElement {
     this.message = null;
     this.sending = true;
     try {
-      const sent = await this.gds.api.post("/commands", request);
+      const sent = await this.gk.api.post("/commands", request);
       this.message = { error: false, text: `${request.name} sent (record ${sent.seq})` };
       if (this.selected && this.selected.name === request.name) this.was = false;
     } catch (error) {
@@ -648,7 +648,7 @@ class CommandsTab extends LitElement {
             ${command.params.length ? html`<div><label>Arguments</label></div>` : nothing}
             ${command.params.map((p) => this.input(p.type, this.values[p.name], [p.name], p.name, p.annotation))}
             <div class="toolbar">
-              <button class="action" id="command-send" type="submit" ?disabled=${this.sending || !this.gds.run.live} @mousedown=${() => this.pressed()}>Send Command</button>
+              <button class="action" id="command-send" type="submit" ?disabled=${this.sending || !this.gk.run.live} @mousedown=${() => this.pressed()}>Send Command</button>
               <button class="action secondary" type="button" id="command-clear" @click=${() => this.clear()}>Clear Arguments</button>
             </div>` : this.unknown ? html`<h2>Sending Command: <span id="command-name">${this.unknown}</span></h2>
               <div class="error-text" id="command-unknown">${this.unknown} is not a command.</div>
@@ -664,8 +664,8 @@ class CommandsTab extends LitElement {
         @keydown=${(e) => { if (e.key === "Enter") this.entered(e.target); }} @blur=${(e) => this.entered(e.target)}>
       ${this.lineError ? html`<div class="error-text" id="command-string-error">${this.lineError}</div>` : nothing}
       <h3>Command history</h3>
-      <gds-table id="command-history" name="history" latest="first" .columns=${this.columns} .rows=${this.history} .version=${this.version}
-        .rowClass=${(r) => `outcome-${r.body.outcome}`} .rowId=${(r) => r.seq}></gds-table>`;
+      <gk-table id="command-history" name="history" latest="first" .columns=${this.columns} .rows=${this.history} .version=${this.version}
+        .rowClass=${(r) => `outcome-${r.body.outcome}`} .rowId=${(r) => r.seq}></gk-table>`;
   }
 }
 customElements.define("commands-tab", CommandsTab);

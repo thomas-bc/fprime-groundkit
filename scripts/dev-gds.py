@@ -44,7 +44,7 @@ def arguments():
                         help="degrade the link: delay=<seconds per chunk>, drop=<fraction of chunks>, "
                              "corrupt=<fraction of chunks with one bit flipped>; may be repeated; delay=0 adds "
                              "the proxy alone, for SIGUSR1 and SIGUSR2")
-    parser.add_argument("--replay", metavar="DATABASE", help="serve a copy of this gds.db, without Ref and without a link")
+    parser.add_argument("--replay", metavar="DATABASE", help="serve a copy of this gk-run.db, without Ref and without a link")
     parser.add_argument("--fprime-gk", default=os.environ.get("FPRIME_GK") or "target/debug/fprime-gk")
     parser.add_argument("options", nargs="*", help="after --: more options of `fprime-gk run`")
     return parser.parse_args()
@@ -73,7 +73,7 @@ def main():
     ref = proxy = None
     if args.replay:
         # A copy: the database attached to an issue stays as it was received.
-        database = str(shutil.copy(built(args.replay, "give the gds.db of a run"), out / "replayed.db"))
+        database = str(shutil.copy(built(args.replay, "give the gk-run.db of a run"), out / "replayed.db"))
         gds = Gds(binary, out, "--replay", database, *args.options)
         state["replay"] = database
     else:
@@ -88,7 +88,7 @@ def main():
             gds.link_port = proxy.port
         ref = start_ref(ref_bin, gds, f"{out}/ref")
         gds.wait_for_telemetry()
-        state |= {"run": gds.run_dir(), "raw_log": f"{gds.run_dir()}/raw.log", "database": f"{gds.run_dir()}/gds.db",
+        state |= {"run": gds.run_dir(), "raw_log": f"{gds.run_dir()}/raw.log", "database": f"{gds.run_dir()}/gk-run.db",
                   "ref_log": f"{out}/ref/ref.log", "ref_directory": f"{out}/ref", "framing": args.framing,
                   "link": dict(args.link)}
     state |= {"url": gds.url, "command": gds.command}

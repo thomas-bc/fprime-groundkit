@@ -61,9 +61,9 @@ def test_a_gds_that_stops_has_written_the_three_files(groundkit_bin, ref_bin, di
         send_and_wait(gds)
         run_dir = gds.run_dir()
     assert NOT_WRITTEN not in gds.log_text()
-    assert sorted(os.listdir(run_dir)) == ["channel.log", "command.log", "event.log", "gds.db", "raw.log"]
+    assert sorted(os.listdir(run_dir)) == ["channel.log", "command.log", "event.log", "gk-run.db", "raw.log"]
     texts = lines(run_dir)
-    assert columns(texts) == stored(f"{run_dir}/gds.db")
+    assert columns(texts) == stored(f"{run_dir}/gk-run.db")
     assert all(texts.values()), texts
     assert texts["fprime.command"][0].endswith(',CdhCore.cmdDisp.CMD_NO_OP_STRING,16777217,{"arg1":"one, two"}')
     assert any(line.endswith(",ACTIVITY_HI,Received a NO-OP string=one, two") for line in texts["fprime.event"])
@@ -74,9 +74,9 @@ def test_a_gds_that_is_killed_has_no_file_and_export_logs_writes_them_from_its_d
         send_and_wait(gds)
         run_dir = gds.run_dir()
         gds.kill()
-    database = f"{run_dir}/gds.db"
+    database = f"{run_dir}/gk-run.db"
     # Nothing was written at the kill, and what the GDS stored is in the log beside its database.
-    assert sorted(os.listdir(run_dir)) == ["gds.db", "gds.db-shm", "gds.db-wal", "raw.log"]
+    assert sorted(os.listdir(run_dir)) == ["gk-run.db", "gk-run.db-shm", "gk-run.db-wal", "raw.log"]
     assert os.path.getsize(f"{database}-wal") > 0
 
     export = lambda *options: subprocess.run(
@@ -106,7 +106,7 @@ def test_a_stop_with_no_time_for_the_files_ends_without_them_and_without_what_it
     gds = Gds(groundkit_bin, out, dictionary=dictionary_kept)
     run_dir = gds.run_dir()
     # More events than the stop has time to write, stored as the GDS stores them.
-    writer = sqlite3.connect(f"{run_dir}/gds.db", timeout=60)
+    writer = sqlite3.connect(f"{run_dir}/gk-run.db", timeout=60)
     run, last = writer.execute("SELECT max(run), (SELECT coalesce(max(seq), 0) FROM records) FROM runs").fetchone()
     body = json.dumps({"name": "a.b.E", "severity": "ACTIVITY_HI", "display_text": "one event of very many"})
     writer.executemany(
@@ -118,5 +118,5 @@ def test_a_stop_with_no_time_for_the_files_ends_without_them_and_without_what_it
     gds.process.send_signal(signal.SIGTERM)
     assert gds.process.wait(timeout=60) == 0, gds.log_text()
     # The process has ended: what is there now stays.
-    assert sorted(os.listdir(run_dir)) == ["gds.db", "raw.log"]
+    assert sorted(os.listdir(run_dir)) == ["gk-run.db", "raw.log"]
     assert gds.log_text().count(NOT_WRITTEN) == 1, gds.log_text()

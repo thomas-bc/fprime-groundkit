@@ -113,7 +113,7 @@ reg.add_kind(KindSpec {
 })?;
 ```
 
-The identifier is `<namespace>.<name>`; `fprime`, `raw` and `gds` are those of the stock plugins. `fields` are
+The identifier is `<namespace>.<name>`; `fprime`, `raw` and `gk` are those of the stock plugins. `fields` are
 the body fields a client may filter on (`filter=author:eq:me`), `text_fields` the ones the `text` parameter
 searches; both are JSON pointers into the body. From then on storage, `GET /api/v1/records?kind=example.note`,
 the stream and the Python client carry the kind with no other code.
@@ -164,7 +164,7 @@ the option `apid`.
   packets of the value the dictionary gives that type in `ComCfg.Apid`; an encoder writes
   `PacketType::COMMAND.in_dictionary(dict)`.
 - A decoder may return several records for one packet; `raw` of each is the bytes of that item.
-- An error, or a panic, becomes a `gds.decode_error` record with the reason and the packet. The link goes on.
+- An error, or a panic, becomes a `gk.decode_error` record with the reason and the packet. The link goes on.
 - Put the text to show in the body: an old run is displayed from what was stored.
 
 ## A handler
@@ -195,7 +195,7 @@ log directory of the run: write files under it), `stored_dir` (of a GDS started 
 metadata for the framing layers, the name recorded as the client, and whether the bytes are kept in the `raw.sent`
 record. It gives the sequence number of that record or a `SendError`, which `?` does not turn into the `Error` of
 a handler: map it (`.map_err(|e| Error::Config(e.to_string()))`) or handle it. A handler that panics is reported as a
-`gds.plugin_fault` record and in the status; the rest of the GDS keeps running, which the example shows with a
+`gk.plugin_fault` record and in the status; the rest of the GDS keeps running, which the example shows with a
 note that says `panic`.
 
 Plugin code must not block. A handler and a route are tasks of the runtime that serves the API: one that
@@ -280,7 +280,7 @@ class NotesTab extends HTMLElement {
   connectedCallback() {
     const list = document.createElement("ul");
     this.replaceChildren(list);
-    this.stop = this.gds.records.follow({ kinds: ["example.note"], afterSeq: 0 }, (records) => {
+    this.stop = this.gk.records.follow({ kinds: ["example.note"], afterSeq: 0 }, (records) => {
       list.append(...records.map((record) => {
         const item = document.createElement("li");
         item.textContent = `${record.ground_time} ${record.body.text}`;
@@ -298,12 +298,12 @@ customElements.define("notes-tab", NotesTab);
 and ends with its default export, which names that element: the last line of
 [`examples/custom-gds/ui/notes.js`](../examples/custom-gds/ui/notes.js).
 
-- The contract is the default export and the custom element. The shell sets `element.gds` before the element is
+- The contract is the default export and the custom element. The shell sets `element.gk` before the element is
   put in the page; its members are listed in [architecture.md](architecture.md#the-page).
 - The files are served under `/ui/plugins/<tab_id>/`. Import Lit from `/ui/lit.js` if you want it; plain
   JavaScript works as well. Scripts and styles from other hosts are refused by the content security policy.
 - Put values in the page as text (`textContent`, Lit templates), never as HTML.
-- For a table, use `<gds-table>`: give it `name`, `columns` and `rows` and it brings the filter, sorting, paging,
+- For a table, use `<gk-table>`: give it `name`, `columns` and `rows` and it brings the filter, sorting, paging,
   column choice and CSV export of every other tab. Its properties are described at the top of
   [`crates/groundkit-shell/ui/table.js`](../crates/groundkit-shell/ui/table.js).
 - Use the variables of `/ui/shell.css` for colours (`var(--text)`, `var(--panel)`, `var(--border)`,
@@ -317,13 +317,13 @@ and ends with its default export, which names that element: the last line of
 - The `hidden` attribute hides an element in every tab, whatever `display` a rule of yours gives it: the page
   has `[hidden] { display: none !important; }`.
 - Add `live: true` to the default export when the tab only makes sense on the live GDS; the shell then shows
-  the reason in its place while a stored run is displayed. Otherwise read `gds.run` and use
-  `gds.records.follow`, which reads the run shown. A kind that no plugin of the binary registers is left
+  the reason in its place while a stored run is displayed. Otherwise read `gk.run` and use
+  `gk.records.follow`, which reads the run shown. A kind that no plugin of the binary registers is left
   out of what is followed: a tab works in a composition without the plugin of a kind it also shows.
   With `keep: n` beside `afterSeq: 0`, the followers of the same kinds share one reading of the run, of which
   the page holds the last `n` records: a follower that starts later receives those first. The header and the
   Events tab read the events so.
-- Call the API with `gds.api.get(path)` and `gds.api.post(path, body, query)`, not `fetch`: they name the
+- Call the API with `gk.api.get(path)` and `gk.api.post(path, body, query)`, not `fetch`: they name the
   live run to the server, so that a page left open across a restart does not act on the new run. `body` is
   sent as JSON, or as it is when it is a `Blob`, a `File`, an `ArrayBuffer` or a typed array.
 - `order` places the tab; `[tab_order]` in the configuration file overrides it. A name
@@ -334,13 +334,13 @@ and ends with its default export, which names that element: the last line of
   a module that is not read, or whose `setup` has not ended, 10 seconds after the page asked for it; the page
   shows its first tab once every module is read or given up. A module given up is not stopped: a file that
   arrives later is still run, and its tab stays the error panel until the page is loaded again.
-  A column of a `<gds-table>` whose `text`, `cell` or `rank` throws for a row does not end the tab: that cell
+  A column of a `<gk-table>` whose `text`, `cell` or `rank` throws for a row does not end the tab: that cell
   reads `(cannot be shown)`, the row is still filtered, sorted and exported, and the console of the browser
   has the error once for the column.
 
 ## A dashboard widget
 
-A widget type `name` of a dashboard definition is the custom element `gds-widget-name`. A plugin adds a type
+A widget type `name` of a dashboard definition is the custom element `gk-widget-name`. A plugin adds a type
 by serving a module that defines the element, with a `UiBundle` without a title
 ([`examples/browser-gds`](../examples/browser-gds)):
 
@@ -349,16 +349,16 @@ by serving a module that defines the element, with a `UiBundle` without a title
 class LinkStateWidget extends HTMLElement {
   connectedCallback() {
     const label = typeof this.options.label === "string" ? this.options.label : "Link";
-    this.stop = this.gds.status.subscribe((status) => { this.textContent = `${label}: ${status.link.state}`; });
+    this.stop = this.gk.status.subscribe((status) => { this.textContent = `${label}: ${status.link.state}`; });
   }
   disconnectedCallback() {
     if (this.stop) this.stop();
   }
 }
-customElements.define("gds-widget-link-state", LinkStateWidget);
+customElements.define("gk-widget-link-state", LinkStateWidget);
 ```
 
-The Dashboard sets `gds` and `options` (the object of the widget in the definition file) before the element is
+The Dashboard sets `gk` and `options` (the object of the widget in the definition file) before the element is
 put in the page. `options` comes from a file: check it and show it as text. A definition that names a type no
 element defines shows a box that says so. The browser check loads a dashboard with this widget.
 The definition format is in [dashboard.md](dashboard.md).
@@ -589,8 +589,8 @@ The version is 0.1.0. Until 1.0:
   may appear, none changes meaning or disappears. A client ignores what it does not know.
 - The body of a stock record kind is described by its `KindSpec` (`GET /api/v1/kinds`) and follows the same
   rule.
-- The prelude of `groundkit-core` (`groundkit::core::prelude`), `Gds::builder`, the `gds` object of the page and the
-  `gds-widget-<name>` convention may change between minor versions. Each change is listed in
+- The prelude of `groundkit-core` (`groundkit::core::prelude`), `Gds::builder`, the `gk` object of the page and the
+  `gk-widget-<name>` convention may change between minor versions. Each change is listed in
   [CHANGELOG.md](../CHANGELOG.md) with what a plugin has to change. The prelude re-exports `axum`, `clap`,
   `bytes`, `serde_json` and `async_trait`: a new major version of one of them is such a change.
 - The names of the stock plugins, adapters, framing profiles and storages are kept; they are what a

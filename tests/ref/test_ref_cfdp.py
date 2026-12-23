@@ -25,7 +25,7 @@ def test_cfdp_ref_takes_commands_and_has_the_commands_of_cfdp_manager(groundkit_
         wait_for("the command to complete", lambda: [
             r for r in gds.records(EVENT, after_seq=start) if r["body"]["name"].endswith("OpCodeCompleted")])
         assert any(command["name"] == f"{CFDP}.SendFile" for command in gds.client.dictionary()["commands"])
-        assert not gds.records(["gds.decode_error", "gds.unknown_packet", "raw.discarded"])
+        assert not gds.records(["gk.decode_error", "gk.unknown_packet", "raw.discarded"])
         gds.healthy()
 
 
@@ -68,7 +68,7 @@ def cfdp(groundkit_bin, ref_cfdp_bin, dictionary_cfdp, module_out):
         gds.store = f"{module_out}/store"
         yield gds
         # Nothing of the transfers was reported as wrong, and every packet was decoded.
-        assert not gds.records(["fprime.file.problem", "gds.decode_error", "gds.unknown_packet"])
+        assert not gds.records(["fprime.file.problem", "gk.decode_error", "gk.unknown_packet"])
         assert not os.listdir(f"{gds.store}/downlink/.partial")
         gds.healthy()
 
@@ -154,4 +154,4 @@ def test_cfdp_ref_refuses_to_send_an_empty_file_and_the_ground_reports_nothing(c
     cfdp.wait_for_event("cfdpManager.TxZeroLengthFile", start)
     cfdp.wait_for_event("cfdpManager.TxFileTransferFailed", start)
     assert len(cfdp.client.get("files/downlink")["transfers"]) == before
-    assert not cfdp.records(["fprime.file.problem", "gds.decode_error"], after_seq=start)
+    assert not cfdp.records(["fprime.file.problem", "gk.decode_error"], after_seq=start)

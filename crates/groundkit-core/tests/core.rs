@@ -106,7 +106,7 @@ async fn records_are_numbered_stored_then_broadcast() {
     let mut live = records.subscribe(Filter::default(), None);
     for n in 0..5 {
         let seq = records.publish(NewRecord::new("t.packet", json!({"n": n}))).await.unwrap();
-        // Record 1 is the `gds.status` record of the link connecting.
+        // Record 1 is the `gk.status` record of the link connecting.
         assert_eq!(seq, n + 2);
     }
     for n in 2..=6 {
@@ -243,7 +243,7 @@ async fn packets_are_routed_and_bad_ones_recorded_without_stopping_the_link() {
     let kinds: Vec<&str> = all.iter().map(|r| r.kind.as_str()).collect();
     assert_eq!(
         kinds,
-        ["t.packet", "gds.decode_error", "gds.decode_error", "gds.unknown_packet", "raw.discarded", "t.packet"]
+        ["t.packet", "gk.decode_error", "gk.decode_error", "gk.unknown_packet", "raw.discarded", "t.packet"]
     );
     assert_eq!(all[0].raw.as_ref(), [0, 1, 0xAA]);
     assert_eq!(all[1].body["reason"], "bad packet");
@@ -371,7 +371,7 @@ async fn enabling_an_enabled_link_keeps_the_connection() {
     gds.core.link.set_enabled(true);
     gds.receive(&[0, 1]).await;
     gds.receive(&[0, 2]).await;
-    let states: Vec<_> = gds.records(&["gds.status"]).await.iter().map(|r| r.body["link"].clone()).collect();
+    let states: Vec<_> = gds.records(&["gk.status"]).await.iter().map(|r| r.body["link"].clone()).collect();
     assert_eq!(states, ["connected"], "the link was closed and opened again");
 }
 

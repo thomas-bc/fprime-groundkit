@@ -98,7 +98,7 @@ ZeroMQ bus.
 | | `fprime-gds` | `fprime-gk` |
 |---|---|---|
 | History | In memory, for the life of the processes | SQLite, one database per run or one across runs (`--database`); `--storage memory` for none |
-| On disk | `event.log`, `channel.log`, `command.log`, `recv.bin`, `sent.bin` in the log directory | `gds.db` (every record), `raw.log`, `app.log` in the run directory; the text logs are made from the records on request |
+| On disk | `event.log`, `channel.log`, `command.log`, `recv.bin`, `sent.bin` in the log directory | `gk-run.db` (every record), `raw.log`, `app.log` in the run directory; the text logs are made from the records on request |
 | After a restart | The text logs remain; the page starts empty | The runs remain and are browsed in the page; `fprime-gk run --replay <database>` serves them without a link |
 | Retention | The log directories are kept | `--storage-sqlite-keep-runs`, at start; no size limit |
 

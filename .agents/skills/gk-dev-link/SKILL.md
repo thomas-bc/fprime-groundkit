@@ -31,7 +31,7 @@ kill -USR2 <pid of gds.json>     # resume
 ```
 
 `--link delay=0` adds the proxy with no fault, for pause and resume alone. What the GDS made of the bytes:
-`curl -s "$URL/api/v1/records?kind=gds.decode_error&kind=raw.discarded&limit=20"`, and `raw.log` of the run.
+`curl -s "$URL/api/v1/records?kind=gk.decode_error&kind=raw.discarded&limit=20"`, and `raw.log` of the run.
 
 ## In a test
 

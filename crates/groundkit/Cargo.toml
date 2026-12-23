@@ -15,10 +15,10 @@ path = "src/main.rs"
 workspace = true
 
 [features]
-default = ["repl"]
+default = ["tui"]
 # `fprime-gk tui`: about 50 packages a project that has no use for a terminal screen can leave out
 # (`default-features = false`).
-repl = ["dep:groundkit-repl"]
+tui = ["dep:groundkit-tui"]
 
 [dependencies]
 groundkit-core = { workspace = true }
@@ -30,7 +30,7 @@ groundkit-comm-uart = { workspace = true }
 groundkit-comm-udp = { workspace = true }
 groundkit-events = { workspace = true }
 groundkit-online = { workspace = true }
-groundkit-repl = { workspace = true, optional = true }
+groundkit-tui = { workspace = true, optional = true }
 groundkit-files = { workspace = true }
 groundkit-sequences = { workspace = true }
 groundkit-params = { workspace = true }

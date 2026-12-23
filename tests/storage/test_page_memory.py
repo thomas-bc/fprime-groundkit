@@ -43,7 +43,7 @@ def test_the_largest_page_costs_a_few_times_its_answer_not_a_json_value_of_every
             wait_for("the events", lambda: gds.client.status()["counters"].get("kind.fprime.event", 0) == MANY, 120)
     finally:
         gds.stop()
-    [database] = glob.glob(f"{out}/live/logs/*/gds.db")
+    [database] = glob.glob(f"{out}/live/logs/*/gk-run.db")
     # A process that has done nothing else: its peak is the page asked for.
     gds = Gds(groundkit_bin, f"{out}/replay", "--replay", database)
     try:

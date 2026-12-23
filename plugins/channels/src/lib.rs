@@ -136,7 +136,7 @@ impl Decoder for PacketDecoder {
 
     /// Packet: packet type, telemetry packet identifier, time tag, then the value of
     /// each channel of the packet in a slot of the channel type's largest size.
-    /// A slot that does not decode is one `gds.decode_error` record; the other slots are kept.
+    /// A slot that does not decode is one `gk.decode_error` record; the other slots are kept.
     fn decode(&self, packet: &[u8], _: &PacketMeta, dict: &Dictionary) -> Result<Vec<NewRecord>, DecodeError> {
         let mut r = Reader::new(packet);
         uint(&mut r, dict, "FwPacketDescriptorType", 16)?;

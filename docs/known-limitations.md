@@ -52,7 +52,7 @@ What `fprime-gk` 0.1.0 does not do. Differences from the Python GDS that are del
 - The options of a plugin named in `disabled_plugins` are still listed by `--help`; giving one is refused.
 - A panic in an adapter or a framing layer while a command is sent is reported as a fault of the plugin that
   sent (`commands`), not of the adapter or the framing plugin. A panic in a storage while it answers a query
-  closes the HTTP connection without an answer and leaves no `gds.plugin_fault` record. The GDS keeps running
+  closes the HTTP connection without an answer and leaves no `gk.plugin_fault` record. The GDS keeps running
   in both cases.
 - [plugins.md](plugins.md) has no section on writing an encoder, and shows a storage that wraps the stock
   one only: `plugins/commands` and `plugins/storage-sqlite` are the models. What that storage and its test use
@@ -83,7 +83,7 @@ What `fprime-gk` 0.1.0 does not do. Differences from the Python GDS that are del
   one: the flight software names the opcode only. `command-send --wait` sets aside the earlier sends recorded
   in the time of the wait before its own, not older ones; `send_and_assert_command` of the Python client sets
   aside none, and passes on the first dispatch and completion of that opcode after its send.
-- A `gds.storage_gap` record is sent on a stream whatever kinds were asked: `events` and `channels` print it as
+- A `gk.storage_gap` record is sent on a stream whatever kinds were asked: `events` and `channels` print it as
   a line without a name, and the page gives it to every tab that follows records.
 - `events --history` and `channels --history` without `--no-follow` read the stream from its start, which
   sends every run of a reused database; with `--no-follow` they give the current run only.
@@ -167,9 +167,9 @@ no overflow, and where it drops them was not found.
   status says `ok`. What the database held is not repaired, and a clean stop does not make it readable.
   A program that makes these files shorter for a good reason during a run (`VACUUM`,
   `PRAGMA wal_checkpoint(TRUNCATE)` from another connection) ends storage for that run in the same way.
-  `gds.db-shm` emptied during a run ends the GDS (a bus error in SQLite's mapped file).
+  `gk-run.db-shm` emptied during a run ends the GDS (a bus error in SQLite's mapped file).
 - A run directory removed during a run is not noticed: the status stays `ok`.
-- A `gds.db` copied without its `gds.db-wal` is refused by `--read-only` as `not a GDS database`, with no
+- A `gk-run.db` copied without its `gk-run.db-wal` is refused by `--read-only` as `not a GDS database`, with no
   mention of the log.
 - A database with a view or with other columns than the GDS makes is opened.
 - While storage does not answer (a file system that takes no write), a read is refused after 10 s, not
@@ -188,8 +188,8 @@ no overflow, and where it drops them was not found.
   stop of a release build on 8 cores, 150,000 events were written 3 times of 3 and 200,000 events 2 times
   of 3. The log then says
   `event.log, channel.log and command.log are not written`, and
-  `fprime-gk export-logs --database <gds.db>` writes them afterwards from what the database holds, with its
-  `gds.db-wal`. Records that were not stored (a storage failure) are in neither. A GDS started with
+  `fprime-gk export-logs --database <gk-run.db>` writes them afterwards from what the database holds, with its
+  `gk-run.db-wal`. Records that were not stored (a storage failure) are in neither. A GDS started with
   `--replay` or `--read-only` writes none. The three files take their names one after the other, not in one
   step: an export that is killed, or a stop whose time ends, between two of them leaves the first ones only,
   each whole. An `export-logs` that is killed may leave `<name>.log.tmp` files, which the next one replaces;
@@ -242,7 +242,7 @@ no overflow, and where it drops them was not found.
   transfer: the tab does not follow the transfer. Confirm the events of the uplink, listed under the editor,
   before running.
 - The Dashboard reads its own JSON format. The XML dashboards of `fprime-gds` are not read.
-- A dashboard widget type of a project is found by the name of its custom element (`gds-widget-<name>`); there
+- A dashboard widget type of a project is found by the name of its custom element (`gk-widget-<name>`); there
   is no list of the widget types offered.
 - The page is laid out for a window of about 900 px or wider. Narrower (320 to 480 px), the page scrolls
   sideways and the tab buttons stack in one column; at 300% zoom the header and the tab list fill the window
@@ -324,11 +324,11 @@ meets in part:
   written, a database that was closed properly is read as a file that does not change, so a GDS can start on
   it. The replay then does not follow that GDS: its pages can show runs that were deleted or answer
   `database disk image is malformed`; start the replay again. On macOS the replay of a database whose GDS was
-  killed (a `gds.db-wal` remains) keeps a GDS from starting on it until the replay is stopped.
+  killed (a `gk-run.db-wal` remains) keeps a GDS from starting on it until the replay is stopped.
 - After a GDS that stopped properly, a start with `--database` does not compare the indexes with their tables:
   an index damaged since then is found by `--replay`, `--read-only` or the start after a kill. A GDS that
   stops while a replay of its database is answering a query waits 1 s for it, then stops without an error
-  and leaves its last records in `gds.db-wal`: the next start reads them and makes the longer check.
+  and leaves its last records in `gk-run.db-wal`: the next start reads them and makes the longer check.
 - The code blocks of [plugins.md](plugins.md) are compared with the code, not compiled: a block whose parts
   around a `// ...` are each in the file is accepted whatever they make together, and the TOML and shell
   blocks, like the blocks of the other documents, are not compared at all.

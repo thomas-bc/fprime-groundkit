@@ -74,7 +74,7 @@ async fn a_run_that_stops_has_the_three_files_and_a_read_only_gds_writes_none() 
     let logs = tempfile::tempdir().unwrap();
     let (core, run_dir) = run(logs.path(), &[&LogsPlugin], 2).await;
     core.stop().await.unwrap();
-    assert_eq!(names(&run_dir), ["channel.log", "command.log", "event.log", "gds.db", "raw.log"]);
+    assert_eq!(names(&run_dir), ["channel.log", "command.log", "event.log", "gk-run.db", "raw.log"]);
     assert_eq!(lines(&run_dir.join("event.log")), [",a.b.E,16,ACTIVITY_HI,event 0", ",a.b.E,16,ACTIVITY_HI,event 1"]);
     assert_eq!(lines(&run_dir.join("channel.log")), [",a.b.C,17,2 V"]);
     assert_eq!(lines(&run_dir.join("command.log")), [r#",a.b.DO,18,{"n":1}"#]);
@@ -83,7 +83,7 @@ async fn a_run_that_stops_has_the_three_files_and_a_read_only_gds_writes_none() 
     for name in ["event.log", "channel.log", "command.log", "raw.log"] {
         std::fs::remove_file(run_dir.join(name)).unwrap();
     }
-    let read_only = Config { database: Some(run_dir.join("gds.db")), read_only: true, ..config(logs.path()) };
+    let read_only = Config { database: Some(run_dir.join("gk-run.db")), read_only: true, ..config(logs.path()) };
     let plugins: [&dyn Plugin; 3] = [&SqliteStoragePlugin, &Kinds, &LogsPlugin];
     let gds = FakeGds::start_with(&plugins, empty_dictionary(), read_only).await.unwrap();
     gds.core.stop().await.unwrap();
@@ -99,7 +99,7 @@ async fn a_stop_that_cannot_write_the_files_succeeds_and_leaves_none() {
     std::fs::create_dir(run_dir.join("channel.log.tmp")).unwrap();
     core.stop().await.unwrap();
     // The first file was removed before the stop returned.
-    assert_eq!(names(&run_dir), ["channel.log.tmp", "gds.db", "raw.log"]);
+    assert_eq!(names(&run_dir), ["channel.log.tmp", "gk-run.db", "raw.log"]);
 }
 
 /// What a plugin does at the stop that never ends, and one that panics.
@@ -128,13 +128,13 @@ async fn a_stop_does_not_wait_for_what_a_plugin_does_after_it_beyond_its_time_an
     let began = Instant::now();
     core.stop().await.unwrap();
     assert!(began.elapsed() < Duration::from_secs(4), "the stop took {:?}", began.elapsed());
-    assert_eq!(names(&run_dir), ["gds.db", "raw.log"]);
+    assert_eq!(names(&run_dir), ["gk-run.db", "raw.log"]);
 }
 
 #[tokio::test]
 async fn an_export_replaces_the_files_takes_the_run_asked_for_and_fails_whole() {
     let logs = tempfile::tempdir().unwrap();
-    let database = logs.path().join("gds.db");
+    let database = logs.path().join("gk-run.db");
     // Two runs on one database: one event, then three.
     for events in [1, 3] {
         let config = Config { database: Some(database.clone()), ..config(logs.path()) };

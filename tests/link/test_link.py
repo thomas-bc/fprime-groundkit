@@ -18,7 +18,7 @@ VERSION_EVENTS = (0x1003000, 0x1003001)
 @pytest.mark.parametrize("start", range(8))
 def test_raw_log_and_events_are_the_bytes_ref_wrote(groundkit_bin, ref_bin, dictionary, out, start):
     frame_size = wire.tm_frame_size(dictionary)
-    gds = Gds(groundkit_bin, out, "--database", f"{out}/gds.db", dictionary=dictionary)
+    gds = Gds(groundkit_bin, out, "--database", f"{out}/gk-run.db", dictionary=dictionary)
     try:
         ref, proxy = start_ref(ref_bin, gds, proxied=True)
         wait_for("three frames from Ref", lambda: len(proxy.downlink) >= 3 * frame_size)
@@ -43,7 +43,7 @@ def test_raw_log_and_events_are_the_bytes_ref_wrote(groundkit_bin, ref_bin, dict
 
 def test_killed_gds_listens_on_the_same_port_again_at_once(groundkit_bin, ref_bin, dictionary, out):
     # On every interface, as a GDS that takes flight software from another machine.
-    gds = Gds(groundkit_bin, out, "--database", f"{out}/gds.db", dictionary=dictionary, link_host="0.0.0.0")
+    gds = Gds(groundkit_bin, out, "--database", f"{out}/gk-run.db", dictionary=dictionary, link_host="0.0.0.0")
     ref = start_ref(ref_bin, gds)
     try:
         gds.wait_for_telemetry()

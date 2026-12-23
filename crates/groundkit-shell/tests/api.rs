@@ -150,7 +150,7 @@ async fn version_status_kinds_runs_and_dictionary_are_served() {
     assert_eq!((&status["link"]["state"], &status["storage"]["state"]), (&json!("connected"), &json!("ok")));
     let (_, kinds) = server.get("/api/v1/kinds").await;
     let ids: Vec<_> = kinds.as_array().unwrap().iter().map(|k| k["id"].as_str().unwrap()).collect();
-    assert!(ids.contains(&"t.sample") && ids.contains(&"gds.plugin_fault"));
+    assert!(ids.contains(&"t.sample") && ids.contains(&"gk.plugin_fault"));
     let (_, runs) = server.get("/api/v1/runs").await;
     assert_eq!(runs[0]["run"], 1);
     assert_eq!((&status["run"], &status["started"]), (&runs[0]["run"], &runs[0]["started"]));
@@ -372,10 +372,10 @@ async fn a_panicking_route_answers_500_and_the_server_keeps_running() {
     let server = Server::start().await;
     let (status, body) = server.get("/api/v1/test/panic").await;
     assert_eq!((status, body["error"]["code"].as_str()), (500, Some("plugin_fault")));
-    let (_, faults) = server.get("/api/v1/records?kind=gds.plugin_fault").await;
+    let (_, faults) = server.get("/api/v1/records?kind=gk.plugin_fault").await;
     assert_eq!(faults["records"][0]["body"], json!({"plugin": "test", "message": "route bug"}));
     // Counted by kind like a record decoded from the link, though no packet made it.
-    assert_eq!(server.get("/api/v1/status").await.1["counters"]["kind.gds.plugin_fault"], 1);
+    assert_eq!(server.get("/api/v1/status").await.1["counters"]["kind.gk.plugin_fault"], 1);
     let (_, status) = server.get("/api/v1/status").await;
     assert_eq!(status["plugins"]["test"]["fault"], "route bug");
     assert_eq!(server.get("/api/v1/cursor").await.0, 200);
@@ -446,7 +446,7 @@ async fn records_are_selected_by_sequence_time_run_and_repeated_kind() {
         }
     };
     assert_eq!(get("kind=t.sample&before_seq=4").await, ["2", "3"]);
-    assert_eq!(get("kind=t.sample&kind=gds.status&limit=2").await, ["1", "2"]);
+    assert_eq!(get("kind=t.sample&kind=gk.status&limit=2").await, ["1", "2"]);
     assert_eq!(get("kind=t.sample&run=1&after_seq=4").await, ["5"]);
     assert_eq!(get("kind=t.sample&run=2").await, [] as [&str; 0]);
     // Ground time in microseconds: from inclusive, to exclusive.

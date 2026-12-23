@@ -42,14 +42,14 @@ async fn channel_packets_become_samples() {
     assert_eq!(samples[0].flight_time.unwrap().seconds, 100);
     assert_eq!(samples[4].raw.as_ref(), second);
     assert_eq!(samples[0].raw.as_ref(), &channel(768, &[0, 0, 1, 0])[2..]);
-    assert_eq!(gds.records(&["gds.decode_error"]).await.len(), 2);
+    assert_eq!(gds.records(&["gk.decode_error"]).await.len(), 2);
 
     // A good sample followed by bytes that are not one: the sample is kept.
     gds.receive(&[&channel(768, &[0, 0, 0, 5])[..], &[9, 9, 9]].concat()).await;
     let samples = gds.records(&["fprime.channel"]).await;
     assert_eq!(samples.len(), 6);
     assert_eq!(samples[5].body["value"], 5);
-    let errors = gds.records(&["gds.decode_error"]).await;
+    let errors = gds.records(&["gk.decode_error"]).await;
     assert_eq!(errors.len(), 3);
     assert_eq!((errors[2].raw.as_ref(), &errors[2].body["partial"]), (&[9, 9, 9][..], &json!(true)));
 }
@@ -80,7 +80,7 @@ async fn a_telemetry_packet_becomes_one_sample_per_channel() {
     let got: Vec<_> = latest.iter().map(|r| (r.id.unwrap(), r.body["value"].clone())).collect();
     assert_eq!(got, [(770, json!("hi")), (769, json!(1.25)), (768, json!(10))]);
 
-    let errors = gds.records(&["gds.decode_error"]).await;
+    let errors = gds.records(&["gk.decode_error"]).await;
     assert_eq!(errors[0].body["reason"], "telemetry packet 7 is not in the dictionary");
     assert_eq!(
         errors[1].body["reason"],
@@ -151,7 +151,7 @@ async fn a_telemetry_packet_has_the_packet_type_the_dictionary_gives_it() {
     let samples = gds.records(&["fprime.channel"]).await;
     let got: Vec<_> = samples.iter().map(|r| (r.id.unwrap(), r.body["value"].clone())).collect();
     assert_eq!(got, [(770, json!("hi")), (768, json!(9)), (769, json!(1.25)), (768, json!(10))]);
-    let unknown = gds.records(&["gds.unknown_packet"]).await;
+    let unknown = gds.records(&["gk.unknown_packet"]).await;
     assert_eq!(unknown.iter().map(|r| r.body["packet_type"].clone()).collect::<Vec<_>>(), [json!(4)]);
 }
 
@@ -186,7 +186,7 @@ async fn a_channel_that_does_not_decode_keeps_the_others_of_its_telemetry_packet
     let samples = gds.records(&["fprime.channel"]).await;
     let got: Vec<_> = samples.iter().map(|r| (r.id.unwrap(), r.body["value"].clone())).collect();
     assert_eq!(got, [(770, json!("hi")), (768, json!(9)), (769, json!(1.25))]);
-    let errors = gds.records(&["gds.decode_error"]).await;
+    let errors = gds.records(&["gk.decode_error"]).await;
     assert_eq!(errors.len(), 1);
     assert_eq!(errors[0].body["reason"], "channel T.c.Mode: 0 is not a constant of enum T.Mode");
     assert_eq!((errors[0].raw.as_ref(), &errors[0].body["partial"]), (&[0][..], &json!(true)));
@@ -208,7 +208,7 @@ async fn a_packet_of_another_packet_set_is_an_error_not_wrong_values() {
     gds.receive(&[&[0, 4, 0, 1][..], &TIME, &1.25f32.to_be_bytes(), &[0, 0, 0, 9]].concat()).await;
 
     assert_eq!(gds.records(&["fprime.channel"]).await, []);
-    let errors = gds.records(&["gds.decode_error"]).await;
+    let errors = gds.records(&["gk.decode_error"]).await;
     assert_eq!(errors.len(), 1);
     assert_eq!(
         errors[0].body["reason"],

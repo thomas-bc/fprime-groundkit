@@ -122,7 +122,7 @@ try:
     # Without the channels plugin: no route, and a channel packet is an unknown packet.
     assert call("/api/v1/channels/definitions")[0] == 404
     flight.sendall(station_frame(fprime_frame(bytes([0, 1, 0, 0, 3, 0]) + TIME + bytes(4)), 3))
-    wait_for("the unknown packet", lambda: get("/api/v1/records?kind=gds.unknown_packet")["records"])
+    wait_for("the unknown packet", lambda: get("/api/v1/records?kind=gk.unknown_packet")["records"])
     step("built without the channels plugin: its route is absent, its packets are recorded as unknown")
 
     # The added record kind: stored, and queryable through its route and the record API.
@@ -153,7 +153,7 @@ try:
 
     # The contained panic: recorded, shown in the status, and everything else keeps working.
     assert call("/api/v1/notes", {"text": "panic"})[0] == 200
-    faults = wait_for("the fault", lambda: get("/api/v1/records?kind=gds.plugin_fault")["records"])
+    faults = wait_for("the fault", lambda: get("/api/v1/records?kind=gk.plugin_fault")["records"])
     assert faults[0]["body"]["plugin"] == "faulty", faults
     assert get("/api/v1/status")["plugins"]["faulty"]["fault"]
     assert call("/api/v1/notes", {"text": "Still here"})[0] == 200

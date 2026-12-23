@@ -33,8 +33,8 @@ pub fn default_plugins() -> Vec<Box<dyn Plugin>> {
         Box::new(groundkit_channels::ChannelsPlugin),
         Box::new(groundkit_commands::CommandsPlugin),
         Box::new(groundkit_online::OnlinePlugin),
-        #[cfg(feature = "repl")]
-        Box::new(groundkit_repl::ReplPlugin),
+        #[cfg(feature = "tui")]
+        Box::new(groundkit_tui::TuiPlugin),
         Box::new(groundkit_files::FilesPlugin::default()),
         Box::new(groundkit_sequences::SequencesPlugin),
         Box::new(groundkit_params::ParamsPlugin),

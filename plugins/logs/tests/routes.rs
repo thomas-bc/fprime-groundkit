@@ -49,13 +49,13 @@ async fn there_is_one_log_per_kind_of_a_plugin_and_one_of_the_gds() {
     let (status, list) = get(&api).await;
     let list: Value = groundkit_core::serde_json::from_str(&list).unwrap();
     let logs: Vec<&str> = list.as_array().unwrap().iter().map(|log| log["name"].as_str().unwrap()).collect();
-    assert_eq!((status, logs), (200, vec!["gds", "test.note"]));
+    assert_eq!((status, logs), (200, vec!["gk", "test.note"]));
     assert_eq!(list[1], json!({"name": "test.note", "description": "Notes of the test", "kinds": ["test.note"]}));
-    assert!(list[0]["kinds"].as_array().unwrap().contains(&json!("gds.unknown_packet")));
+    assert!(list[0]["kinds"].as_array().unwrap().contains(&json!("gk.unknown_packet")));
 
-    let (status, gds_log) = get(&format!("{api}/gds?format=text")).await;
+    let (status, gds_log) = get(&format!("{api}/gk?format=text")).await;
     assert_eq!(status, 200);
-    assert!(gds_log.lines().any(|line| line.contains(" gds.unknown_packet")), "{gds_log}");
+    assert!(gds_log.lines().any(|line| line.contains(" gk.unknown_packet")), "{gds_log}");
     assert!(!gds_log.contains("test.note"), "{gds_log}");
 }
 
@@ -84,7 +84,7 @@ async fn a_request_that_is_wrong_is_refused_with_what_is_wrong() {
     for (request, status, message) in [
         ("/nope", 404, "no log named nope"),
         // The kinds of the GDS are one log, not one each.
-        ("/gds.unknown_packet", 404, "no log named gds.unknown_packet"),
+        ("/gk.unknown_packet", 404, "no log named gk.unknown_packet"),
         ("/test.note?kind=x", 400, "unknown parameter \"kind\"; this route takes: after_seq, format, limit"),
         ("/test.note?limit=many", 400, "limit is not a number"),
         ("/test.note?after_seq=-1", 400, "after_seq is not a number"),

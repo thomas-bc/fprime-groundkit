@@ -123,26 +123,26 @@ a { color: var(--accent); }
 .unavailable-panel { padding: 10px 14px; border: 1px solid var(--border); border-left-width: 4px; background: var(--panel); border-radius: var(--radius); }
 .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-bottom: 8px; }
 .toolbar input[type="search"] { width: 150px; }
-.muted, #status .label, dl.facts dt, gds-widget-command .sent, ::placeholder { color: var(--muted); opacity: 1; }
+.muted, #status .label, dl.facts dt, gk-widget-command .sent, ::placeholder { color: var(--muted); opacity: 1; }
 .error-text { color: var(--bad); }
 /* An empty message stays in the page for a screen reader, but takes no place in a toolbar. */
 .toolbar > .error-text:empty { position: absolute; }
 .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12.5px; font-variant-numeric: tabular-nums; }
 
-table.gds { border-collapse: collapse; width: 100%; }
+table.gk { border-collapse: collapse; width: 100%; }
 /* The line between two cells is half the border, so that it stays quiet on a coloured row too. */
-table.gds th, table.gds td { border: 1px solid color-mix(in srgb, var(--border) 55%, transparent); padding: 2px 5px; line-height: 18px; text-align: left; vertical-align: top; }
-table.gds th { background: var(--head); color: var(--muted); position: sticky; top: -12px; font-size: 13px; font-weight: 600; white-space: nowrap; }
-table.gds td.nowrap { white-space: nowrap; }
-table.gds :is(td.text, td.pre) { overflow-wrap: anywhere; }
-table.gds :is(td.text.exact, td.pre) { white-space: pre-wrap; }
-table.gds th.sortable:hover, table.gds th[aria-sort$="ending"] { color: var(--text); }
+table.gk th, table.gk td { border: 1px solid color-mix(in srgb, var(--border) 55%, transparent); padding: 2px 5px; line-height: 18px; text-align: left; vertical-align: top; }
+table.gk th { background: var(--head); color: var(--muted); position: sticky; top: -12px; font-size: 13px; font-weight: 600; white-space: nowrap; }
+table.gk td.nowrap { white-space: nowrap; }
+table.gk :is(td.text, td.pre) { overflow-wrap: anywhere; }
+table.gk :is(td.text.exact, td.pre) { white-space: pre-wrap; }
+table.gk th.sortable:hover, table.gk th[aria-sort$="ending"] { color: var(--text); }
 /* A button in a cell is no taller than the text of its row. */
-table.gds td :is(button, a.action) { height: 20px; line-height: 18px; padding: 0 8px; font-size: 13px; }
-gds-table { display: block; }
-gds-table .empty { padding: 6px 8px; }
-gds-table .pager { display: inline-flex; align-items: center; gap: 4px; }
-gds-table .position { padding: 0 6px; font-variant-numeric: tabular-nums; }
+table.gk td :is(button, a.action) { height: 20px; line-height: 18px; padding: 0 8px; font-size: 13px; }
+gk-table { display: block; }
+gk-table .empty { padding: 6px 8px; }
+gk-table .pager { display: inline-flex; align-items: center; gap: 4px; }
+gk-table .position { padding: 0 6px; font-variant-numeric: tabular-nums; }
 details.columns { position: relative; }
 details.columns > div {
   position: absolute; z-index: 2; top: calc(100% + 2px); left: 0; display: flex; flex-direction: column; gap: 4px; padding: 8px 12px;
@@ -160,12 +160,12 @@ tr.limit-ok { background: var(--limit-ok-bkg); }
 /* A coloured row keeps dark text in both themes. */
 tr.sev-FATAL, tr.sev-WARNING_HI, tr.sev-WARNING_LO, tr.sev-ACTIVITY_HI, tr.sev-ACTIVITY_LO, tr.sev-COMMAND,
 tr.outcome-rejected, tr.outcome-failed, tr.outcome-error, tr[class*="limit-"] { color: var(--on-colour); --muted: var(--on-colour-muted); --accent: var(--on-colour); }
-table.gds tr[aria-selected="true"], table.gds tr.selected { background: var(--selected); }
+table.gk tr[aria-selected="true"], table.gk tr.selected { background: var(--selected); }
 
-gds-value { display: inline-block; }
-gds-value .members { display: grid; grid-template-columns: auto 1fr; gap: 0 8px; padding-left: 14px; }
-gds-value .members .members { padding-left: 0; }
-gds-value .key { color: var(--muted); font-size: 13px; }
+gk-value { display: inline-block; }
+gk-value .members { display: grid; grid-template-columns: auto 1fr; gap: 0 8px; padding-left: 14px; }
+gk-value .members .members { padding-left: 0; }
+gk-value .key { color: var(--muted); font-size: 13px; }
 
 .error-panel { border: 1px solid var(--bad); border-left-width: 4px; background: var(--bad-bkg); padding: 10px 14px; border-radius: var(--radius); }
 .error-panel h2 { color: var(--bad); }

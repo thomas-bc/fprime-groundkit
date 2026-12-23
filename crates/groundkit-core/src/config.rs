@@ -91,7 +91,7 @@ pub struct Config {
     pub framing_layers: Vec<String>,
     /// Storage name.
     pub storage: String,
-    /// Database file (STO-3); without it the storage creates `<run log directory>/gds.db`.
+    /// Database file (STO-3); without it the storage creates `<run log directory>/gk-run.db`.
     pub database: Option<PathBuf>,
     /// Directory holding one log directory per run (LNK-18). `None`: no log directory,
     /// so no raw log, and the storage needs `database`.
@@ -252,13 +252,13 @@ pub struct StorageConfig {
     pub options: PluginConfig,
     /// Every registered kind: declared fields, text fields, entities.
     pub kinds: Vec<KindSpec>,
-    pub gds_version: String,
+    pub gk_version: String,
     pub dictionary_version: String,
     /// The dictionary as loaded, kept with the run (STO-4), and its SHA-256 in hexadecimal.
     pub dictionary_json: Vec<u8>,
     pub dictionary_hash: String,
     pub plugins: Vec<String>,
-    /// The database file to open; `None`: `gds.db` in `run_dir` (STO-3).
+    /// The database file to open; `None`: `gk-run.db` in `run_dir` (STO-3).
     pub database: Option<PathBuf>,
     /// The log directory of this run. `None`: nothing may be written outside `database`.
     pub run_dir: Option<PathBuf>,

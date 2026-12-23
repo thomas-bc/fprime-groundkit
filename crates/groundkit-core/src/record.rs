@@ -10,13 +10,13 @@ pub type KindId = String;
 
 // Kinds the core defines.
 pub const KIND_DISCARDED: &str = "raw.discarded";
-pub const KIND_DECODE_ERROR: &str = "gds.decode_error";
-pub const KIND_UNKNOWN_PACKET: &str = "gds.unknown_packet";
-pub const KIND_PLUGIN_FAULT: &str = "gds.plugin_fault";
-pub const KIND_STORAGE_GAP: &str = "gds.storage_gap";
-pub const KIND_STORAGE_RECOVERED: &str = "gds.storage_recovered";
+pub const KIND_DECODE_ERROR: &str = "gk.decode_error";
+pub const KIND_UNKNOWN_PACKET: &str = "gk.unknown_packet";
+pub const KIND_PLUGIN_FAULT: &str = "gk.plugin_fault";
+pub const KIND_STORAGE_GAP: &str = "gk.storage_gap";
+pub const KIND_STORAGE_RECOVERED: &str = "gk.storage_recovered";
 /// A change of the link state: `link`, `peer`, `error`.
-pub const KIND_STATUS: &str = "gds.status";
+pub const KIND_STATUS: &str = "gk.status";
 pub const KIND_RAW_SENT: &str = "raw.sent";
 
 /// Ground time: microseconds since the Unix epoch, UTC.
@@ -337,7 +337,7 @@ pub struct Page {
 pub struct RunInfo {
     pub run: u32,
     pub started: Timestamp,
-    pub gds_version: String,
+    pub gk_version: String,
     pub dictionary_version: String,
     pub plugins: Vec<String>,
     /// First sequence number the pipeline may assign in this run (STO-14).
@@ -354,7 +354,7 @@ impl RunInfo {
         json!({
             "run": self.run,
             "started": self.started.to_iso(),
-            "gds_version": self.gds_version,
+            "gk_version": self.gk_version,
             "dictionary_version": self.dictionary_version,
             "dictionary_hash": self.dictionary_hash,
             "plugins": self.plugins,

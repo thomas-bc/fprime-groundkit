@@ -1,5 +1,5 @@
 [package]
-name = "groundkit-repl"
+name = "groundkit-tui"
 description = "`fprime-gk tui`: a three-pane screen on a running GDS"
 version.workspace = true
 edition.workspace = true

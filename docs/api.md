@@ -49,7 +49,7 @@ Everything the GDS receives, sends or reports is a record:
 | `flight_time` | The time tag of the flight software, or `null`: `base`, `context`, `seconds` and `microseconds`, each an unsigned integer of at most 32 bits. A base or a context beyond 32 bits (`FwTimeBaseStoreType`, `FwTimeContextStoreType` wider than that) is an error: an event, a channel or a telemetry packet is not decoded, a data product is listed with `valid` false and the `error` that names the value |
 | `id` | Identifier within the kind (event, channel, opcode), or `null` |
 | `entity` | What several records of one kind are about (one command send, one file transfer), or `null` |
-| `stored` | `false` on a record delivered before storage had answered for it: storage had failed, or its commit took more than 2 s. Such a record is in storage only if that commit ended well later; the `gds.storage_gap` record that follows names what is not |
+| `stored` | `false` on a record delivered before storage had answered for it: storage had failed, or its commit took more than 2 s. Such a record is in storage only if that commit ended well later; the `gk.storage_gap` record that follows names what is not |
 | `raw` | The bytes it was decoded from, base64 |
 | `meta` | What the framing layers reported about its packet |
 | `body` | The content, defined by the kind |
@@ -65,8 +65,8 @@ warning of its log when it opens the database (`--replay`, `--read-only`, `--dat
 
 The kinds of the stock binary: `fprime.event`, `fprime.channel`, `fprime.command`, `fprime.file.packet`,
 `fprime.file.uplink`, `fprime.file.downlink`, `fprime.file.problem`, `fprime.data_product`, `raw.sent`,
-`raw.discarded`, `gds.status`, `gds.decode_error`, `gds.unknown_packet`, `gds.plugin_fault`, `gds.storage_gap`,
-`gds.storage_recovered`.
+`raw.discarded`, `gk.status`, `gk.decode_error`, `gk.unknown_packet`, `gk.plugin_fault`, `gk.storage_gap`,
+`gk.storage_recovered`.
 
 `fprime.file.packet` is a transient kind (`"transient": true` in `GET /kinds`): one record per packet of a file
 transfer, sent to the streams and never stored. Its records take sequence numbers, so the stored history has
@@ -133,7 +133,7 @@ streams for ever. The messages:
 | `{"type": "live", "seq": "<seq>"}` | Once, when the stored records after `after_seq` have all been sent; every later record is new. `seq` is the last one sent; when none was sent, `after_seq`, and `"0"` without `after_seq` |
 | `{"type": "lagged", "last_seq": "<seq>"}` | The client read too slowly; the connection is then closed |
 
-A stream with `kind` is also sent each `gds.storage_gap` that names records after its `after_seq`, or
+A stream with `kind` is also sent each `gk.storage_gap` that names records after its `after_seq`, or
 after the moment it was opened without `after_seq`. A stream opened with `after_seq` while a commit is slower
 than 2 s is sent the records of that commit before `live`, with `stored: false`, as a stream already open was.
 Without `after_seq` only new records are sent. After `lagged`, or any cut, connect again with
@@ -164,7 +164,7 @@ takes nothing of its answer for 30 s is closed too.
 | `GET /files/downlink` | The downlinks of the run and the files received whole, whatever their name, with those that lost packets, as `<name>.incomplete`: their transfer is `failed` and its `reason` names the file. A file that is being received is not among them, and any other that failed or was canceled is removed ([user-guide.md](user-guide.md#logs-and-files-of-a-run)) |
 | `GET /files/downlink/<name>` | A downlinked file |
 | `POST /sequences/check`, `/sequences/compile` | The errors of a sequence text; its binary. The body is `{"text": "<the sequence>"}`; `compile` also takes `name`, the path its messages name (`sequence.seq` when absent). `check` answers `{"diagnostics": [{"line", "column", "message"}]}`, lines and columns from 1, empty for a sequence that builds. `compile` answers `{"hex", "size", "output"}`: the bytes of the file `fprime-gk seqgen` writes as hexadecimal, their number, and what the tool prints; a sequence with an error is a 422 `invalid` with the message of the tool. Arrays and objects nest to 128 levels; deeper is a syntax error |
-| `GET /logs` | The text logs there are: `[{"name", "description", "kinds"}]`. `gds` is what the GDS reports about itself (the kinds that start with `gds.` or `raw.`); every other record kind is a log of its own name, such as `fprime.event` |
+| `GET /logs` | The text logs there are: `[{"name", "description", "kinds"}]`. `gk` is what the GDS reports about itself (the kinds that start with `gk.` or `raw.`); every other record kind is a log of its own name, such as `fprime.event` |
 | `GET /logs/<name>?after_seq=&limit=&format=` | Lines of one log, oldest first: `{"lines": [{"seq", "text"}], "next"}`. `format` is `json` (the default) or `text`, which answers the lines alone as `text/plain`; another value is a 400, a name that `GET /logs` does not list a 404. `limit` is 1,000 by default, from 1 to 10,000; `0` gives 1 line. `format=text` without `limit` is the whole log up to the request (after `after_seq` when given), sent as it is read; an answer broken off before its end is a log that could not be read further |
 | `GET /data-products` | The data products indexed in this run |
 | `GET /data-products/<hash>`, `/<hash>/export`, `/<hash>/raw` | One product: decoded, as the JSON of `fprime-gk dp decode`, as its file |

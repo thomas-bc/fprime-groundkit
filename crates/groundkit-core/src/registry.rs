@@ -30,7 +30,7 @@ pub const CORE_ROUTES: &[&str] =
     &["version", "status", "dictionary", "runs", "kinds", "records", "cursor", "stream", "raw", "link"];
 
 /// The namespaces of the record kinds of the core.
-const CORE_KIND_NAMESPACES: &[&str] = &["gds.", "raw."];
+const CORE_KIND_NAMESPACES: &[&str] = &["gk.", "raw."];
 
 /// Everything the compiled-in plugins declare, with the plugin that declared it.
 /// Each `add_` call fails when the name is already taken, naming both plugins (CUS-10).

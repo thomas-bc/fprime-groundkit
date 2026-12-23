@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 /// For a decoder of packets that hold several items: when an item fails after others
 /// were decoded, the decoded ones are kept and the bytes left (`rest`) become one
-/// `gds.decode_error` record. With nothing decoded, the whole packet is the error.
+/// `gk.decode_error` record. With nothing decoded, the whole packet is the error.
 pub fn keep_decoded(
     mut records: Vec<NewRecord>,
     rest: &[u8],
@@ -47,7 +47,7 @@ impl Router {
     }
 
     /// Turn one packet into records. Never fails: a packet no rule matches becomes
-    /// `gds.unknown_packet`, and a decoder error or panic becomes `gds.decode_error` (LNK-8).
+    /// `gk.unknown_packet`, and a decoder error or panic becomes `gk.decode_error` (LNK-8).
     pub fn route(&self, packet: &Bytes, meta: &PacketMeta, dict: &Dictionary) -> Vec<NewRecord> {
         // A descriptor that does not fit 32 bits is no known type, not a truncated one.
         let descriptor = Reader::new(packet).uint(self.descriptor_bits).ok();

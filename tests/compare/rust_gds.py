@@ -75,7 +75,7 @@ class Groundkit:
             {"name": r["body"]["name"], "opcode": r["id"], "args": self.pairs("commands", r["body"])}
             for r in self.records("fprime.command") if r["body"].get("outcome", "sent") == "sent"
         ]
-        problems = self.records("gds.decode_error") + self.records("gds.unknown_packet") + self.records("raw.discarded")
+        problems = self.records("gk.decode_error") + self.records("gk.unknown_packet") + self.records("raw.discarded")
         assert not problems, f"fprime-gk could not decode: {problems[:3]}"
         scenario.save(path, events, channels, commands, **more)
 

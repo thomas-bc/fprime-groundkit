@@ -113,9 +113,9 @@ class ChartsTab extends LitElement {
 
   connectedCallback() {
     super.connectedCallback();
-    const channels = (this.gds.dictionary.telemetryChannels || []).slice().sort((a, b) => a.id - b.id);
+    const channels = (this.gk.dictionary.telemetryChannels || []).slice().sort((a, b) => a.id - b.id);
     for (const channel of channels) {
-      this.channels.set(channel.name, entries(this.gds.types.resolve(channel.type), channel.name));
+      this.channels.set(channel.name, entries(this.gk.types.resolve(channel.type), channel.name));
     }
     this.names = [...this.channels.values()].flat();
     this.timer = setInterval(() => this.scroll(), REFRESH);
@@ -132,7 +132,7 @@ class ChartsTab extends LitElement {
 
   // Channel records are read only while a chart has a channel, and only those that arrive from then on.
   listen() {
-    if (!this.stop) this.stop = this.gds.records.follow({ kinds: [KIND] }, (records) => records.forEach((record) => this.accept(record)));
+    if (!this.stop) this.stop = this.gk.records.follow({ kinds: [KIND] }, (records) => records.forEach((record) => this.accept(record)));
   }
 
   accept(record) {
@@ -188,14 +188,14 @@ class ChartsTab extends LitElement {
   // With `Lock Scale`, Pause stops and starts every chart, as on the Python GDS page.
   pause(chart) {
     const paused = !chart.paused;
-    const clock = this.gds.clock.now();
+    const clock = this.gk.clock.now();
     this.charts = this.charts.map((c) => (
       c === chart || (this.locked && c.selected) ? { ...c, paused, frozen: this.now({ ...c, paused: false }, clock) } : c));
   }
 
   // The present of a chart, where its scrolling axis ends: the clock of the GDS; the newest sample when the
   // flight time is apart from that clock, as for the `chart` widget of the Dashboard; the time of the pause.
-  now(chart, clock = this.gds.clock.now()) {
+  now(chart, clock = this.gk.clock.now()) {
     if (chart.paused) return chart.frozen;
     const data = this.data.get(chart.id);
     return chart.apart && data && data.length ? data.newest : clock;
@@ -203,7 +203,7 @@ class ChartsTab extends LitElement {
 
   // The ranges of a chart become these; a time range is kept as a distance to the present on a scrolling axis,
   // within the data window. With `Lock Scale` the other charts take the time range too.
-  view(chart, { x, y }, shared = this.locked, clock = this.gds.clock.now()) {
+  view(chart, { x, y }, shared = this.locked, clock = this.gk.clock.now()) {
     const view = this.views.get(chart.id) || {};
     if (y && y[0] < y[1]) view.y = { min: y[0], max: y[1] };
     if (x && x[0] < x[1]) {
@@ -222,7 +222,7 @@ class ChartsTab extends LitElement {
   }
 
   // The other charts take the time range of this one.
-  follow(leader, clock = this.gds.clock.now()) {
+  follow(leader, clock = this.gk.clock.now()) {
     const drawn = this.drawn.get(leader.id);
     if (!drawn) return;
     const { min, max } = drawn.scales.x;
@@ -398,7 +398,7 @@ class ChartsTab extends LitElement {
   // Samples older than the data window are dropped; the scrolling axis ends at the present of the chart
   // (`now`: by the clock of the GDS, not the one of this computer), or where zoom and
   // pan have put it. A paused chart is drawn again only when its view is changed.
-  show(chart, now = this.gds.clock.now(), changed = false) {
+  show(chart, now = this.gk.clock.now(), changed = false) {
     chart = this.charts.find((c) => c.id === chart.id) || chart;
     const drawn = this.drawn.get(chart.id);
     if (!drawn || (chart.paused && !changed)) return;
@@ -434,7 +434,7 @@ class ChartsTab extends LitElement {
   }
 
   scroll() {
-    const now = this.gds.clock.now();
+    const now = this.gk.clock.now();
     for (const chart of this.charts) if (chart.mode !== "anchored") this.show(chart, now);
     // With `Lock Scale` every chart keeps the time range of the first one.
     const first = this.charts.find((chart) => this.drawn.has(chart.id));
@@ -514,8 +514,8 @@ customElements.define("charts-tab", ChartsTab);
 class ChartWidget extends HTMLElement {
   connectedCallback() {
     const { channel, title, window } = this.options;
-    const channels = this.gds.dictionary.telemetryChannels || [];
-    const owner = channels.find((c) => entries(this.gds.types.resolve(c.type), c.name).includes(channel));
+    const channels = this.gk.dictionary.telemetryChannels || [];
+    const owner = channels.find((c) => entries(this.gk.types.resolve(c.type), c.name).includes(channel));
     if (!owner) {
       const problem = document.createElement("div");
       problem.className = "widget-problem";
@@ -535,7 +535,7 @@ class ChartWidget extends HTMLElement {
     this.chart = lineChart(canvas, channel, data);
     // `accept` and `draw` are properties so that tests/browser/test_dashboard.py can give samples and draw at once.
     this.draw = () => {
-      const newest = data.length ? data.newest : this.gds.clock.now();
+      const newest = data.length ? data.newest : this.gk.clock.now();
       const kept = data.findIndex((point) => point.x >= newest - span);
       data.splice(0, Math.max(kept, data.length - KEEP));
       Object.assign(this.chart.options.scales.x, { min: newest - span, max: newest });
@@ -549,7 +549,7 @@ class ChartWidget extends HTMLElement {
         if (y !== null) add(data, { x: flightMillis(record), y }, span);
       }
     };
-    this.stop = this.gds.records.follow({ kinds: [KIND] }, this.accept);
+    this.stop = this.gk.records.follow({ kinds: [KIND] }, this.accept);
     this.timer = setInterval(this.draw, 1000);
     this.draw();
   }
@@ -560,6 +560,6 @@ class ChartWidget extends HTMLElement {
     if (this.chart) this.chart.destroy();
   }
 }
-customElements.define("gds-widget-chart", ChartWidget);
+customElements.define("gk-widget-chart", ChartWidget);
 
 export default { element: "charts-tab", live: true };

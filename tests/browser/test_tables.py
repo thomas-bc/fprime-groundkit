@@ -54,7 +54,7 @@ def gds(groundkit_bin, dictionary_kept, module_out):
     try:
         with socket.create_connection(("127.0.0.1", gds.link_port)) as link:
             link.sendall(b"".join(event(no_op["id"], n) for n in range(3)) + PROBLEMS)
-            kinds = (EVENT, "raw.discarded", "gds.decode_error", "gds.unknown_packet")
+            kinds = (EVENT, "raw.discarded", "gk.decode_error", "gk.unknown_packet")
             wait_for("run 1", lambda: [len(gds.records(kind)) for kind in kinds] == [3, 1, 1, 1])
     finally:
         gds.stop()
@@ -76,7 +76,7 @@ def events_loaded(page):
 
 
 def test_the_header_reports_the_gds_and_the_link_and_the_dark_theme_is_kept(page, gds):
-    expect(page.locator("#gds-state .badge")).to_have_text("running")
+    expect(page.locator("#gk-state .badge")).to_have_text("running")
     expect(page.locator("#link-state .badge")).to_have_text("connected")
     background = "() => getComputedStyle(document.body).backgroundColor"
     assert page.evaluate(background) == "rgb(255, 255, 255)"
@@ -159,7 +159,7 @@ def test_export_csv_gives_the_rows_the_filter_keeps_in_the_columns_shown(page, g
 
 def test_an_exported_field_that_a_spreadsheet_would_run_as_a_formula_is_made_text(page):
     exported = page.evaluate("""async () => {
-        const table = document.createElement("gds-table");
+        const table = document.createElement("gk-table");
         const texts = ["=1+1", "+1+1", "-1+1", "@SUM(1)", "\\tx", "\\rx", '=HYPERLINK("a","b")', "a=b", "-1.5", "+3", "-2e-3", "-Infinity", "+Infinity", "-Infinity+1"];
         Object.assign(table, { name: "formulas", columns: [{ key: "a", title: "=A", text: (row) => row.text }], rows: texts.map((text) => ({ text })) });
         document.body.append(table);
@@ -218,7 +218,7 @@ def test_the_other_tables_are_the_same_table(page, gds):
     for table in ("command-history", "uplink-table", "downlink-table"):
         show(page, {"command-history": "commands", "uplink-table": "uplink", "downlink-table": "downlink"}[table])
         name = page.get_attribute(f"#{table}", "name")
-        assert [page.locator(f"gds-table#{table} #{name}-{part}").count() for part in ("filter", "columns", "position", "export")] == [1] * 4
+        assert [page.locator(f"gk-table#{table} #{name}-{part}").count() for part in ("filter", "columns", "position", "export")] == [1] * 4
 
 
 def test_a_table_setting_the_browser_holds_in_another_type_is_not_used(page):
@@ -227,7 +227,7 @@ def test_a_table_setting_the_browser_holds_in_another_type_is_not_used(page):
     expect(page.locator("#dictionary-table tbody tr").first).to_be_visible()
     position, titles = page.locator("#dictionary-position").text_content(), page.locator("#dictionary-table th").count()
     for hidden, size in (("5", '"abc"'), ('{"name": true}', "0"), ('"name"', "-5"), ("null", "7"), ("[]", "[50]")):
-        page.evaluate("([hidden, size]) => { localStorage.setItem('gds.dictionary.hidden', hidden); localStorage.setItem('gds.dictionary.rows', size); }",
+        page.evaluate("([hidden, size]) => { localStorage.setItem('gk.dictionary.hidden', hidden); localStorage.setItem('gk.dictionary.rows', size); }",
                       [hidden, size])
         page.reload()
         page.wait_for_selector("body[data-ready=true]")
@@ -294,7 +294,7 @@ def test_a_sort_by_channel_value_puts_the_numbers_in_the_order_of_their_values(p
 
 def test_a_sorted_column_has_its_empty_texts_then_its_numbers_by_value_then_its_other_texts(page):
     ordered = page.evaluate("""async () => {
-        const table = document.createElement("gds-table");
+        const table = document.createElement("gk-table");
         const texts = ["b", "2", "1e-7", "-10", "0x100302b", "", "1.5", "a10", "-5", "0x1000000", "1.25", "a9", "1e3", "12 V", "999"];
         Object.assign(table, { name: "mixed", plain: true, columns: [{ key: "a", title: "A", text: (row) => row.text }], rows: texts.map((text) => ({ text })) });
         document.body.append(table);
@@ -310,7 +310,7 @@ def test_a_sorted_column_has_its_empty_texts_then_its_numbers_by_value_then_its_
 def test_a_column_that_throws_for_one_row_leaves_the_other_rows_and_says_so_once(page, problems):
     """The text, the cell or the rank of a column of a plugin fails for one row: the row stays, shown, sorted, filtered and exported."""
     seen = page.evaluate("""async () => {
-        const table = document.createElement("gds-table");
+        const table = document.createElement("gk-table");
         const fail = (row) => { if (row.n === 2) throw new Error("column broken"); return row.n; };
         Object.assign(table, { name: "throws", columns: [
             { key: "n", title: "N", text: (row) => `n${row.n}` },
@@ -353,7 +353,7 @@ def test_a_held_table_whose_owner_removes_as_many_rows_as_it_adds_counts_the_row
     counts = page.evaluate("""async () => {
         const counts = [];
         for (const latest of ["last", "first"]) {
-            const table = document.createElement("gds-table");
+            const table = document.createElement("gk-table");
             const rows = [1, 2, 3, 4, 5].map((n) => ({ n }));
             const add = (from, to) => {
                 for (let n = from; n <= to; n += 1) {
@@ -429,17 +429,17 @@ def test_advanced_lists_what_was_received_and_the_problems_which_clear_hides_for
     found = rows(page, "#advanced-problems")
     assert [(r["kind"], r["problem"], r["packet"], r["bytes"]) for r in found] == [
         ("raw.discarded", "no start word", "", "199"),
-        ("gds.decode_error", "event 2147483647 is not in the dictionary", "2", "17"),
-        ("gds.unknown_packet", "no decoder matches", "99", "5")], found
+        ("gk.decode_error", "event 2147483647 is not in the dictionary", "2", "17"),
+        ("gk.unknown_packet", "no decoder matches", "99", "5")], found
     page.wait_for_function(f"""() => [...document.querySelectorAll('#advanced-kinds tbody tr')].some((row) =>
         row.querySelector('[data-col=kind]').textContent === 'fprime.event'
         && row.querySelector('[data-col=records]').textContent === '{total}')""")
     # The counts come with the status, which the page reads every second.
     page.wait_for_function("""() => [...document.querySelectorAll('#advanced-kinds tbody tr')].some((row) =>
-        row.querySelector('[data-col=kind]').textContent === 'gds.unknown_packet'
+        row.querySelector('[data-col=kind]').textContent === 'gk.unknown_packet'
         && row.querySelector('[data-col=records]').textContent === '1')""")
     received = {r["kind"]: r["records"] for r in rows(page, "#advanced-kinds")}
-    assert (received["gds.decode_error"], received["gds.unknown_packet"], received["raw.discarded"]) == ("1", "1", "1"), received
+    assert (received["gk.decode_error"], received["gk.unknown_packet"], received["raw.discarded"]) == ("1", "1", "1"), received
     expect(page.locator("#advanced-link [data-field=storage]")).to_have_text("ok")
     page.click("#problems-clear")
     expect(page.locator("#advanced-problems tbody tr")).to_have_count(0)
@@ -450,7 +450,7 @@ def test_advanced_lists_what_was_received_and_the_problems_which_clear_hides_for
     expect(page.locator("#advanced-problems tbody tr")).to_have_count(0)
     gds.link.sendall(frame(struct.pack(">H", 98)))
     expect(page.locator("#advanced-problems tbody tr")).to_have_count(1)
-    assert len(gds.records("gds.unknown_packet")) == 2  # the GDS keeps its records
+    assert len(gds.records("gk.unknown_packet")) == 2  # the GDS keeps its records
     page.screenshot(path=f"{gds.out}/advanced-problems.png")
 
 
@@ -458,7 +458,7 @@ def test_a_cleared_mark_the_browser_holds_that_is_not_a_number_is_not_used(page,
     """What is cleared is read from the storage of the browser, which anything of this address can write: a
     text that is no sequence number ended the tab once the run had a problem."""
     for mark in ('"abc"', "1.5", "-1", "[3]", '{"seq": 1}'):
-        page.evaluate("(mark) => localStorage.setItem(`gds.advanced.cleared.${gds.run.number}.${gds.run.started}`, mark)", mark)
+        page.evaluate("(mark) => localStorage.setItem(`gk.advanced.cleared.${gk.run.number}.${gk.run.started}`, mark)", mark)
         gds.link.sendall(frame(struct.pack(">H", 97)))
         page.reload()
         page.wait_for_selector("body[data-ready=true]")
@@ -525,10 +525,10 @@ def test_a_stream_the_server_ends_is_opened_again_after_the_last_record_delivere
             const nth = window.opened.push(url.split("?")[1]);
             setTimeout(() => {
                 if (nth === 1) {
-                    say({ type: "record", record: { seq: "5", run: gds.run.number } });
+                    say({ type: "record", record: { seq: "5", run: gk.run.number } });
                     say({ type: "lagged", last_seq: "5" });
                     socket.close();
-                } else if (nth === 2) say({ type: "record", record: { seq: "6", run: gds.run.number } });
+                } else if (nth === 2) say({ type: "record", record: { seq: "6", run: gk.run.number } });
             }, 0);
             return socket;
         };
@@ -536,14 +536,14 @@ def test_a_stream_the_server_ends_is_opened_again_after_the_last_record_delivere
     page.goto(gds.url)
     page.wait_for_selector("body[data-ready=true]")
     page.evaluate("""() => { window.seen = [];
-        window.end = gds.records.follow({ kinds: ["fprime.file.downlink"], afterSeq: "3" }, (records) => window.seen.push(...records.map((r) => r.seq))); }""")
+        window.end = gk.records.follow({ kinds: ["fprime.file.downlink"], afterSeq: "3" }, (records) => window.seen.push(...records.map((r) => r.seq))); }""")
     page.wait_for_function("() => window.seen.length === 2", timeout=10000)
     opened = page.evaluate("window.opened")
     assert page.evaluate("window.seen") == ["5", "6"], page.evaluate("window.seen")
     assert opened == ["kind=fprime.file.downlink&after_seq=3", "kind=fprime.file.downlink&after_seq=5"], opened
     page.evaluate("() => window.end()")
     # Ended by the tab: a stream of another kind opened now is the next socket, with none of this kind before it.
-    page.evaluate("""() => gds.records.follow({ kinds: ["fprime.file.downlink"], afterSeq: "9" }, () => {})""")
+    page.evaluate("""() => gk.records.follow({ kinds: ["fprime.file.downlink"], afterSeq: "9" }, () => {})""")
     page.wait_for_function("() => window.opened.length === 3")
     assert page.evaluate("window.opened")[2] == "kind=fprime.file.downlink&after_seq=9"
 
@@ -567,7 +567,7 @@ def test_a_stream_of_new_records_cut_before_its_first_record_is_opened_again_for
     page.wait_for_selector("body[data-ready=true]")
     expect(page.locator("#data-flow")).to_have_attribute("data-flow", "off", timeout=20000)
     page.evaluate("""() => { window.seen = [];
-        gds.records.follow({ kinds: ["fprime.event"] }, (records) => window.seen.push(...records.map((r) => r.seq))); }""")
+        gk.records.follow({ kinds: ["fprime.event"] }, (records) => window.seen.push(...records.map((r) => r.seq))); }""")
     first = page.evaluate("() => window.sockets.length")
     # Each stream has said that what follows is live, then the network is cut; the GDS stays.
     page.wait_for_function("() => window.live === window.sockets.length")
@@ -585,9 +585,9 @@ def test_a_stream_of_new_records_cut_before_its_first_record_is_opened_again_for
 def test_a_status_request_without_an_answer_does_not_replace_the_answers_that_came_after_it(page, gds):
     """The status is asked every second and a request waits 3 s: the one that gets no answer ends after two
     newer answers were shown. Its failure replaced them, and the header said the GDS was not answering."""
-    expect(page.locator("#gds-state .badge")).to_have_text("running")
+    expect(page.locator("#gk-state .badge")).to_have_text("running")
     page.evaluate("""() => { window.states = []; window.answers = 0;
-        new MutationObserver(() => window.states.push(document.querySelector("#gds-state .badge").textContent))
+        new MutationObserver(() => window.states.push(document.querySelector("#gk-state .badge").textContent))
             .observe(document.querySelector("#health"), { subtree: true, childList: true, characterData: true }); }""")
     lost = []
 
@@ -669,7 +669,7 @@ def test_a_page_open_across_a_restart_without_a_shared_database_sends_no_command
 
 def test_a_gds_without_the_events_plugin_has_a_page_that_asks_for_no_event(browser, groundkit_bin, dictionary_kept, tmp_path):
     """The top bar counts events and the dashboard shows them: without their kind, neither asks the GDS for any."""
-    (tmp_path / "off.toml").write_text('disabled_plugins = ["events", "files", "sequences", "online", "repl"]\n')
+    (tmp_path / "off.toml").write_text('disabled_plugins = ["events", "files", "sequences", "online", "tui"]\n')
     gds = Gds(groundkit_bin, tmp_path, "--config", tmp_path / "off.toml", dictionary=dictionary_kept)
     try:
         problems, asked = [], []
@@ -682,7 +682,7 @@ def test_a_gds_without_the_events_plugin_has_a_page_that_asks_for_no_event(brows
         show(page, "advanced")
         expect(page.locator("#advanced-plugins tbody tr").first).to_be_visible()
         # The streams of the kinds this GDS has are open: those of the others would be by now.
-        wait_for("the stream of the problems", lambda: any("kind=gds.decode_error" in url for url in asked))
+        wait_for("the stream of the problems", lambda: any("kind=gk.decode_error" in url for url in asked))
         assert not [url for url in asked if "fprime.event" in url] and not problems, (asked, problems)
         # No count of events is shown where there are none; the errors of the page are still counted.
         assert page.locator("#counters span").all_text_contents() == ["GDS Errors: 0"]
@@ -759,7 +759,7 @@ def test_a_page_whose_streams_the_gds_refuses_says_so_until_it_has_them(browser,
         page = browser.new_page()
         page.goto(gds.url)
         expect(page.locator("#streams-refused")).to_be_visible(timeout=20000)
-        expect(page.locator("#gds-state")).to_contain_text("running")
+        expect(page.locator("#gk-state")).to_contain_text("running")
         assert gds.client.status()["counters"]["streams_refused"] >= 1
         holder.close()
         expect(page.locator("#streams-refused")).to_be_hidden(timeout=30000)
@@ -777,7 +777,7 @@ def test_a_page_that_cannot_read_the_list_of_tabs_says_so(browser, gds):
         expect(page.locator("#tab .error-panel")).to_contain_text("/ui/tabs")
         expect(page.locator("#tab .error-panel pre")).to_contain_text("Failed to fetch")
         assert page.locator("#tabs button").count() == 0
-        expect(page.locator("#gds-state .badge")).to_have_text("running")  # the header is still that of the GDS
+        expect(page.locator("#gk-state .badge")).to_have_text("running")  # the header is still that of the GDS
         expect(page.locator("#counters [data-counter=GDS_Errors]")).to_have_text("GDS Errors: 0")  # reported once, in the panel
     finally:
         page.close()
@@ -787,9 +787,9 @@ def test_the_problems_of_advanced_are_limited_as_the_events_are(page, gds):
     """Events, the command history and a chart keep 200,000 rows in the page. The problems had no limit: a
     page left open on a link that carries noise kept every one of them."""
     keep = 200000
-    known = gds.client.status()["counters"].get("kind.gds.unknown_packet", 0)
+    known = gds.client.status()["counters"].get("kind.gk.unknown_packet", 0)
     gds.link.sendall(b"".join(frame(struct.pack(">HI", 99, n)) for n in range(keep + 500)))
-    wait_for("the problems", lambda: gds.client.status()["counters"].get("kind.gds.unknown_packet", 0) == known + keep + 500, 120)
+    wait_for("the problems", lambda: gds.client.status()["counters"].get("kind.gk.unknown_packet", 0) == known + keep + 500, 120)
     newest = gds.client.status()["cursor"]
     page.reload()
     page.wait_for_selector("body[data-ready=true]")
@@ -807,7 +807,7 @@ def test_the_logs_tab_reads_its_list_again_when_the_first_request_fails(browser,
         show(page, "logs")
         expect(page.locator("logs-tab [role=alert]")).to_have_text("Failed to fetch")
         expect(page.locator("#logs-select option")).not_to_have_count(0)
-        page.wait_for_selector("logs-tab[data-loaded=gds]")
+        page.wait_for_selector("logs-tab[data-loaded=gk]")
         expect(page.locator("logs-tab [role=alert]")).to_be_empty()
     finally:
         page.context.close()
@@ -815,11 +815,11 @@ def test_the_logs_tab_reads_its_list_again_when_the_first_request_fails(browser,
 
 def test_a_log_chosen_is_read_while_a_request_of_the_log_left_has_no_answer(page):
     show(page, "logs")
-    page.wait_for_selector("logs-tab[data-loaded=gds]")
+    page.wait_for_selector("logs-tab[data-loaded=gk]")
     held = []
     try:
-        with page.expect_request("**/api/v1/logs/gds?*"):
-            page.route("**/api/v1/logs/gds?*", held.append)
+        with page.expect_request("**/api/v1/logs/gk?*"):
+            page.route("**/api/v1/logs/gk?*", held.append)
         page.select_option("#logs-select", "fprime.event")
         expect(page.locator("#logs-position")).to_have_text("19801–20000 of 20000", timeout=60000)
         assert "NoOpReceived" in rows(page, "#logs-text")[-1]["line"]
@@ -841,7 +841,7 @@ def test_clear_all_hides_no_problem_of_the_next_gds_at_that_address(browser, gro
     def unknown_packets(count):
         with socket.create_connection(("127.0.0.1", gds.link_port)) as link:
             link.sendall(b"".join(frame(struct.pack(">HI", 99, n)) for n in range(count)))
-            wait_for("the problems", lambda: len(gds.records("gds.unknown_packet")) == count)
+            wait_for("the problems", lambda: len(gds.records("gk.unknown_packet")) == count)
 
     def advanced():
         page = context.new_page()

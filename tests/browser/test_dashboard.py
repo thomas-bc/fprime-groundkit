@@ -27,7 +27,7 @@ def load(tab, name, text):
 
 def value(tab, name):
     """The cell of a channels widget that shows the value of a channel."""
-    return tab.locator(f"gds-widget-channels tr[data-channel='{name}'] td").nth(2)
+    return tab.locator(f"gk-widget-channels tr[data-channel='{name}'] td").nth(2)
 
 
 def test_a_file_that_is_not_a_definition_is_refused_with_the_reason(tab):
@@ -51,14 +51,14 @@ def nested(levels):
 def test_widgets_nested_too_deep_are_refused_and_the_dashboard_shown_stays(page, tab):
     load(tab, "deep.json", nested(32))
     expect(tab.locator("#dashboard-name")).to_have_text("deep.json")
-    assert tab.locator("#dashboard-widgets gds-widget-text").inner_text() == "leaf"
+    assert tab.locator("#dashboard-widgets gk-widget-text").inner_text() == "leaf"
     # Deeper than that crashed the browser, and again at every visit: the file was kept before it was drawn.
     for text in (nested(33), nested(1000),
                  json.dumps({"widgets": [{"type": "tabs", "tabs": [{"widgets": json.loads(nested(32))["widgets"]}]}]})):
         load(tab, "deeper.json", text)
         expect(tab.locator("#dashboard-error")).to_have_text("deeper.json was not loaded: the file nests widgets more than 32 deep")
         expect(tab.locator("#dashboard-name")).to_have_text("deep.json")
-    page.wait_for_function("JSON.parse(localStorage.getItem('gds.dashboard.definition')).name === 'deep.json'")
+    page.wait_for_function("JSON.parse(localStorage.getItem('gk.dashboard.definition')).name === 'deep.json'")
 
 
 def test_the_ref_example_shows_live_values_events_commands_tabs_and_charts(page, tab, gds):
@@ -72,38 +72,38 @@ def test_the_ref_example_shows_live_values_events_commands_tabs_and_charts(page,
     count = int(value(tab, COUNTER).inner_text())
     # As every command of the page, with the deadline of the wait of the page.
     with page.expect_request(lambda request: request.method == "POST" and "/api/v1/commands" in request.url) as sent:
-        tab.locator("gds-widget-command button", has_text="No-op").first.click()
+        tab.locator("gk-widget-command button", has_text="No-op").first.click()
     assert sent.value.url.endswith("/api/v1/commands?deadline=5")
     # The counter is telemetry, a second behind the commands: it may still rise for the marker command.
     wait_for("the command counter to rise", lambda: int(value(tab, COUNTER).inner_text()) > count)
-    expect(tab.locator("gds-widget-command", has_text="No-op").first.locator("[role=status]")).to_contain_text("sent")
-    events = tab.locator("gds-widget-events").first.locator("tbody tr")
+    expect(tab.locator("gk-widget-command", has_text="No-op").first.locator("[role=status]")).to_contain_text("sent")
+    events = tab.locator("gk-widget-events").first.locator("tbody tr")
     expect(events.first).to_contain_text("OpCodeCompleted")
     # A command form: one input per argument; a command with its arguments in the file.
-    form = tab.locator("gds-widget-command", has=page.locator(f"button[title='{NO_OP_STRING}']"))
+    form = tab.locator("gk-widget-command", has=page.locator(f"button[title='{NO_OP_STRING}']"))
     form.locator("input[data-arg=arg1]").fill(HTML)
     form.locator("button").click()
     expect(events.filter(has_text="NoOpStringReceived").first).to_contain_text(HTML)
-    assert page.evaluate("() => window.injected") is None and tab.locator("gds-widget-events img").count() == 0
-    tab.locator("gds-widget-command button", has_text="1 Hz sine").click()
+    assert page.evaluate("() => window.injected") is None and tab.locator("gk-widget-events img").count() == 0
+    tab.locator("gk-widget-command button", has_text="1 Hz sine").click()
     expect(events.filter(has_text="SettingsChanged").first).to_contain_text("SINE")
     assert len(events.all()) <= 8
     # Tabs: one list of widgets at a time; the chart of the third tab plots the samples that arrive.
-    assert tab.locator("gds-widget-chart canvas").count() == 0
-    tab.locator("gds-widget-tabs [role=tab]", has_text="Warnings").click()
-    expect(tab.locator("gds-widget-events").first).to_be_hidden()
-    expect(tab.locator("gds-widget-events").nth(1)).to_contain_text("Warnings and fatal events")
-    tab.locator("gds-widget-tabs [role=tab]", has_text="Charts").click()
-    canvas = tab.locator("gds-widget-chart canvas")
+    assert tab.locator("gk-widget-chart canvas").count() == 0
+    tab.locator("gk-widget-tabs [role=tab]", has_text="Warnings").click()
+    expect(tab.locator("gk-widget-events").first).to_be_hidden()
+    expect(tab.locator("gk-widget-events").nth(1)).to_contain_text("Warnings and fatal events")
+    tab.locator("gk-widget-tabs [role=tab]", has_text="Charts").click()
+    canvas = tab.locator("gk-widget-chart canvas")
     expect(canvas).to_have_count(2)
-    expect(tab.locator("gds-widget-chart .widget-title")).to_have_text(["Ref.SG1.Output", "Commands dispatched"])
+    expect(tab.locator("gk-widget-chart .widget-title")).to_have_text(["Ref.SG1.Output", "Commands dispatched"])
     gds.send(NO_OP)
     wait_for("a point in the chart of the dashboard", lambda: int(canvas.nth(1).get_attribute("data-points") or 0))
     page.screenshot(path=f"{gds.out}/dashboard-charts.png")
     # A flight clock that is not the one of this computer (here far ahead of it), 200 s of it at 1 Hz and then more samples than a chart holds
     # in the second after: the window is the minute before the newest sample, the count is bounded.
     kept = page.evaluate("""(name) => {
-        const widget = document.querySelectorAll("gds-widget-chart")[1];
+        const widget = document.querySelectorAll("gk-widget-chart")[1];
         const sample = (n, seconds) => ({ flight_time: { seconds: 4000000000 + seconds, microseconds: n % 1000000 }, body: { name, value: n } });
         const counts = [];
         widget.accept(Array.from({ length: 200 }, (_, n) => sample(n, n)));
@@ -117,7 +117,7 @@ def test_the_ref_example_shows_live_values_events_commands_tabs_and_charts(page,
     # A flight clock that steps back by more than the window (flight software started again with an earlier
     # time): the chart held the samples of before, which are after the new ones, and drew nothing of these.
     values = page.evaluate("""(name) => {
-        const widget = document.querySelectorAll("gds-widget-chart")[1];
+        const widget = document.querySelectorAll("gk-widget-chart")[1];
         const sample = (n) => ({ flight_time: { seconds: 3999990000 + n, microseconds: 0 }, body: { name, value: n } });
         widget.accept(Array.from({ length: 5 }, (_, n) => sample(n)));
         widget.draw();
@@ -129,7 +129,7 @@ def test_the_ref_example_shows_live_values_events_commands_tabs_and_charts(page,
 def test_a_channels_widget_whose_read_of_the_latest_values_failed_says_so_and_shows_later_samples(page, tab, gds):
     refuse_once(page, "**/api/v1/records/latest?*")
     load(tab, "counter.json", json.dumps({"widgets": [{"type": "channels", "channels": [COUNTER]}]}))
-    expect(tab.locator("gds-widget-channels [role=alert]")).to_contain_text("The latest values could not be read (try later)")
+    expect(tab.locator("gk-widget-channels [role=alert]")).to_contain_text("The latest values could not be read (try later)")
     run(gds, NO_OP)
     expect(value(tab, COUNTER)).to_have_text(re.compile(r"^\d+$"))
 
@@ -152,7 +152,7 @@ def test_a_number_of_args_that_would_be_sent_as_another_value_is_refused(page, t
         expect(tab.locator("#dashboard-error")).to_contain_text("write it as text")
         assert tab.locator("#dashboard-widgets").count() == 0
     # A definition kept by an earlier version of the page is read by the same check.
-    page.evaluate("(text) => localStorage.setItem('gds.dashboard.definition', JSON.stringify({name: 'kept.json', text}))",
+    page.evaluate("(text) => localStorage.setItem('gk.dashboard.definition', JSON.stringify({name: 'kept.json', text}))",
                   json.dumps({"widgets": [button([1, -0.0, 0, "SINE"])]}))
     page.reload()
     show(page, "dashboard")
@@ -161,8 +161,8 @@ def test_a_number_of_args_that_would_be_sent_as_another_value_is_refused(page, t
     assert len(gds.records(COMMAND)) == before
     # As text they are sent as written, and numbers a double holds are taken as before.
     load(tab, "right.json", json.dumps({"widgets": [button(["4294967295", "-0.0", 1.5, "SINE"])]}))
-    tab.locator("gds-widget-command button").click()
-    expect(tab.locator("gds-widget-command [role=status]")).to_contain_text("sent (record")
+    tab.locator("gk-widget-command button").click()
+    expect(tab.locator("gk-widget-command [role=status]")).to_contain_text("sent (record")
     # The page has the answer of the send before the record is stored.
     sent = wait_for("the command stored", lambda: gds.records(COMMAND)[before:])[0]
     assert base64.b64decode(sent["raw"]).endswith(struct.pack(">IffI", 4294967295, -0.0, 1.5, 2)), sent
@@ -175,7 +175,7 @@ def test_the_dashboard_last_loaded_is_there_in_a_new_page_and_saves_as_the_file(
         page.click("#new-window")
     again = opened.value
     expect(again.locator("#dashboard-title")).to_have_text("Ref overview")
-    expect(again.locator(f"gds-widget-channels tr[data-channel='{COUNTER}'] td").nth(2)).to_have_text(re.compile(r"^\d+$"))
+    expect(again.locator(f"gk-widget-channels tr[data-channel='{COUNTER}'] td").nth(2)).to_have_text(re.compile(r"^\d+$"))
     with again.expect_download() as download:
         again.locator("#dashboard-save").click()
     assert download.value.suggested_filename == "ref-dashboard.json"
@@ -189,7 +189,7 @@ def test_a_command_form_sends_an_array_and_a_structure_argument_typed_as_json(ta
         {"type": "command", "command": "Ref.typeDemo.CHOICES"}, {"type": "command", "command": "Ref.typeDemo.CHOICE_PAIR"}]}))
     for name, said, typed in (("Ref.typeDemo.CHOICES", "Ref.ManyChoices, as JSON", '["ONE", "TWO"]'),
                               ("Ref.typeDemo.CHOICE_PAIR", "Ref.ChoicePair, as JSON", '{"firstChoice": "ONE", "secondChoice": "TWO"}')):
-        form = tab.locator("gds-widget-command", has=tab.page.locator(f"button[title='{name}']"))
+        form = tab.locator("gk-widget-command", has=tab.page.locator(f"button[title='{name}']"))
         expect(form.locator("input[data-arg]")).to_have_attribute("placeholder", said)
         form.locator("input[data-arg]").fill(typed)
         form.locator("button").click()
@@ -203,12 +203,12 @@ def test_a_command_form_sends_an_empty_string(tab):
     """As Commanding does: the input of a string argument may stay empty; the one of a number may not."""
     load(tab, "strings.json", json.dumps({"widgets": [
         {"type": "command", "command": NO_OP_STRING}, {"type": "command", "command": "DataProducts.dpWriter.SET_PROC_OVERRIDE_MASK"}]}))
-    form = tab.locator("gds-widget-command", has=tab.page.locator(f"button[title='{NO_OP_STRING}']"))
+    form = tab.locator("gk-widget-command", has=tab.page.locator(f"button[title='{NO_OP_STRING}']"))
     with tab.page.expect_request(lambda request: request.method == "POST" and "/api/v1/commands" in request.url) as sent:
         form.locator("button").click()
     assert sent.value.post_data_json == {"name": NO_OP_STRING, "args": [""]}
     expect(form.locator("[role=status]")).to_have_text(re.compile(r"^sent \(record \d+\)$"))
-    number = tab.locator("gds-widget-command", has=tab.page.locator("button[title='DataProducts.dpWriter.SET_PROC_OVERRIDE_MASK']"))
+    number = tab.locator("gk-widget-command", has=tab.page.locator("button[title='DataProducts.dpWriter.SET_PROC_OVERRIDE_MASK']"))
     assert number.locator("input[data-arg]").evaluate("(input) => input.required && !input.form.checkValidity()")
 
 
@@ -216,13 +216,13 @@ def test_a_kept_dashboard_that_is_not_one_is_forgotten_without_a_message(page, t
     """What another version or a hand wrote under the name of the dashboard kept: it was reported at every
     visit as a file named `undefined` that was not loaded."""
     for kept in ("7", "[]", '"x"', '{"name": {"a": 1}, "text": "{}"}', '{"name": "d.json"}'):
-        page.evaluate("(kept) => localStorage.setItem('gds.dashboard.definition', kept)", kept)
+        page.evaluate("(kept) => localStorage.setItem('gk.dashboard.definition', kept)", kept)
         page.reload()
         page.wait_for_selector("body[data-ready=true]")
         show(page, "dashboard")
         expect(tab.locator("#dashboard-name")).to_contain_text("No dashboard loaded")
         expect(tab.locator("#dashboard-error")).to_have_count(0)
-        assert page.evaluate("() => localStorage.getItem('gds.dashboard.definition')") == "null", kept
+        assert page.evaluate("() => localStorage.getItem('gk.dashboard.definition')") == "null", kept
 
 
 def test_markup_is_text_and_what_a_definition_names_wrongly_gets_a_box_that_says_so(page, tab):
@@ -233,7 +233,7 @@ def test_markup_is_text_and_what_a_definition_names_wrongly_gets_a_box_that_says
         {"type": "command", "command": "Not.a.COMMAND"}, {"type": "chart", "channel": "Ref.typeDemo.ChoiceCh"},
         {"type": "channels", "channels": ["Not.a.Channel", COUNTER]}, "text", {"widgets": []}]}))
     expect(tab.locator("#dashboard-title")).to_have_text(HTML)
-    expect(tab.locator("gds-widget-text")).to_have_text(HTML)
+    expect(tab.locator("gk-widget-text")).to_have_text(HTML)
     assert tab.locator("#dashboard-widgets img, #dashboard-widgets b, #dashboard-title img").count() == 0
     assert page.evaluate("() => window.injected") is None
     expect(tab.locator(".widget-problem")).to_have_text([
@@ -261,4 +261,4 @@ def test_a_dashboard_too_large_for_the_browser_to_keep_is_shown_and_says_so(page
     expect(tab.locator("#dashboard-name")).to_have_text("large.json")
     expect(tab.locator("#dashboard-error")).to_have_text(
         "large.json is shown, but the browser could not keep it (too large, or private mode): load it again at the next visit", timeout=15000)
-    assert tab.locator("#dashboard-widgets gds-widget-text").inner_text().strip() == "leaf"
+    assert tab.locator("#dashboard-widgets gk-widget-text").inner_text().strip() == "leaf"

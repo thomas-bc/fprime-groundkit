@@ -20,12 +20,12 @@ use line::Line;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-pub struct ReplPlugin;
+pub struct TuiPlugin;
 
-impl Plugin for ReplPlugin {
+impl Plugin for TuiPlugin {
     fn manifest(&self) -> Manifest {
         Manifest {
-            name: "repl",
+            name: "tui",
             version: env!("CARGO_PKG_VERSION"),
             requires_kinds: vec![kinds::EVENT, kinds::COMMAND],
             requires_routes: vec!["commands"],
@@ -418,7 +418,7 @@ mod tests {
         view.filter.mute(true, "A.b.D*");
         assert!(view.line(&channel, "me", false).is_none());
         assert!(view.line(&event("A.b.Done", "ACTIVITY_HI", json!({})), "me", false).is_none());
-        assert!(view.line(&json!({"kind": "gds.status", "body": {}}), "me", false).is_none());
+        assert!(view.line(&json!({"kind": "gk.status", "body": {}}), "me", false).is_none());
     }
 
     #[test]

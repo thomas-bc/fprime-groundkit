@@ -57,9 +57,9 @@ class DataProductsTab extends LitElement {
 
   connectedCallback() {
     super.connectedCallback();
-    format = this.gds.format;
+    format = this.gk.format;
     // Replay the index of this run, then follow it: each record replaces its entity.
-    this.stop = this.gds.records.follow({ kinds: [KIND], afterSeq: 0 }, (records) => {
+    this.stop = this.gk.records.follow({ kinds: [KIND], afterSeq: 0 }, (records) => {
       this.products = new Map([...this.products, ...records.map((record) => [record.entity, record.body])]);
       if (records.some((record) => record.entity === this.selected)) this.select(this.selected);
     });
@@ -76,7 +76,7 @@ class DataProductsTab extends LitElement {
     this.detail = null;
     this.failure = null;
     try {
-      const detail = await this.gds.api.get(`/data-products/${encodeURIComponent(hash)}`);
+      const detail = await this.gk.api.get(`/data-products/${encodeURIComponent(hash)}`);
       if (this.selected === hash) this.detail = detail;
     } catch (error) {
       if (this.selected === hash) this.failure = error.message;
@@ -93,9 +93,9 @@ class DataProductsTab extends LitElement {
     };
     return html`
       <h2>Data Products</h2>
-      <gds-table id="products-table" name="products" .columns=${COLUMNS} .rows=${[...this.products.values()]}
+      <gk-table id="products-table" name="products" .columns=${COLUMNS} .rows=${[...this.products.values()]}
         .rowId=${(p) => p.hash} .rowClass=${(p) => (p.hash === this.selected ? "choice selected" : "choice")}
-        @click=${choose}></gds-table>
+        @click=${choose}></gk-table>
       ${this.selected ? this.renderDetail() : nothing}`;
   }
 
@@ -116,7 +116,7 @@ class DataProductsTab extends LitElement {
         ${error ? html`<p class="bad error-text">${error.code === "missing" ? "Missing" : "Not decoded"}: ${error.message}</p>` : nothing}
         ${decoded ? html`
           <h3>Header</h3>
-          <table class="gds tree"><tbody>${lines(decoded.Header).map(([depth, label, text]) =>
+          <table class="gk tree"><tbody>${lines(decoded.Header).map(([depth, label, text]) =>
             html`<tr><td class="mono pre">${"  ".repeat(depth)}${label}</td><td class="mono">${text}</td></tr>`)}</tbody></table>
           ${this.renderRecords(decoded.Records, lines)}` : nothing}
       </div>`;
@@ -137,7 +137,7 @@ class DataProductsTab extends LitElement {
         <label>Filter <input type="search" class="record-filter" placeholder="filter records" .value=${this.recordFilter}
           @input=${(event) => { this.recordFilter = event.target.value; }}></label>
       </div>
-      <table class="gds records">
+      <table class="gk records">
         <thead><tr><th>#</th><th>Record</th><th>Id</th><th>Value</th></tr></thead>
         <tbody>${shown.map((r) => html`<tr>
           <td class="nowrap mono">${r.index}</td><td class="mono">${r.name}</td><td class="nowrap mono">${r.id}</td><td class="mono pre value">${r.value}</td></tr>`)}</tbody>

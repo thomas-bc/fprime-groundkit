@@ -94,7 +94,7 @@ fn check_prints_what_would_start_and_command_line_wins_over_the_file() {
         "framing: ccsds-tm-tc > ccsds-space-packet",
         "server: http://127.0.0.1:2",
         "--comm-tcp-address = 10.0.0.1:7",
-        "record kinds: raw.discarded, gds.decode_error, gds.unknown_packet, gds.plugin_fault, gds.storage_gap, gds.status, gds.storage_recovered",
+        "record kinds: raw.discarded, gk.decode_error, gk.unknown_packet, gk.plugin_fault, gk.storage_gap, gk.status, gk.storage_recovered",
     ] {
         assert!(stdout.contains(line), "missing \"{line}\" in:\n{stdout}");
     }
@@ -195,9 +195,9 @@ fn check_refuses_the_application_the_database_and_the_logs_run_refuses() {
         (&["--app", "Ref"], "--app Ref: No such file or directory"),
         (&["--database", ""], ": No such file or directory"),
         (&["--database", "."], ".: Is a directory"),
-        (&["--database", "missing/gds.db"], "missing/gds.db: No such file or directory"),
-        (&["--database", "data/gds.db"], "data/gds.db: Not a directory"),
-        (&["--database", "closed/gds.db"], "closed/gds.db: Permission denied"),
+        (&["--database", "missing/gk-run.db"], "missing/gk-run.db: No such file or directory"),
+        (&["--database", "data/gk-run.db"], "data/gk-run.db: Not a directory"),
+        (&["--database", "closed/gk-run.db"], "closed/gk-run.db: Permission denied"),
         (&["--logs", "data"], "data: File exists"),
         (&["--logs", "data/logs"], "data/logs: Not a directory"),
         (&["--logs", "closed/logs"], "closed/logs: Permission denied"),
@@ -511,7 +511,7 @@ fn a_ccsds_frame_size_above_65535_is_refused_from_the_option_and_from_the_file()
 #[test]
 fn a_subcommand_of_a_disabled_plugin_is_refused_naming_the_plugin() {
     let dir = scratch("disabled-subcommand");
-    std::fs::write(dir.join("fprime-gk.toml"), "disabled_plugins = [\"online\", \"repl\"]\n").unwrap();
+    std::fs::write(dir.join("fprime-gk.toml"), "disabled_plugins = [\"online\", \"tui\"]\n").unwrap();
     for subcommand in ["events", "channels", "commands"] {
         let (output, _, stderr) = fprime_gk(&[subcommand, "--url", "127.0.0.1:1"], &dir);
         assert_eq!(output.status.code(), Some(1), "{subcommand}: {stderr}");
@@ -565,7 +565,7 @@ fn disabling_a_plugin_that_another_needs_is_refused_naming_both() {
     // With every plugin that needs it disabled as well, the GDS starts.
     std::fs::write(
         dir.join("off.toml"),
-        "disabled_plugins = [\"events\", \"files\", \"sequences\", \"online\", \"repl\"]\n",
+        "disabled_plugins = [\"events\", \"files\", \"sequences\", \"online\", \"tui\"]\n",
     )
     .unwrap();
     assert!(fprime_gk(&["check", "--config", "off.toml", "--dictionary", DICTIONARY], &dir).0.status.success());
