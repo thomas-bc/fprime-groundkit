@@ -12,8 +12,9 @@ use tokio::io::AsyncWriteExt;
 pub const FILES: [(&str, &str); 3] =
     [("fprime.event", "event.log"), ("fprime.channel", "channel.log"), ("fprime.command", "command.log")];
 
-/// Records read from storage at a time.
-const PAGE: u32 = 10_000;
+/// Records read from storage at a time: few enough that `export` is back at a point where a stop can end it,
+/// and it removes the files it began, well within the time the stop then waits for that.
+const PAGE: u32 = 1_000;
 
 /// The file of `FILES` a record goes to and its line: ground time, flight time, name, identifier, then the
 /// severity and the text (event), the value (channel) or the arguments (command). `None` for a record of
