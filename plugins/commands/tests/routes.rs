@@ -80,6 +80,20 @@ async fn a_member_of_the_body_that_does_not_exist_is_refused_by_name_and_sends_n
     assert!(gds.link.sent().is_empty() && gds.records(&["fprime.command"]).await.is_empty());
 }
 
+/// A body that is not an object is not a command that is wrong: it is refused as on the other routes, and
+/// leaves no record.
+#[tokio::test]
+async fn a_body_that_is_not_an_object_is_refused_and_neither_sent_nor_recorded() {
+    let (gds, api) = serve().await;
+    for (query, body) in [("", json!([1])), ("", json!("x")), ("", json!(null)), ("?dry_run=true", json!([1]))] {
+        let (status, answer) = post(&format!("{api}{query}"), None, body.clone()).await;
+        assert_eq!((status, &answer["error"]["code"]), (400, &json!("bad_request")), "{body}: {answer}");
+        let message = "the body is not an object, which has \"name\" and \"args\"";
+        assert_eq!(answer["error"]["message"], message, "{body}");
+    }
+    assert!(gds.link.sent().is_empty() && gds.records(&["fprime.command"]).await.is_empty());
+}
+
 #[tokio::test]
 async fn a_command_that_is_wrong_is_refused_with_its_reason_and_recorded() {
     let (gds, api) = serve().await;
