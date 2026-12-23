@@ -55,7 +55,7 @@ pub async fn history(
 /// Records of `kind` after `*after` that `accepts` keeps, stored ones first and then live ones, each
 /// once (API-6). In `Order::Flight`, the stored ones, and the live ones that arrive within `HOLD` of each
 /// other, are given to `on_record` in the order of their flight times within a `Window`. Returns after the
-/// first record `on_record` takes when `first_only`; otherwise only on an error.
+/// first record for which `on_record` returns true; otherwise only on an error.
 /// Reconnects where it stopped when the GDS drops this client for being slow.
 /// `opened` is a stream of `kind` that was opened earlier, before the record that follows `*after` was
 /// made, to read first: it has the records that storage did not keep since, which no stream opened now gives.
@@ -65,7 +65,6 @@ pub async fn follow(
     order: Order,
     mut opened: Option<Stream>,
     after: &mut u64,
-    first_only: bool,
     accepts: &impl Fn(&Value) -> bool,
     on_record: &mut impl FnMut(&Value) -> bool,
 ) -> Result<()> {
@@ -105,7 +104,7 @@ pub async fn follow(
                 }
             }
             while let Some(record) = earliest.take().or_else(|| flush.then(|| window.pop()).flatten()) {
-                if on_record(&record) && first_only {
+                if on_record(&record) {
                     return Ok(());
                 }
             }
@@ -327,8 +326,8 @@ mod tests {
 
         let (given, mut seen) = tokio::sync::mpsc::unbounded_channel();
         let following = tokio::spawn(async move {
-            let mut on_record = |record: &Value| given.send(seq(&record["seq"]).unwrap()).is_ok();
-            follow(&api, "fprime.event", Order::Flight, None, &mut 0, false, &|_| true, &mut on_record).await
+            let mut on_record = |record: &Value| given.send(seq(&record["seq"]).unwrap()).is_err();
+            follow(&api, "fprime.event", Order::Flight, None, &mut 0, &|_| true, &mut on_record).await
         });
         // All but the window is given while the stream is not live yet.
         let mut order = Vec::new();
@@ -373,7 +372,7 @@ mod tests {
             }
             true
         };
-        follow(&api, "fprime.event", Order::Flight, None, &mut after, true, &even, &mut on_record).await.unwrap();
+        follow(&api, "fprime.event", Order::Flight, None, &mut after, &even, &mut on_record).await.unwrap();
         assert_eq!((seen, after), (vec![6, 4], 6));
     }
 }

@@ -206,9 +206,9 @@ impl Subcommand for Records {
             }
             let mut taken = |record: &Value| {
                 on_record(record);
-                true
+                timeout.is_some()
             };
-            let follow = api::follow(&api, self.kind, order, None, &mut after, timeout.is_some(), &accepts, &mut taken);
+            let follow = api::follow(&api, self.kind, order, None, &mut after, &accepts, &mut taken);
             let limit = async {
                 match timeout {
                     Some(limit) => tokio::time::sleep(limit).await,
@@ -497,23 +497,14 @@ async fn outcome(
     // The record of the send, and the sends numbered since `from` before it.
     let from = from.min(at - 1);
     let (mut this, mut record, mut since) = (from, Value::Null, Vec::new());
-    api::follow(
-        api,
-        kinds::COMMAND,
-        Order::Flight,
-        Some(commands),
-        &mut this,
-        true,
-        &|_| true,
-        &mut |stored: &Value| {
-            match groundkit_client::seq(&stored["seq"]) {
-                Some(seq) if seq == at => record = stored.clone(),
-                Some(seq) if seq < at => since.push(opcode_of(stored)),
-                _ => {}
-            }
-            !record.is_null()
-        },
-    )
+    api::follow(api, kinds::COMMAND, Order::Flight, Some(commands), &mut this, &|_| true, &mut |stored: &Value| {
+        match groundkit_client::seq(&stored["seq"]) {
+            Some(seq) if seq == at => record = stored.clone(),
+            Some(seq) if seq < at => since.push(opcode_of(stored)),
+            _ => {}
+        }
+        !record.is_null()
+    })
     .await?;
     let sent_at = record["ground_time"].as_str().and_then(groundkit_core::Timestamp::from_iso);
     let (Some(opcode), Some(sent_at), true) = (opcode_of(&record), sent_at, record["entity"] == sent["entity"]) else {
@@ -525,7 +516,7 @@ async fn outcome(
     let mut found = Value::Null;
     // Counted in the order given, of flight times: only the events of this opcode are held for it.
     let answers = |event: &Value| opcode_of(event) == Some(opcode);
-    api::follow(api, kinds::EVENT, Order::Flight, Some(events), &mut after, true, &answers, &mut |event: &Value| {
+    api::follow(api, kinds::EVENT, Order::Flight, Some(events), &mut after, &answers, &mut |event: &Value| {
         if ahead > 0 {
             ahead -= 1;
             return false;
