@@ -13,15 +13,16 @@ scratch: one process, a database of records, and plugins compiled into the binar
 
 Each [release](https://github.com/thomas-bc/fprime-groundkit/releases) has one wheel per platform:
 Linux (x86_64, aarch64) and macOS (Apple silicon, Intel). It holds `fprime-gk`, the Python client and the pytest fixture, and needs Python 3.12 or
-newer. Give pip the address of the wheel of your platform:
+newer. Until the page of the releases lists a version, the address below answers 404: `pip install .` in a
+checkout builds the same package (it needs what [Build](#build) needs). Once it lists one, give pip the address
+of the wheel of your platform:
 
 ```
 pip install https://github.com/thomas-bc/fprime-groundkit/releases/download/v0.1.0/fprime_groundkit-0.1.0-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.whl
 ```
 
 The [user guide](docs/user-guide.md#installing) has the four addresses and the lines of a `requirements.txt` with
-hashes. The package is not on PyPI: `pip install fprime-groundkit` does not find it. While the page of the
-releases does not list the version, the address answers 404: [build it](#build).
+hashes. The package is not on PyPI: `pip install fprime-groundkit` does not find it.
 
 ## Build
 
