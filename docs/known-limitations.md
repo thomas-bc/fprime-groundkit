@@ -294,6 +294,8 @@ meets in part:
 - `check.yml` runs on Linux only. macOS is built by `release.yml`, for a release or a change of the packaging, with
   the tests of the Python client, of the command line and of data products; no test runs `Ref` or the page there. The
   wheels are run on the macOS of the runner, not on macOS 11, the oldest they are built for. Windows is not built.
+- On macOS, a process the flight application started that has ended and that its new parent has not waited for
+  yet still counts as running: the stop of the application then waits its 2 s and logs that it killed a process.
 - On macOS no other process reads the database of a running GDS: `--replay` of it ends with `database is locked`.
   A replay that began before is not locked out: there, and on Linux when the directory of the database cannot be
   written, a database that was closed properly is read as a file that does not change, so a GDS can start on
