@@ -7,6 +7,9 @@ stock Ref and a healthy GDS do not do.
   a paste of several lines runs nothing before Enter
   without the marks of a paste a line feed is Enter, as a carriage return is; the line feed after a carriage return is not a second one
   the GDS stops and starts again with another dictionary: one line each, and that dictionary is used
+  a GDS without one of the record kinds; a command the dictionary read at the start does not have is left to the GDS
+  a command whose record has sequence number 0, and one whose record is not stored yet
+  a GDS that answers and refuses the stream: one line
   SIGTERM, SIGHUP, SIGQUIT and SIGINT put the terminal back
   terminals of a few cells are drawn and left
 """
@@ -229,6 +232,65 @@ def test_a_gds_that_stops_and_starts_again_with_another_dictionary(groundkit_bin
         require("and a command reaches the new GDS", sent and fake.posts == [("/commands", {"name": "Other.x.NEW", "args": []})], f"{fake.posts} {screen.text()}")
         with open(f"{out}/restart.txt", "w") as file:
             file.write(screen.text() + "\n")
+        screen.type("quit\r")
+        require("quit leaves with exit code 0", ended(screen) == 0)
+    finally:
+        fake.stop()
+
+
+def test_a_gds_without_a_record_kind_and_a_command_the_dictionary_does_not_have(groundkit_bin, out):
+    fake = fake_gds.Fake(free_port(), fake_gds.dictionary("A.b.GO"), kinds=("fprime.event", "fprime.command"))
+    screen = start(groundkit_bin, fake)
+    try:
+        missing = "the GDS has no records of kind fprime.channel: none are shown"
+        fake.emit(fake_gds.event("A.b.Seen", "an event"))
+        shown = screen.expect(lambda: "A.b.Seen: an event" in screen.events())
+        require("without the channel records, one line says so and events are shown", shown and screen.events().count(missing) == 1, screen.text())
+        screen.type("cmd Other.x.NEW 1\r")
+        sent = screen.expect(lambda: 'CMD   Other.x.NEW {"arg1":"1"} by' in screen.events())
+        require("a command the dictionary read here does not have is left to the GDS, which accepts it",
+                sent and fake.posts == [("/commands", {"name": "Other.x.NEW", "args": ["1"]})], f"{fake.posts} {screen.text()}")
+        fake.refuse = "unknown command Other.x.NEW"
+        screen.type("cmd Other.x.NEW\r")
+        refused = screen.expect(lambda: "not sent: unknown command Other.x.NEW" in screen.events())
+        require("and its refusal is the reason of the GDS", refused, screen.text())
+        screen.type("quit\r")
+        require("quit leaves with exit code 0", ended(screen) == 0)
+    finally:
+        fake.stop()
+
+
+def test_a_command_whose_record_has_sequence_number_0_and_one_whose_record_is_not_stored_yet(groundkit_bin, out):
+    fake = fake_gds.Fake(free_port(), fake_gds.dictionary("A.b.GO"), first_seq=0)
+    screen = start(groundkit_bin, fake)
+    try:
+        screen.type("cmd A.b.GO\r")
+        answered = screen.expect(lambda: "CMD   A.b.GO {} by" in screen.events())
+        require("a command whose record has sequence number 0 is answered with its record",
+                answered and [r["seq"] for r in fake.records] == ["0"], f"{fake.records} {screen.text()}")
+        fake.late = True
+        screen.type("cmd A.b.GO\r")
+        said = screen.expect(lambda: "sent; its record is not stored yet" in screen.events())
+        require("a command whose record is not stored yet is said sent, with no record shown", said and screen.events().count("CMD   ") == 1, screen.text())
+        screen.type("quit\r")
+        require("quit leaves with exit code 0", ended(screen) == 0)
+    finally:
+        fake.stop()
+
+
+def test_a_gds_that_refuses_the_stream(groundkit_bin, out):
+    fake = fake_gds.Fake(free_port(), fake_gds.dictionary("A.b.GO"))
+    fake.no_stream = True
+    screen = Screen([groundkit_bin, "tui", "--url", fake.url], ROWS, COLUMNS)
+    try:
+        lost = screen.expect(lambda: "no stream here; " + LOST in screen.events())
+        wait_for("the screen to ask for the stream three more times", lambda: screen.read() or fake.stream_refusals >= 4, 60)
+        require("one line says so, and more refusals add none", lost and screen.events().count(LOST) == 1, screen.text())
+        screen.type("cmd A.b.GO\r")
+        require("a command still goes through", screen.expect(lambda: "CMD   A.b.GO {} by" in screen.events()), screen.text())
+        fake.no_stream = False
+        back = screen.expect(lambda: BACK in screen.events(), 40.0)
+        require("the stream is there again: one line", back and screen.events().count(BACK) == 1, screen.text())
         screen.type("quit\r")
         require("quit leaves with exit code 0", ended(screen) == 0)
     finally:
