@@ -64,6 +64,8 @@ What `fprime-gk` 0.1.0 does not do. Differences from the Python GDS that are del
   more than one set the GDS warns at start. A packet whose values are not the size of its channels in that
   set is a decode error; a packet of another set that has the same identifier and the same size is decoded
   with the wrong channels. The result of `fprime-gk merge-dictionary` holds the packet sets of both inputs.
+- CCSDS framing: a TM frame count or a Space Packet sequence count that does not follow the one before is no
+  record and no count of the status. It is at most a warning in the log of the GDS.
 
 ## API
 
@@ -81,6 +83,12 @@ What `fprime-gk` 0.1.0 does not do. Differences from the Python GDS that are del
   one: the flight software names the opcode only. `command-send --wait` sets aside the earlier sends recorded
   in the time of the wait before its own, not older ones; `send_and_assert_command` of the Python client sets
   aside none, and passes on the first dispatch and completion of that opcode after its send.
+- A `gds.storage_gap` record is sent on a stream whatever kinds were asked: `events` and `channels` print it as
+  a line without a name, and the page gives it to every tab that follows records.
+- `events --history` and `channels --history` without `--no-follow` read the stream from its start, which
+  sends every run of a reused database; with `--no-follow` they give the current run only.
+- A flight time whose microseconds are 1,000,000 or more is printed with seven digits after the point by the
+  command line and the page: it is not carried into the seconds.
 
 ## Uplink bursts
 
@@ -142,6 +150,12 @@ no overflow, and where it drops them was not found.
   the 5 s of a write) does not stop that write. When the receiver reads again within those 5 s, the packet is
   still written and recorded as `sent` after its uplink has failed, and no cancel packet follows it: the next
   file starts while the flight software may still hold the failed one open.
+- The wait for the receipt after the last packet is fixed: 2 s, 5 s with CFDP. On a link that brings events
+  later than that, a file that arrived ends `sent`, not `finished`, and `fprime-gk file-uplink` exits with 1.
+- The source in the start packet of a file uplink is the path of the copy the GDS made under its logs
+  directory (`<store>/fprime-uplink/<name>` with `store`): a path of the GDS host, which shares the 255 bytes.
+- An upload (`POST /files/uplink`) whose content ends after the stop signal, before the queue has stopped, is
+  answered 200 `queued`; its copy is then removed and it is not sent.
 
 ## Storage
 
