@@ -915,7 +915,7 @@ fn a_bind_address_other_machines_reach_is_warned_about_at_start_and_in_the_statu
 #[test]
 fn a_peer_refused_again_and_again_is_said_once() {
     use std::io::{BufRead, BufReader, Read};
-    let dir = scratch("refused");
+    let dir = scratch("refused-peer");
     let link = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().to_string();
     let mut server = Command::new(env!("CARGO_BIN_EXE_fprime-gk"))
         .args(["run", "--dictionary", DICTIONARY, "--storage", "memory", "--comm-tcp-address", &link])
