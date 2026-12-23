@@ -71,7 +71,7 @@ groundkit-framing-fprime = { path = "plugins/framing-fprime" }
 groundkit-logs = { path = "plugins/logs" }
 groundkit-online = { path = "plugins/online" }
 groundkit-params = { path = "plugins/params" }
-groundkit-repl = { path = "plugins/repl" }
+groundkit-tui = { path = "plugins/tui" }
 groundkit-sequences = { path = "plugins/sequences" }
 groundkit-storage-memory = { path = "plugins/storage-memory" }
 groundkit-storage-sqlite = { path = "plugins/storage-sqlite" }

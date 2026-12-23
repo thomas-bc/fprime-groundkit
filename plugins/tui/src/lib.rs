@@ -20,12 +20,12 @@ use line::Line;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-pub struct ReplPlugin;
+pub struct TuiPlugin;
 
-impl Plugin for ReplPlugin {
+impl Plugin for TuiPlugin {
     fn manifest(&self) -> Manifest {
         Manifest {
-            name: "repl",
+            name: "tui",
             version: env!("CARGO_PKG_VERSION"),
             requires_kinds: vec![kinds::EVENT, kinds::COMMAND],
             requires_routes: vec!["commands"],

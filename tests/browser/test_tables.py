@@ -669,7 +669,7 @@ def test_a_page_open_across_a_restart_without_a_shared_database_sends_no_command
 
 def test_a_gds_without_the_events_plugin_has_a_page_that_asks_for_no_event(browser, groundkit_bin, dictionary_kept, tmp_path):
     """The top bar counts events and the dashboard shows them: without their kind, neither asks the GDS for any."""
-    (tmp_path / "off.toml").write_text('disabled_plugins = ["events", "files", "sequences", "online", "repl"]\n')
+    (tmp_path / "off.toml").write_text('disabled_plugins = ["events", "files", "sequences", "online", "tui"]\n')
     gds = Gds(groundkit_bin, tmp_path, "--config", tmp_path / "off.toml", dictionary=dictionary_kept)
     try:
         problems, asked = [], []

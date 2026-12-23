@@ -388,6 +388,8 @@ First version.
 
 ### Interfaces
 
+- The plugin of `fprime-gk tui` is named `tui` (it was `repl`): the name `disabled_plugins` takes, the crate
+  `groundkit-tui` and the cargo feature `tui`.
 - `Registry::add_after_stop` with `AfterStop`, `AfterStopRun` and `Stopped`: what a plugin does with the
   records of a run when the GDS stops in order, within the time limit of the stop
   ([docs/plugins.md](docs/plugins.md#after-the-stop)). `Registry` has the field `after_stops`. A plugin has

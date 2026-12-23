@@ -54,7 +54,7 @@ The crates, each depending only on those to its left:
 groundkit-dictionary  →  groundkit-core  →  groundkit-shell, groundkit-client  →  plugins/*  →  fprime-gk
 ```
 
-A plugin uses `groundkit-core`. `online`, `repl` and `files` also use `groundkit-client`, for their subcommands that
+A plugin uses `groundkit-core`. `online`, `tui` and `files` also use `groundkit-client`, for their subcommands that
 talk to a running GDS: `url_arg()` is their `--url`, `Client::for_cli` the client of the GDS it names or of the
 configured `--bind`, `block_on` runs the request, and `Client::dictionary` reads the dictionary of that GDS. No plugin uses `groundkit-shell`, except in its tests.
 
@@ -86,7 +86,7 @@ is allowed, since it is not in what a project builds.
 | Storage | one | `--storage` | `storage-sqlite` (`sqlite`), `storage-memory` (`memory`) |
 | Routes | many, one prefix each | registration | `events`, `channels`, `commands`, `files`, `sequences`, `data-products`, `logs` |
 | Tab | many, one identifier each | registration | Commanding, Events, Channels, Uplink, Downlink, Sequences, Dictionaries, Logs, Charts, Dashboard, Advanced, Data Products |
-| Subcommand | many, one name each | registration | `online`, `repl`, `files`, `sequences`, `params`, `dictionary-tab`, `data-products` |
+| Subcommand | many, one name each | registration | `online`, `tui`, `files`, `sequences`, `params`, `dictionary-tab`, `data-products` |
 
 A plugin can be removed in a project binary (`Gds::builder().with_defaults().without("charts")`) or for one
 configuration (`disabled_plugins` in the configuration file). A plugin names the record kinds and routes it

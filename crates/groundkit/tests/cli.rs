@@ -511,7 +511,7 @@ fn a_ccsds_frame_size_above_65535_is_refused_from_the_option_and_from_the_file()
 #[test]
 fn a_subcommand_of_a_disabled_plugin_is_refused_naming_the_plugin() {
     let dir = scratch("disabled-subcommand");
-    std::fs::write(dir.join("fprime-gk.toml"), "disabled_plugins = [\"online\", \"repl\"]\n").unwrap();
+    std::fs::write(dir.join("fprime-gk.toml"), "disabled_plugins = [\"online\", \"tui\"]\n").unwrap();
     for subcommand in ["events", "channels", "commands"] {
         let (output, _, stderr) = fprime_gk(&[subcommand, "--url", "127.0.0.1:1"], &dir);
         assert_eq!(output.status.code(), Some(1), "{subcommand}: {stderr}");
@@ -565,7 +565,7 @@ fn disabling_a_plugin_that_another_needs_is_refused_naming_both() {
     // With every plugin that needs it disabled as well, the GDS starts.
     std::fs::write(
         dir.join("off.toml"),
-        "disabled_plugins = [\"events\", \"files\", \"sequences\", \"online\", \"repl\"]\n",
+        "disabled_plugins = [\"events\", \"files\", \"sequences\", \"online\", \"tui\"]\n",
     )
     .unwrap();
     assert!(fprime_gk(&["check", "--config", "off.toml", "--dictionary", DICTIONARY], &dir).0.status.success());
