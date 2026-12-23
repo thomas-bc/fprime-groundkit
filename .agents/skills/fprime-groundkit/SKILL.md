@@ -159,7 +159,8 @@ with TestApi("http://127.0.0.1:5000") as api:
   in `timeout`, `await_*` returns `None` instead and asserts nothing. A value is compared for equality; for a
   condition give a predicate (`from fprime_groundkit import predicates`, `value=predicates.greater_than(3)`).
   The arguments of a command are a list after its name (`send_and_assert_command(name, ["hello"], max_delay=5)`).
-  An enumeration constant is its name as text (`"ON"`), in Python and after `--arguments`. The arguments of
+  An enumeration constant is its name as text (`"ON"`), in Python and after `--arguments`; a name that is
+  not one is refused with the constants of the enumeration. The arguments of
   an event are a list in order (`assert_event(name, args=["ON"])`, `.get_args()` of what is returned).
 - Both see only what arrives after the object was made. The value a channel has now:
   `api.client.latest("fprime.channel", filters=["name:eq:<channel name>"])[0]["body"]["value"]`.

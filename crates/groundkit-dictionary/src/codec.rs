@@ -294,7 +294,10 @@ impl Dictionary {
                 let found = value.as_str().and_then(|s| constants.iter().find(|(c, _)| c == s));
                 match found {
                     Some((_, v)) => self.encode(rep, &json!(v), out)?,
-                    None => return fail(format!("{value} is not a constant of enum {name}")),
+                    None => {
+                        let valid: Vec<&str> = constants.iter().map(|(c, _)| c.as_str()).collect();
+                        return fail(format!("{value} is not a constant of enum {name}: {}", valid.join(", ")));
+                    }
                 }
             }
             Type::Array { name, size, element, .. } => self.encode_list(name, element, *size, value, out)?,

@@ -110,7 +110,7 @@ fn invalid_values_are_rejected() {
     reject(&Type::Float { bits: 64 }, json!(false), "false is not a number (F64)");
     reject(&d.types["T.Pair"], json!([1, true]), "true is not an integer");
     reject(&Type::String { max: 2 }, json!("abc"), "exceeds maximum");
-    reject(&d.types["T.Color"], json!("PINK"), "not a constant");
+    reject(&d.types["T.Color"], json!("PINK"), "\"PINK\" is not a constant of enum T.Color: RED, GREEN");
     reject(&d.types["T.Pair"], json!([1]), "array of 2");
     reject(&d.types["T.Mixed"], json!({"a": "RED", "b": [1, 2]}), "member c is missing");
     reject(&d.types["T.Mixed"], json!({"a": "RED", "b": [1, 2], "c": [1, 2, 3], "z": 1}), "no member z");

@@ -315,7 +315,7 @@ fn rejected_values_name_the_parameter() {
     for (file, message) in [
         (serde_json::json!({"a.b": {"I": 2147483648u32}}), "a.b.I [I32]: 2147483648 is out of range for I32"),
         (serde_json::json!({"a.b": {"B": 1}}), "a.b.B [bool]: 1 is not a boolean"),
-        (serde_json::json!({"c": {"E": "ONN"}}), "c.E [M.Mode]: \"ONN\" is not a constant of enum M.Mode"),
+        (serde_json::json!({"c": {"E": "ONN"}}), "c.E [M.Mode]: \"ONN\" is not a constant of enum M.Mode: OFF, ON"),
         (serde_json::json!({"c": {"A": [1, 2]}}), "c.A [M.Three]: [1,2] is not an array of 3 elements (M.Three)"),
         (serde_json::json!({"c": {"T": "12345678901234567"}}), "c.T [string]: string of 17 bytes exceeds maximum 16"),
         (serde_json::json!({"c": {"X": 1}}), "Unable to find param c.X in dictionary"),
