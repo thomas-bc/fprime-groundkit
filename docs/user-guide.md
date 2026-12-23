@@ -408,6 +408,10 @@ likewise an output that is the file they read (a sequence named `*.bin` needs it
 prints a refusal on the standard output and exits 1, as `fprime-seqgen` does; the other tools print theirs on
 the error output.
 
+`prm-decode prm.dat` writes `prm.json`, the name of the file `prm-write` reads: without `--output` it refuses
+when that file exists, and replaces nothing. The size `seqgen` prints (`Sequence is 19 bytes`) is the one of
+the records, as `fprime-seqgen` prints it: the file is 15 bytes longer, with its header and its checksum.
+
 Two dictionaries into one (`--name`, `--prefix`, `--prefer-primary`, `--no-namespace` and `--namespace-all`
 decide the names; `--help` lists them):
 
