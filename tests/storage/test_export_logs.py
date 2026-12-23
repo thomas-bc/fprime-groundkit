@@ -91,15 +91,13 @@ def test_a_gds_that_is_killed_has_no_file_and_export_logs_writes_them_from_its_d
         f"{len(texts[kind])} lines (run 1)" for kind in FILES
     ]
 
-    # In another directory; a run the database does not have and a directory that is not there are refused.
+    # In another directory; a run the database does not have is refused, and makes no directory.
     os.mkdir(f"{out}/copy")
     assert export("--output", f"{out}/copy", "--run", "1").returncode == 0
     assert lines(f"{out}/copy") == texts
-    refused = export("--run", "2")
+    refused = export("--run", "2", "--output", f"{out}/copy/none")
     assert refused.returncode != 0 and "the database has no run 2" in refused.stderr
-    missing = export("--output", f"{out}/missing")
-    assert missing.returncode != 0 and f"{out}/missing/event.log.tmp" in missing.stderr
-    assert not os.path.exists(f"{out}/missing")
+    assert not os.path.exists(f"{out}/copy/none")
 
 
 def test_a_stop_with_no_time_for_the_files_ends_without_them_and_without_what_it_began(groundkit_bin, dictionary_kept, out):
@@ -120,3 +118,36 @@ def test_a_stop_with_no_time_for_the_files_ends_without_them_and_without_what_it
     # The process has ended: what is there now stays.
     assert sorted(os.listdir(run_dir)) == ["gk-run.db", "raw.log"]
     assert gds.log_text().count(NOT_WRITTEN) == 1, gds.log_text()
+
+
+def test_export_logs_makes_its_directory_and_names_the_run_it_took_among_several(groundkit_bin, dictionary_kept, out):
+    first = Gds(groundkit_bin, out, dictionary=dictionary_kept)
+    run_dir = first.run_dir()
+    database = f"{run_dir}/gk-run.db"
+    writer = sqlite3.connect(database, timeout=60)
+    body = json.dumps({"name": "a.b.E", "severity": "ACTIVITY_HI", "display_text": "the event of run 1"})
+    writer.execute(
+        "INSERT INTO records (seq, run, ground_time, kind, id, raw, meta, body) "
+        "SELECT coalesce(max(seq), 0) + 1000000, 1, 1, 'fprime.event', 16, x'', '{}', ? FROM records", (body,)
+    )
+    writer.commit()
+    writer.close()
+    first.stop()
+    assert len(lines(run_dir)["fprime.event"]) == 1
+    # A second run in the same database: its stop writes its files in its own directory, not beside the database.
+    Gds(groundkit_bin, f"{out}/second", "--database", database, dictionary=dictionary_kept).stop()
+    assert len(lines(run_dir)["fprime.event"]) == 1
+
+    export = lambda *options: subprocess.run([groundkit_bin, "export-logs", *options], capture_output=True, text=True, timeout=120)
+    # The last run by default: the user is told which, and how to have another. Not when the run was asked for.
+    made = export("--database", database, "--output", f"{out}/made/below")
+    assert made.returncode == 0, made.stderr
+    assert lines(f"{out}/made/below")["fprime.event"] == []
+    assert made.stderr.strip() == "run 2 was exported, the last of the 2 runs of the database: --run <number> exports another"
+    asked = export("--database", database, "--output", f"{out}/made/below", "--run", "1")
+    assert (asked.returncode, asked.stderr) == (0, "") and len(lines(f"{out}/made/below")["fprime.event"]) == 1
+    # Without a database, with and without --output, one message that says what is needed.
+    for options in ([], ["--output", f"{out}/nowhere"]):
+        refused = export(*options)
+        assert refused.returncode != 0 and "export-logs needs --database <gk-run.db>\n" in refused.stderr, refused.stderr
+        assert not os.path.exists(f"{out}/nowhere")
