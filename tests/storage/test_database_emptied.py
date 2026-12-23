@@ -101,9 +101,9 @@ def test_a_wait_for_the_outcome_is_refused_before_the_send_when_storage_cannot_b
         assert refused.returncode == 1 and refused.stdout == "", refused
         assert gds.client.cursor() == sent, "no command was recorded"
         assert "the file was made shorter" in refused.stderr and "was not sent" in refused.stderr, refused
-        # Without a wait nothing stored is read, and the command is sent.
+        # Without a wait nothing stored is read, and the command is sent; the cursor moves once it is delivered.
         gds.cli("command-send", NO_OP)
-        assert gds.client.cursor() == sent + 1
+        wait_for("the command recorded", lambda: gds.client.cursor() == sent + 1, 10)
     finally:
         flight.close()
         gds.stop()
