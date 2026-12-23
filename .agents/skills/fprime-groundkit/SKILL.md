@@ -82,10 +82,12 @@ kill <pid>                 # SIGTERM to the GDS: it stops, and the flight softwa
   another deployment with `fprime-gk commands -s SendFile`. The directory of an uplink destination must exist
   on the flight side, and a destination equal to the source path overwrites it when both sides share a directory.
 - A sequence is text, one command per line after a time relative to the previous line (`R00:00:01`) or
-  absolute (`A2026-001T00:00:00`); `;` starts a comment. Build it, uplink it, run it:
+  absolute (`A2026-001T00:00:00`); `;` starts a comment. Arguments follow the name, separated by spaces or
+  commas: a text in quotes, an array or a structure as `[ONE, TWO]` or `{name: value, ...}`. Build it, uplink
+  it, run it:
 
 ```sh
-printf 'R00:00:00 CdhCore.cmdDisp.CMD_NO_OP\nR00:00:01 CdhCore.cmdDisp.CMD_NO_OP_STRING "from a sequence"\n' > demo.seq
+printf 'R00:00:00 CdhCore.cmdDisp.CMD_NO_OP\nR00:00:01 CdhCore.cmdDisp.CMD_NO_OP_STRING "from a sequence"\nR00:00:01 Ref.typeDemo.CHOICE_PAIR {firstChoice: ONE, secondChoice: TWO}\n' > demo.seq
 fprime-gk seqgen demo.seq -d <dictionary.json>
 fprime-gk file-uplink demo.bin demo-fsw.bin
 fprime-gk command-send Ref.cmdSeq.CS_RUN --arguments demo-fsw.bin BLOCK --wait    # BLOCK: completed when the sequence ended (`--wait 60` for a long one)
@@ -187,6 +189,11 @@ moves it):
 - A finished run is read with `fprime-gk run --replay <gk-run.db> --no-page` (no link, read only: it is ready
   when `/api/v1/status` answers, with the link `disabled`), then `fprime-gk events --json --history --no-follow`
   for its last run, or `GET /api/v1/runs` and `GET /api/v1/records?run=<n>` for any.
+  `--database <gds.db>` is not that: it starts a new live run in that file.
+- A data product (`*.fdp`) is indexed, for `GET /api/v1/data-products` and the Data Products tab, only from the
+  directory of `--data-products-dir`; without the option none is. For the products that are downlinked:
+  `fprime-gk run --files-directory files --data-products-dir files/downlink` (a file is indexed 2 s after its
+  last change).
 
 ## Common errors
 
@@ -199,4 +206,5 @@ moves it):
 | `<name> takes 1 arguments, 0 given` | The arguments follow `--arguments`, in order |
 | `--<option> is an option of fprime-gk run` | That subcommand talks to a running GDS and cannot honour it: drop the option |
 
-More: the user guide, `docs/api.md` and `docs/python-client.md` of https://github.com/thomas-bc/fprime-groundkit.
+More, at https://github.com/thomas-bc/fprime-groundkit/blob/main/docs/: `user-guide.md`, `api.md`,
+`python-client.md`, and `dashboard.md` for the definition file of the Dashboard tab.

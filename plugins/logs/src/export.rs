@@ -112,8 +112,8 @@ impl Subcommand for ExportLogs {
             .about("Write event.log, channel.log and command.log of a stored run, as the Python GDS has them")
             .long_about(
                 "Write event.log, channel.log and command.log of a run stored in --database: one line per record, \
-                 in the columns of the files the Python GDS writes (docs/migrating-from-fprime-gds.md has the \
-                 differences). A GDS that stops in order has written them in its run directory; this writes them \
+                 in the columns of the files the Python GDS writes (the differences: \
+                 https://github.com/thomas-bc/fprime-groundkit/blob/main/docs/migrating-from-fprime-gds.md). A GDS that stops in order has written them in its run directory; this writes them \
                  for a GDS that was killed, for another run of the database, or again. No GDS is needed, and one \
                  that runs on the database is not disturbed. A file is written whole or not at all.",
             )
