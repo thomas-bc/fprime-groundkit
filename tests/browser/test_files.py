@@ -308,6 +308,15 @@ def test_a_refused_file_is_named_with_its_reason_and_the_others_are_sent(page, g
     assert len(posts) == 4, posts
 
 
+def test_a_failed_file_leaves_its_controls_and_its_progress_in_the_window(page, gds, uplink):
+    """The reason of a failure is a sentence of the flight software: it is wrapped, and the table stays as wide as the tab."""
+    begin(uplink, f"{gds.out}/up.bin", directory="/no/such/folder")
+    row = uplink.locator("tr", has_text="up.bin")
+    expect(row).to_contain_text("failed: the flight software reported", timeout=30000)
+    edge = row.locator("td[data-col=progress]").evaluate("cell => cell.getBoundingClientRect().right")
+    assert edge <= page.viewport_size["width"], row.inner_text()
+
+
 def test_the_files_of_the_queue_begin_one_after_the_other(page, gds, uplink):
     """As the Python GDS: the start time is when the file begins, the end time when its end packet is sent, and
     the next file begins at once."""

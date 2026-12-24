@@ -68,7 +68,7 @@ export function columns(control) {
     { key: "ended", title: "End Time", class: "nowrap", text: (t) => when(t.ended), rank: (t) => Date.parse(t.ended) || 0 },
     { key: "source", title: "Source", text: (t) => `${t.source}${t.packets && t.packets.length ? ` [${t.packets.join(", ")}]` : ""}` },
     { key: "destination", title: "Destination", text: (t) => t.destination },
-    { key: "state", title: "State", class: "nowrap", text: (t) => `${t.state}${t.reason ? ": " + t.reason : ""}` },
+    { key: "state", title: "State", text: (t) => `${t.state}${t.reason ? ": " + t.reason : ""}` },
     { key: "control", title: "Control", fixed: true, class: "nowrap", cell: control },
     { key: "progress", title: "Progress", class: "nowrap", rank: (t) => (t.staged ? 0 : percent(t)), text: (t) => (t.staged ? "0%" : `${t.done} / ${t.size} bytes (${percent(t)}%)`), cell: (t) => (t.staged ? "0%" : progress(t)) },
   ];
