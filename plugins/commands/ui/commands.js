@@ -250,6 +250,17 @@ function surplus(type, given, path) {
   }
 }
 
+// Whether a value of a `Command String` that its type takes leaves out an element of an array or a member of a struct.
+function partial(type, given) {
+  const elements = (element, size, values) => values.length < size || values.some((value) => partial(element, value));
+  switch (type.kind) {
+    case "array": return elements(type.element, type.size, given);
+    case "struct": return type.members.some((m) => !(m.name in given)
+      || (m.count === null ? partial(m.type, given[m.name]) : elements(m.type, m.count, given[m.name])));
+    default: return false;
+  }
+}
+
 // The JSON value the API takes for an input state.
 function convert(type, state) {
   switch (type.kind) {
@@ -407,12 +418,14 @@ class CommandsTab extends LitElement {
   // The line is read once after it was typed, also when it is the text the input held before (the browser
   // gives no `change` then).
   entered(input) {
-    if (!this.lineTyped) return;
+    if (!this.lineTyped) return false;
     this.lineTyped = false;
-    this.fromLine(input.value, input);
+    return this.fromLine(input.value, input) === true;
   }
 
   // A line typed as `Command String`: the form is filled and its fields are checked, as the Python page.
+  // Returns true when the line is of another command than the one shown and the form of that command, which
+  // was not on the screen, gave an element or a member the line leaves out.
   fromLine(text, input) {
     this.lineError = "";
     // A line that is not taken: the send button sends nothing until the form is used again.
@@ -465,6 +478,7 @@ class CommandsTab extends LitElement {
     if ((!taken && tokens.length > 1) || this.selected !== shown || JSON.stringify(form.values) !== held) {
       this.updateComplete.then(() => { input.value = this.line; });
     }
+    return taken && shown !== command && command.params.some((p, i) => partial(p.type, tokens[i + 1]));
   }
 
   // A history row put back in the form.
@@ -499,10 +513,12 @@ class CommandsTab extends LitElement {
     if (this.lineTyped) event.preventDefault();
   }
 
-  // The click of the send button: a line typed and not yet read is read, then the form is sent.
+  // The click of the send button: a line typed and not yet read is read, then the form is sent. A line the page
+  // had to complete is shown whole and not sent: the click would send values that were not on the screen.
   submitted() {
-    this.entered(this.querySelector("#command-string"));
-    this.send();
+    if (!this.entered(this.querySelector("#command-string"))) return this.send();
+    this.message = { error: true, text: `Nothing was sent: the Command String does not give every value of ${this.selected.name}; `
+      + "the form shows the command with the values it held" };
   }
 
   // Send the form, or `resent`, the request of a history row, which does not depend on the Command String.
