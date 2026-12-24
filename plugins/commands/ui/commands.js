@@ -493,20 +493,16 @@ class CommandsTab extends LitElement {
     };
   }
 
-  // The send button pressed: the command shown then. The press takes the focus from the `Command String`
-  // input, which reads a line typed there before the click arrives.
-  pressed() {
-    this.shownAtPress = this.selected;
-    this.pressedSend = true;
-    addEventListener("mouseup", () => setTimeout(() => { this.pressedSend = false; }), { once: true, capture: true });
+  // The press of the send button leaves the focus in a `Command String` just typed: read at the press, a line
+  // of another command would move the button from under the pointer, and the click would not arrive.
+  pressed(event) {
+    if (this.lineTyped) event.preventDefault();
   }
 
-  // The click of the send button. A click that itself made the page read a line of another command sends
-  // nothing: the form of that command is shown, and the next click sends it.
+  // The click of the send button: a line typed and not yet read is read, then the form is sent.
   submitted() {
-    const changed = this.pressedSend && this.shownAtPress !== this.selected;
-    this.pressedSend = false;
-    if (!changed || this.lineRefused) this.send();
+    this.entered(this.querySelector("#command-string"));
+    this.send();
   }
 
   // Send the form, or `resent`, the request of a history row, which does not depend on the Command String.
@@ -648,11 +644,11 @@ class CommandsTab extends LitElement {
             ${command.params.length ? html`<div><label>Arguments</label></div>` : nothing}
             ${command.params.map((p) => this.input(p.type, this.values[p.name], [p.name], p.name, p.annotation))}
             <div class="toolbar">
-              <button class="action" id="command-send" type="submit" ?disabled=${this.sending || !this.gk.run.live} @mousedown=${() => this.pressed()}>Send Command</button>
+              <button class="action" id="command-send" type="submit" ?disabled=${this.sending || !this.gk.run.live} @mousedown=${(e) => this.pressed(e)}>Send Command</button>
               <button class="action secondary" type="button" id="command-clear" @click=${() => this.clear()}>Clear Arguments</button>
             </div>` : this.unknown ? html`<h2>Sending Command: <span id="command-name">${this.unknown}</span></h2>
               <div class="error-text" id="command-unknown">${this.unknown} is not a command.</div>
-              <div class="toolbar"><button class="action" id="command-send" type="submit" @mousedown=${() => this.pressed()}>Send Command</button></div>`
+              <div class="toolbar"><button class="action" id="command-send" type="submit" @mousedown=${(e) => this.pressed(e)}>Send Command</button></div>`
               : html`<div class="muted">Choose a command.</div>`}
           ${this.message ? html`<div id="command-message" class=${this.message.error ? "error-text" : ""}>${this.message.text}</div>` : nothing}
         </form>
