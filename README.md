@@ -1,6 +1,6 @@
 # F Prime GroundKit
 
-Command, monitor and test [F Prime](https://github.com/nasa/fprime) flight software from a browser, a terminal, a script, or an agent.
+Ground software to command, monitor and test [F Prime](https://github.com/nasa/fprime) flight software from an agent, a browser, a terminal or test scripts.
 
 `fprime-gk` is one program, written in Rust, that
 holds the link to the flight software, stores everything it receives, and serves a web page, an HTTP API and
