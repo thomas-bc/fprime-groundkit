@@ -156,6 +156,8 @@ Plugins:
   the 5 s of a write) does not stop that write. When the receiver reads again within those 5 s, the packet is
   still written and recorded as `sent` after its uplink has failed, and no cancel packet follows it: the next
   file starts while the flight software may still hold the failed one open.
+- With the files protocol the deployment does not speak (`--files-protocol`), the one warning at start is all
+  that names the cause: an uplink ends `sent` (`uplink unconfirmed`), and a downlink is not listed.
 - The source in the start packet of a file uplink is the path of the copy the GDS made under its logs
   directory (`<store>/fprime-uplink/<name>` with `store`): a path of the GDS host, which shares the 255 bytes.
 
@@ -263,6 +265,8 @@ File transfer over CFDP ([user-guide.md](user-guide.md#file-transfer-over-cfdp))
 - Starting a downlink from the ground other than by the flight command `SendFile`: there is no
   `file-downlink` tool.
 - An empty file cannot be downlinked from `Ref`: `CfdpManager` refuses it (`TxZeroLengthFile`).
+- A downlink the flight software refuses (`TxFileTransferFailed`) starts nothing on the ground:
+  `fprime-gk files list --wait` and `await_file_downlink` of Python wait until their timeout.
 - A lost PDU is not asked for again: the transfer fails or stays unconfirmed, and is started again by hand.
 - The pacing of the uplink queue is that of the defaults of `CfdpManager`, `MaxSimultaneousRx = 5` and an
   `ack_timer` of 2 s: with other values the queue waits without need, or files are refused with
