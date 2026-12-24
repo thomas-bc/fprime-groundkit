@@ -250,6 +250,17 @@ function surplus(type, given, path) {
   }
 }
 
+// Whether a value of a `Command String` that its type takes leaves out an element of an array or a member of a struct.
+function partial(type, given) {
+  const elements = (element, size, values) => values.length < size || values.some((value) => partial(element, value));
+  switch (type.kind) {
+    case "array": return elements(type.element, type.size, given);
+    case "struct": return type.members.some((m) => !(m.name in given)
+      || (m.count === null ? partial(m.type, given[m.name]) : elements(m.type, m.count, given[m.name])));
+    default: return false;
+  }
+}
+
 // The JSON value the API takes for an input state.
 function convert(type, state) {
   switch (type.kind) {
@@ -407,12 +418,14 @@ class CommandsTab extends LitElement {
   // The line is read once after it was typed, also when it is the text the input held before (the browser
   // gives no `change` then).
   entered(input) {
-    if (!this.lineTyped) return;
+    if (!this.lineTyped) return false;
     this.lineTyped = false;
-    this.fromLine(input.value, input);
+    return this.fromLine(input.value, input) === true;
   }
 
   // A line typed as `Command String`: the form is filled and its fields are checked, as the Python page.
+  // Returns true when the line is of another command than the one shown and the form of that command, which
+  // was not on the screen, gave an element or a member the line leaves out.
   fromLine(text, input) {
     this.lineError = "";
     // A line that is not taken: the send button sends nothing until the form is used again.
@@ -465,6 +478,7 @@ class CommandsTab extends LitElement {
     if ((!taken && tokens.length > 1) || this.selected !== shown || JSON.stringify(form.values) !== held) {
       this.updateComplete.then(() => { input.value = this.line; });
     }
+    return taken && shown !== command && command.params.some((p, i) => partial(p.type, tokens[i + 1]));
   }
 
   // A history row put back in the form.
@@ -493,20 +507,18 @@ class CommandsTab extends LitElement {
     };
   }
 
-  // The send button pressed: the command shown then. The press takes the focus from the `Command String`
-  // input, which reads a line typed there before the click arrives.
-  pressed() {
-    this.shownAtPress = this.selected;
-    this.pressedSend = true;
-    addEventListener("mouseup", () => setTimeout(() => { this.pressedSend = false; }), { once: true, capture: true });
+  // The press of the send button leaves the focus in a `Command String` just typed: read at the press, a line
+  // of another command would move the button from under the pointer, and the click would not arrive.
+  pressed(event) {
+    if (this.lineTyped) event.preventDefault();
   }
 
-  // The click of the send button. A click that itself made the page read a line of another command sends
-  // nothing: the form of that command is shown, and the next click sends it.
+  // The click of the send button: a line typed and not yet read is read, then the form is sent. A line the page
+  // had to complete is shown whole and not sent: the click would send values that were not on the screen.
   submitted() {
-    const changed = this.pressedSend && this.shownAtPress !== this.selected;
-    this.pressedSend = false;
-    if (!changed || this.lineRefused) this.send();
+    if (!this.entered(this.querySelector("#command-string"))) return this.send();
+    this.message = { error: true, text: `Nothing was sent: the Command String does not give every value of ${this.selected.name}; `
+      + "the form shows the command with the values it held" };
   }
 
   // Send the form, or `resent`, the request of a history row, which does not depend on the Command String.
@@ -648,11 +660,11 @@ class CommandsTab extends LitElement {
             ${command.params.length ? html`<div><label>Arguments</label></div>` : nothing}
             ${command.params.map((p) => this.input(p.type, this.values[p.name], [p.name], p.name, p.annotation))}
             <div class="toolbar">
-              <button class="action" id="command-send" type="submit" ?disabled=${this.sending || !this.gk.run.live} @mousedown=${() => this.pressed()}>Send Command</button>
+              <button class="action" id="command-send" type="submit" ?disabled=${this.sending || !this.gk.run.live} @mousedown=${(e) => this.pressed(e)}>Send Command</button>
               <button class="action secondary" type="button" id="command-clear" @click=${() => this.clear()}>Clear Arguments</button>
             </div>` : this.unknown ? html`<h2>Sending Command: <span id="command-name">${this.unknown}</span></h2>
               <div class="error-text" id="command-unknown">${this.unknown} is not a command.</div>
-              <div class="toolbar"><button class="action" id="command-send" type="submit" @mousedown=${() => this.pressed()}>Send Command</button></div>`
+              <div class="toolbar"><button class="action" id="command-send" type="submit" @mousedown=${(e) => this.pressed(e)}>Send Command</button></div>`
               : html`<div class="muted">Choose a command.</div>`}
           ${this.message ? html`<div id="command-message" class=${this.message.error ? "error-text" : ""}>${this.message.text}</div>` : nothing}
         </form>

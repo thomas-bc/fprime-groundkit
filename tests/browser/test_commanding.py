@@ -415,6 +415,55 @@ def nothing_else_reached_ref(gds, start, sent):
     assert len(dispatched_since(gds, start)) == 1 and len(flown(gds)) == sent + 1, (dispatched_since(gds, start), sent)
 
 
+def press_send(page):
+    """Press and release the mouse on the send button, the focus where it is."""
+    box = page.locator("#command-send").bounding_box()
+    page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+    page.mouse.down()
+    page.mouse.up()
+
+
+def test_one_click_sends_the_line_typed_for_another_command(page, gds):
+    """The keys are typed and the button is pressed and released with the mouse, with the focus still in the
+    `Command String`: the form of the line has more inputs, so the button is lower once the line is read."""
+    choose(page, NO_OP)
+    sent = len(flown(gds))
+    page.click("#command-string")
+    page.keyboard.press("ControlOrMeta+a")
+    page.keyboard.type(f'{NO_OP_STRING}, "hello"')
+    press_send(page)
+    record = stored(page, gds)
+    assert (record["body"]["name"], record["body"]["args"]) == (NO_OP_STRING, {"arg1": "hello"}), record
+    wait_for("the one command", lambda: len(flown(gds)) == sent + 1, 10)
+
+
+@pytest.mark.parametrize("line, completed, args", [
+    ('Ref.typeDemo.CHOICES, ["RED"]', "Ref.typeDemo.CHOICES, [RED, TWO]", {"choices": ["RED", "TWO"]}),
+    ('Ref.typeDemo.CHOICE_PAIR, {"firstChoice": "TWO"}', "Ref.typeDemo.CHOICE_PAIR, {firstChoice: TWO, secondChoice: ONE}",
+     {"choices": {"firstChoice": "TWO", "secondChoice": "ONE"}}),
+])
+def test_a_line_of_another_command_that_the_page_completes_is_shown_whole_before_it_is_sent(page, gds, line, completed, args):
+    """The element or the member the line leaves out comes from the form of that command, which is not on the
+    screen: the click that reads the line sends nothing and says so, and the next one sends what is shown."""
+    name = line.split(",")[0]
+    if name.endswith("CHOICES"):
+        choose(page, name)
+        page.select_option('[data-arg="choices[1]"]', "TWO")
+    choose(page, NO_OP)
+    sent = len(gds.records(COMMAND))
+    page.click("#command-string")
+    page.keyboard.press("ControlOrMeta+a")
+    page.keyboard.type(line)
+    press_send(page)
+    expect(page.locator("#command-message.error-text")).to_contain_text(f"Nothing was sent: the Command String does not give every value of {name}")
+    expect(page.locator("#command-string")).to_have_value(completed)
+    assert len(gds.records(COMMAND)) == sent, gds.records(COMMAND)[sent:]
+    press_send(page)
+    record = stored(page, gds)
+    assert (record["body"]["name"], record["body"]["args"]) == (name, args), record
+    assert len(gds.records(COMMAND)) == sent + 1
+
+
 def test_a_command_string_that_is_no_command_sends_nothing_and_says_why(page, gds):
     """After a command was loaded and sent: the send button sends nothing (no command record in the GDS, no
     command dispatched by Ref), and the page says so."""
