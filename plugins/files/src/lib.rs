@@ -78,6 +78,15 @@ pub fn cooldown(option: &str, seconds: f64) -> Result<Duration> {
 }
 
 impl Options {
+    /// The value of the option `protocol`.
+    fn protocol(&self) -> &'static str {
+        if self.cfdp.is_some() {
+            "cfdp"
+        } else {
+            "fprime"
+        }
+    }
+
     fn read(config: &PluginConfig, default_directory: &Option<PathBuf>) -> Result<Options> {
         let directory = config.get("directory").map(PathBuf::from).or_else(|| default_directory.clone());
         if let Some(text) = config.get("directory") {

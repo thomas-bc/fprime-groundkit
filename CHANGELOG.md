@@ -266,6 +266,7 @@ First version.
   without them is served.
 - `link` of `GET /status` has `last_received`: the time bytes were last read from the link in this run, `null`
   before the first. `GET /files/uplink` has it too and `fprime-gk files queue` prints it.
+- `GET /files/uplink` has `protocol`, `fprime` or `cfdp`: the option `protocol` of the files.
 - `POST /link` with `{"enabled": true}` on a link that is enabled changes nothing. A link enabled again is
   `disconnected` in `GET /status` at once.
 - The record kinds of the GDS itself are `gk.decode_error`, `gk.unknown_packet`, `gk.plugin_fault`,
