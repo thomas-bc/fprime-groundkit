@@ -84,3 +84,15 @@ def test_validate_failure_is_two_lines(groundkit_bin, out):
         f"Unable to validate Data Product file {product}",
         "Expected Header Size to be at least 4 bytes",
     ]
+
+
+def test_the_help_of_validate_lists_no_option_it_refuses(groundkit_bin, out):
+    """The limits of `decode` are in its help, and not in the help of `validate`, which refuses them."""
+    cwd = scratch(out, "help")
+    for option in ("--data-products-max-bytes", "--data-products-max-records"):
+        assert option in run(groundkit_bin, ["decode", "--help"], cwd)[1]
+        assert option not in run(groundkit_bin, ["validate", "--help"], cwd)[1]
+        product = str(DATA / "DpDemoUncompressed.fdp")
+        code, _, stderr = run(groundkit_bin, ["validate", "-b", product, option, "5"], cwd)
+        assert (code, stderr.strip()) == (
+            2, f"fprime-gk: error: {option} is an option of `fprime-gk dp decode`; `fprime-gk dp validate` cannot honour it")

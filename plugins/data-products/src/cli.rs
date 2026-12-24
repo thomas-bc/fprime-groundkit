@@ -61,7 +61,12 @@ impl Subcommand for DpCommand {
                     .allow_negative_numbers(true),
             )
             .arg(flag("guess-size", 'g', "Guess at the header size"))
-            .arg(flag("verbose", 'v', "Verbose output"));
+            .arg(flag("verbose", 'v', "Verbose output"))
+            // The limits are of `decode`: left out of this help, and refused by name in `run`.
+            .args(
+                ["data-products-max-bytes", "data-products-max-records"]
+                    .map(|name| Arg::new(name).long(name).hide(true)),
+            );
         Command::new("dp")
             .about("Decode and validate data product files, without a running GDS")
             .subcommand_required(true)
