@@ -63,12 +63,15 @@ export function progress(t) {
 // Progress. `control(t)` is what the Control column holds.
 export function columns(control) {
   return [
+    // A time wraps between its words when the window is narrow (`words`: not `text`, which breaks inside a word).
     // Sorted by the time itself: the text shows whole seconds, and its order is not that of the days.
-    { key: "started", title: "Start Time", class: "nowrap", text: (t) => when(t.started), rank: (t) => Date.parse(t.started) || 0 },
-    { key: "ended", title: "End Time", class: "nowrap", text: (t) => when(t.ended), rank: (t) => Date.parse(t.ended) || 0 },
+    { key: "started", title: "Start Time", class: "words", text: (t) => when(t.started), rank: (t) => Date.parse(t.started) || 0 },
+    { key: "ended", title: "End Time", class: "words", text: (t) => when(t.ended), rank: (t) => Date.parse(t.ended) || 0 },
     { key: "source", title: "Source", text: (t) => `${t.source}${t.packets && t.packets.length ? ` [${t.packets.join(", ")}]` : ""}` },
     { key: "destination", title: "Destination", text: (t) => t.destination },
-    { key: "state", title: "State", text: (t) => `${t.state}${t.reason ? ": " + t.reason : ""}` },
+    // The state stays whole; the reason of a failure, a sentence, wraps.
+    { key: "state", title: "State", text: (t) => `${t.state}${t.reason ? ": " + t.reason : ""}`,
+      cell: (t) => html`<span class="nowrap">${t.state}</span>${t.reason ? ": " + t.reason : ""}` },
     { key: "control", title: "Control", fixed: true, class: "nowrap", cell: control },
     { key: "progress", title: "Progress", class: "nowrap", rank: (t) => (t.staged ? 0 : percent(t)), text: (t) => (t.staged ? "0%" : `${t.done} / ${t.size} bytes (${percent(t)}%)`), cell: (t) => (t.staged ? "0%" : progress(t)) },
   ];
