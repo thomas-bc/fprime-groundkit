@@ -91,6 +91,8 @@ kill <pid>                 # SIGTERM to the GDS: it stops, and the flight softwa
 - The component names (`FileHandling.fileDownlink`, `Ref.cmdSeq`) are those of `Ref`: find the ones of
   another deployment with `fprime-gk commands -s SendFile`. The directory of an uplink destination must exist
   on the flight side, and a destination equal to the source path overwrites it when both sides share a directory.
+  `Ref` of F Prime 4.4 or later refuses a destination outside the directory it runs in (`FileOpenError`): give
+  a relative one.
 - A sequence is text, one command per line after a time relative to the previous line (`R00:00:01`) or
   absolute (`A2026-001T00:00:00`); `;` starts a comment. Arguments follow the name, separated by spaces or
   commas: a text in quotes, an array or a structure as `[ONE, TWO]` or `{name: value, ...}`. That form is of
