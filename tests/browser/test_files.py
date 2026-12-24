@@ -12,7 +12,7 @@ from playwright.sync_api import expect
 from conftest import DOWN_SOURCE, with_ref
 from lib.gds import EVENT
 from lib.process import wait_for
-from pages import SORTED, nothing_injected, show
+from pages import SORTED, nothing_injected, open_page, show
 
 CONTENT = bytes(range(256)) * 9 + b"the end"
 # A time as the Python GDS page writes it: "Sat, 21 Nov 2026 22:53:23 GMT".
@@ -331,6 +331,22 @@ def test_the_files_of_the_queue_begin_one_after_the_other(page, gds, uplink):
     expect(destinations(uplink)).to_have_text(["up.bin", *queued])
     uplink.locator("th", has_text="Start Time").click()
     uplink.locator("th", has_text="Start Time").click()
+
+
+def test_with_cfdp_the_tab_offers_neither_the_packets_nor_the_cancel_packet(browser, groundkit_bin, ref_cfdp_bin, dictionary_cfdp, out):
+    """The GDS refuses both with CFDP: a staged file has Remove alone, and the toolbar no cancel packet."""
+    with with_ref(groundkit_bin, ref_cfdp_bin, dictionary_cfdp, out, "--files-protocol", "cfdp") as gds:
+        problems = []
+        page = open_page(browser, gds.url, problems)
+        show(page, "uplink")
+        uplink = page.locator("groundkit-uplink")
+        expect(uplink).to_contain_text("link: connected")
+        uplink.locator("#files").set_input_files([payload("up.bin")])
+        expect(uplink.locator("tr", has_text="up.bin").get_by_role("button")).to_have_text(["Remove"])
+        expect(uplink.locator("#pause")).to_be_visible()
+        expect(uplink.get_by_role("button", name="Send Cancel Packet")).to_have_count(0)
+        page.context.close()
+        assert not problems, problems
 
 
 @pytest.fixture

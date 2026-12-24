@@ -94,9 +94,11 @@ class GroundkitUplink extends FilesTab {
     const post = (path) => () => this.act(() => this.gk.api.post("/files/uplink" + path, {}));
     const active = (t) => t.state === "queued" || t.state === "transferring";
     const button = (label, click, name = "") => html`<button class=${name} @click=${click}>${label}</button>`;
+    // CFDP sends the whole file and has no cancel packet: the GDS refuses both, so neither is offered.
+    const packets = data.protocol !== "cfdp";
     const control = (t) => (t.staged
       ? html`${button("Remove", () => { this.staged = this.staged.filter((item) => item !== t); })}
-          ${button("Select Packets", () => { this.packetError = ""; this.editing = t; }, "select-packets")}`
+          ${packets ? button("Select Packets", () => { this.packetError = ""; this.editing = t; }, "select-packets") : ""}`
       : active(t) ? button(t.state === "queued" ? "Remove" : "Cancel", post("/" + encodeURIComponent(t.id) + "/cancel")) : "");
     return html`
       <h2>File Uplink</h2>
@@ -112,7 +114,7 @@ class GroundkitUplink extends FilesTab {
         ${data.paused
           ? html`<button id="unpause" title="Resume file uplink" ?disabled=${data.link !== "connected"} @click=${post("/resume")}>Unpause</button>`
           : html`<button id="pause" title="Pause file uplink" @click=${post("/pause")}>Pause</button>`}
-        <button id="cancel-packet" title="Send a cancel packet to FSW" ?disabled=${data.files.some((t) => t.state === "transferring")} @click=${post("/cancel-packet")}>Send Cancel Packet</button>
+        ${packets ? html`<button id="cancel-packet" title="Send a cancel packet to FSW" ?disabled=${data.files.some((t) => t.state === "transferring")} @click=${post("/cancel-packet")}>Send Cancel Packet</button>` : ""}
       </div>
       <div class="toolbar">
         <span>Queue: <strong>${data.paused ? "paused" : "running"}</strong>, link: ${data.link}</span>

@@ -59,6 +59,7 @@ fn queue_json(ctx: &Context, shared: &Shared, state: &State) -> Value {
         // Seconds between two packets of an upload that names none.
         "cooldown": shared.options(ctx).ok().map(|options| options.cooldown.as_secs_f64()),
         "max_cooldown": crate::MAX_COOLDOWN,
+        "protocol": shared.options(ctx).ok().map(|options| options.protocol()),
         "files": state.uplinks.iter().map(Transfer::to_json).collect::<Vec<_>>(),
     })
 }
@@ -297,7 +298,7 @@ async fn staged(
     shared.wake.notify_one();
     // The protocol tells `fprime-gk file-uplink` which event of the flight software confirms the file.
     let mut queued = transfer.to_json();
-    queued["protocol"] = if options.cfdp.is_some() { "cfdp" } else { "fprime" }.into();
+    queued["protocol"] = options.protocol().into();
     Ok(Json(queued))
 }
 

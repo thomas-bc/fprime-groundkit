@@ -496,8 +496,8 @@ The ground sends one Metadata PDU, the file data and one EOF PDU, then watches t
 queue holds the next file back while five ended in the last 5 s.
 
 Two things of the other protocol are refused: `Select Packets` (the `packets` of an upload) and the cancel
-packet (`POST /files/uplink/cancel-packet`). An uplink is canceled in the queue; the ground then sends an EOF
-PDU that says so.
+packet (`POST /files/uplink/cancel-packet`); the Uplink tab shows neither. An uplink is canceled in the queue;
+the ground then sends an EOF PDU that says so.
 
 ### Downlink
 
