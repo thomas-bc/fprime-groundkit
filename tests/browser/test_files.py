@@ -308,6 +308,24 @@ def test_a_refused_file_is_named_with_its_reason_and_the_others_are_sent(page, g
     assert len(posts) == 4, posts
 
 
+def test_a_failed_file_leaves_its_controls_and_its_progress_in_the_window(page, gds, uplink):
+    """The reason of a failure is a sentence of the flight software: it wraps, each state stays whole on one line, and
+    the table stays as wide as the tab, with a finished and a staged file beside the failed one."""
+    page.set_viewport_size({"width": 1200, "height": 850})
+    begin(uplink, f"{gds.out}/up.bin")
+    finished(uplink, "up.bin")
+    begin(uplink, payload("lost.bin"), directory="/no/such/folder")
+    expect(uplink.locator("tr", has_text="lost.bin")).to_contain_text("failed: the flight software reported", timeout=30000)
+    uplink.locator("#files").set_input_files([payload("staged.bin")])
+    expect(uplink.locator("tr.staged")).to_have_count(1)
+    measured = uplink.locator("#uplink-table tbody").evaluate("""body => [...body.rows].map((row) => {
+        const state = row.querySelector("td[data-col=state] span");
+        return [state.textContent, state.getClientRects().length, row.querySelector("td[data-col=progress]").getBoundingClientRect().right];
+    })""")
+    assert [(state, lines) for state, lines, _ in measured] == [("NOT STARTED", 1), ("failed", 1), ("finished", 1)]
+    assert all(edge <= 1200 for _, _, edge in measured), measured
+
+
 def test_the_files_of_the_queue_begin_one_after_the_other(page, gds, uplink):
     """As the Python GDS: the start time is when the file begins, the end time when its end packet is sent, and
     the next file begins at once."""

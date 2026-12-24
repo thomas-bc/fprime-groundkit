@@ -133,7 +133,7 @@ table.gk { border-collapse: collapse; width: 100%; }
 /* The line between two cells is half the border, so that it stays quiet on a coloured row too. */
 table.gk th, table.gk td { border: 1px solid color-mix(in srgb, var(--border) 55%, transparent); padding: 2px 5px; line-height: 18px; text-align: left; vertical-align: top; }
 table.gk th { background: var(--head); color: var(--muted); position: sticky; top: -12px; font-size: 13px; font-weight: 600; white-space: nowrap; }
-table.gk td.nowrap { white-space: nowrap; }
+table.gk .nowrap { white-space: nowrap; }
 table.gk :is(td.text, td.pre) { overflow-wrap: anywhere; }
 table.gk :is(td.text.exact, td.pre) { white-space: pre-wrap; }
 table.gk th.sortable:hover, table.gk th[aria-sort$="ending"] { color: var(--text); }
