@@ -142,6 +142,18 @@ def test_a_chart_widget_without_history_plots_the_samples_that_arrive(page, tab,
     wait_for("a point in the chart of the dashboard", lambda: int(canvas.get_attribute("data-points")))
 
 
+def test_a_chart_widget_whose_stored_samples_cannot_be_read_says_so_and_plots_those_that_arrive(page, tab, gds):
+    run(gds, NO_OP)
+    refuse_once(page, "**/api/v1/records?*from=*")
+    with page.expect_websocket(lambda stream: "/api/v1/stream" in stream.url):
+        load(tab, "counter.json", json.dumps({"widgets": [{"type": "chart", "channel": COUNTER}]}))
+    expect(tab.locator("gk-widget-chart .note")).to_contain_text("The stored samples could not be read (try later)")
+    canvas = tab.locator("gk-widget-chart canvas")
+    assert canvas.get_attribute("data-points") == "0"
+    gds.send(NO_OP)
+    wait_for("a point in the chart of the dashboard", lambda: int(canvas.get_attribute("data-points")))
+
+
 def test_a_channels_widget_whose_read_of_the_latest_values_failed_says_so_and_shows_later_samples(page, tab, gds):
     refuse_once(page, "**/api/v1/records/latest?*")
     load(tab, "counter.json", json.dumps({"widgets": [{"type": "channels", "channels": [COUNTER]}]}))

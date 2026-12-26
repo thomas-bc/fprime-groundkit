@@ -61,8 +61,8 @@ function number(record, entry) {
 }
 
 // The stored samples of the channel `id` that the GDS received in the last `span` milliseconds and numbered
-// up to `last`, oldest first: the newest `FILL` of them, and whether there were more. The record API filters
-// on the ground time and gives the oldest first, so every page of the window is read.
+// up to `last`, oldest first: the newest `FILL` of them, with a note for the chart when there were more. The
+// record API filters on the ground time and gives the oldest first, so every page of the window is read.
 async function stored(gk, id, span, last) {
   const query = { kinds: [KIND], ids: [id], from: new Date(gk.clock.now() - span).toISOString(), beforeSeq: (BigInt(last) + 1n).toString(), limit: 10000 };
   let records = [], capped = false, after = "0";
@@ -73,8 +73,10 @@ async function stored(gk, id, span, last) {
     if (capped) records = records.slice(-FILL);
     after = page.next;
   }
-  return { records, capped };
+  return { records, note: capped ? `The data window holds more stored samples than a chart starts with: the chart starts with the newest ${FILL.toLocaleString("en-US")} of them.` : "" };
 }
+
+const unread = (error) => `The stored samples could not be read (${error.message}): the chart plots the samples that arrive.`;
 
 const flightMillis = (record) => record.flight_time.seconds * 1000 + record.flight_time.microseconds / 1000;
 
@@ -217,15 +219,15 @@ class ChartsTab extends LitElement {
     const channel = this.gk.dictionary.telemetryChannels.find((c) => this.channels.get(c.name).includes(selected));
     let note = "";
     try {
-      const { records, capped } = await stored(this.gk, channel.id, span * 1000, last);
+      const { records, note: capped } = await stored(this.gk, channel.id, span * 1000, last);
       if (!current()) return;
       const later = data.splice(0, data.length).filter((point) => BigInt(point.seq) > BigInt(last));
       this.take(current(), records);
       for (const point of later) add(data, point, SHOWN);
-      if (capped) note = `The data window holds more stored samples than a chart starts with: the chart starts with the newest ${FILL.toLocaleString("en-US")} of them.`;
+      note = capped;
     } catch (error) {
       if (!current()) return;
-      note = `The stored samples could not be read (${error.message}): the chart plots the samples that arrive.`;
+      note = unread(error);
     }
     this.change(current(), { note });
     this.show(current(), undefined, true);
@@ -615,7 +617,9 @@ class ChartWidget extends HTMLElement {
     const area = document.createElement("div");
     area.className = "widget-chart";
     const canvas = area.appendChild(document.createElement("canvas"));
-    this.replaceChildren(heading, area);
+    const note = document.createElement("div");
+    note.className = "note";
+    this.replaceChildren(heading, note, area);
     const span = (typeof window === "number" && window > 0 ? window : SHOWN / 1000) * 1000;
     const data = [];
     this.chart = lineChart(canvas, channel, data);
@@ -635,10 +639,12 @@ class ChartWidget extends HTMLElement {
         if (y !== null) add(data, { x: flightMillis(record), y }, span);
       }
     };
-    // The stored samples up to the last record the GDS had broadcast, then every record after it. Stored
-    // samples that cannot be read are left out: the widget plots what arrives.
+    // The stored samples up to the last record the GDS had broadcast, then every record after it. The widget
+    // says when there were more of them than it starts with, or when they could not be read.
     this.gk.api.get("/status").then((status) => status.cursor, () => undefined).then(async (cursor) => {
-      if (history !== false && cursor !== undefined) await stored(this.gk, owner.id, span, cursor).then(({ records }) => this.accept(records), () => {});
+      if (history !== false && cursor !== undefined) {
+        note.textContent = await stored(this.gk, owner.id, span, cursor).then((read) => (this.accept(read.records), read.note), unread);
+      }
       if (this.isConnected) this.stop = this.gk.records.follow({ kinds: [KIND], afterSeq: cursor }, this.accept);
     });
     this.timer = setInterval(this.draw, 1000);

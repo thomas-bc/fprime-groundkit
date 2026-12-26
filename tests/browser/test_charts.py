@@ -12,7 +12,7 @@ from playwright.sync_api import expect
 
 from lib.gds import CHANNEL, Gds
 from lib.process import steady, wait_for
-from pages import COUNTER, NO_OP, array_channel, open_page, show
+from pages import COUNTER, NO_OP, array_channel, open_page, refuse_once, show
 
 # The number of pixels of the first chart that are drawn.
 DRAWN = """() => { const c = document.querySelector("charts-tab canvas");
@@ -498,7 +498,9 @@ def stored(browser, groundkit_bin, dictionary_kept, out, problems):
             page.context.close()
     finally:
         gds.stop()
-    assert not problems, problems
+    # The browser logs each request the GDS refuses (422); that is no error of the page.
+    errors = [problem for problem in problems if "status of 422" not in problem]
+    assert not errors, errors
 
 
 PLOTTED = '() => Chart.getChart(document.querySelector("charts-tab canvas")).data.datasets[0].data.map((p) => [p.x, p.y])'
@@ -564,3 +566,16 @@ def test_a_chart_starts_with_the_newest_stored_samples_up_to_a_count_and_says_so
     send(1)
     wait_for("the sample that arrived in the chart", lambda: points(canvas) == 1)
     assert page.evaluate(PLOTTED) == [[(STARTED + 50010) * 1000, 50010]]
+
+
+def test_a_chart_whose_stored_samples_cannot_be_read_says_so_and_plots_those_that_arrive(stored):
+    gds, page, send = stored
+    charts = page.locator("charts-tab")
+    canvas = charts.locator("canvas")
+    send(3)
+    refuse_once(page, "**/api/v1/records?*from=*")
+    charts.locator(".chart-channel").first.select_option(COUNTER)
+    expect(charts.locator(".chart-history-note")).to_contain_text("The stored samples could not be read (try later)")
+    expect(canvas).to_have_attribute("data-points", "0")
+    send(2)
+    wait_for("the samples that arrived in the chart", lambda: points(canvas) == 2)
