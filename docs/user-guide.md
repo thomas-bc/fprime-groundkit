@@ -610,7 +610,8 @@ What a damaged database, a full or frozen disk and a killed GDS leave is in
 `gk-run.db` is a SQLite file that any SQLite client reads, for a plot or an analysis of your own. Each record
 is a row of the table `records`: `seq`, `run`, `ground_time` (microseconds since 1970, UTC), `kind`, `id`,
 `flight_seconds`, `flight_microseconds`, and `body`, the body of the [record](api.md#records) as JSON text. This
-plots one channel of the last run against flight time, with `python3 plot.py <gk-run.db> <channel>`:
+plots one numeric channel of the last run against flight time, with `python3 plot.py <gk-run.db> <channel>`
+(`float`, since an integer of 64 bits and a value that is not a number are stored as text):
 
 ```python
 import sqlite3
@@ -621,22 +622,22 @@ import matplotlib.pyplot as plt
 QUERY = """
 SELECT flight_seconds + flight_microseconds / 1e6, json_extract(body, '$.value')
 FROM records
-WHERE kind = 'fprime.channel' AND run = (SELECT max(run) FROM runs)
-  AND id = (SELECT id FROM records WHERE kind = 'fprime.channel' AND json_extract(body, '$.name') = ? LIMIT 1)
+WHERE kind = 'fprime.channel' AND run = (SELECT max(run) FROM runs) AND json_extract(body, '$.name') = ?
 ORDER BY seq
 """
 database = sqlite3.connect(f"file:{sys.argv[1]}?mode=ro", uri=True)
 times, values = zip(*database.execute(QUERY, (sys.argv[2],)))
-plt.plot(times, values)
+plt.plot(times, [float(value) for value in values])
 plt.show()
 ```
 
 - Open the file read-only (`mode=ro`), with its `gk-run.db-wal` beside it when there is one: a program that
-  writes to the file or compacts it during a run ends storage for that run
-  ([known-limitations.md](known-limitations.md#storage)).
+  compacts the file or truncates its log during a run ends storage for that run
+  ([known-limitations.md](known-limitations.md#storage)), and one that holds a write makes it lose records.
 - On macOS no other process reads the database of a running GDS: read it once the GDS has stopped.
-- The tables are those of this version and may change with another. `GET /api/v1/records` and
-  `fprime-gk channels --json --history` give the same data and are the stable way to it ([api.md](api.md#records)).
+- The tables are those of this version and may change with another. The stable way to the same data is a
+  GDS, `fprime-gk run --replay <gk-run.db>` for a run that has ended: `GET /api/v1/records`
+  ([api.md](api.md#records)) and `fprime-gk channels --json --history --no-follow`.
 
 ## Logs and files of a run
 
