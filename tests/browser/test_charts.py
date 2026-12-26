@@ -503,6 +503,7 @@ def stored(browser, groundkit_bin, dictionary_kept, out, problems):
     assert not errors, errors
 
 
+FILLED = '() => { const tab = document.querySelector("charts-tab"); return tab.fill(tab.charts[0].id); }'
 PLOTTED = '() => Chart.getChart(document.querySelector("charts-tab canvas")).data.datasets[0].data.map((p) => [p.x, p.y])'
 
 
@@ -540,6 +541,21 @@ def test_a_chart_holds_each_sample_once_from_the_stored_ones_to_those_that_arriv
     send(5)
     wait_for("the samples that arrived in the chart", lambda: points(canvas) == 40)
     assert page.evaluate(PLOTTED) == expected(40)
+    # A window made wider again reads the samples the chart holds: each is there once.
+    span.fill("7200")
+    span.press("Tab")
+    page.evaluate(FILLED)
+    assert page.evaluate(PLOTTED) == expected(40)
+    # An anchored chart keeps the samples it holds that a wider window does not reach.
+    charts.locator(".chart-mode").first.select_option("anchored")
+    wait_for("the stored samples in the anchored chart", lambda: points(canvas) == 40)
+    span.fill("1")
+    span.press("Tab")
+    page.wait_for_function("(newest) => gk.clock.now() - newest > 2500", arg=newest)
+    span.fill("2")
+    span.press("Tab")
+    page.evaluate(FILLED)
+    assert page.evaluate(PLOTTED) == expected(40)
     # A chart of a saved file starts with them too.
     with open(f"{gds.out}/charts.txt", "w") as file:
         file.write(COUNTER + "\n")
@@ -576,6 +592,21 @@ def test_a_chart_whose_stored_samples_cannot_be_read_says_so_and_plots_those_tha
     refuse_once(page, "**/api/v1/records?*from=*")
     charts.locator(".chart-channel").first.select_option(COUNTER)
     expect(charts.locator(".chart-history-note")).to_contain_text("The stored samples could not be read (try later)")
+    expect(canvas).to_have_attribute("data-points", "0")
+    send(2)
+    wait_for("the samples that arrived in the chart", lambda: points(canvas) == 2)
+
+
+def test_a_chart_of_a_gds_that_does_not_say_where_it_is_says_so_and_plots_the_samples_that_arrive(stored):
+    gds, page, send = stored
+    charts = page.locator("charts-tab")
+    canvas = charts.locator("canvas")
+    send(3)
+    refused = '{"error":{"code":"invalid","message":"try later"}}'
+    page.route("**/api/v1/status", lambda route: route.fulfill(status=422, content_type="application/json", body=refused))
+    charts.locator(".chart-channel").first.select_option(COUNTER)
+    expect(charts.locator(".chart-history-note")).to_contain_text("The stored samples could not be read (try later)")
+    page.unroute("**/api/v1/status")
     expect(canvas).to_have_attribute("data-points", "0")
     send(2)
     wait_for("the samples that arrived in the chart", lambda: points(canvas) == 2)

@@ -154,16 +154,17 @@ class ChartsTab extends LitElement {
   // Channel records are read only while a chart has a channel: once for every chart, from the last record the
   // GDS had broadcast when the first channel was chosen. `this.last` is the last record read: every channel
   // record up to it is stored, every later one is given to `accept`. A GDS that does not say where it is
-  // is read from the present, and no stored sample is asked for until a record came.
+  // is read from the present, and the promise gives the reason: no stored sample is asked for until a record came.
   listen() {
     if (!this.listening) {
-      const listening = this.listening = this.gk.api.get("/status").then((status) => status.cursor, () => undefined).then((cursor) => {
-        if (this.listening !== listening) return;
+      const listening = this.listening = this.gk.api.get("/status").then((status) => [status.cursor], (error) => [undefined, error]).then(([cursor, failed]) => {
+        if (this.listening !== listening) return failed;
         this.last = cursor;
         this.stop = this.gk.records.follow({ kinds: [KIND], afterSeq: cursor }, (records) => {
           this.last = records[records.length - 1].seq;
           records.forEach((record) => this.accept(record));
         });
+        return failed;
       });
     }
     return this.listening;
@@ -178,9 +179,10 @@ class ChartsTab extends LitElement {
     }
   }
 
-  // Records of its channel join the samples of a chart, in the order the GDS numbered them.
-  take(chart, records) {
+  // Records of its channel join the samples of a chart, with the samples `kept`, in the order the GDS numbered them.
+  take(chart, records, kept = []) {
     const data = this.data.get(chart.id);
+    const points = [];
     let apart = Boolean(chart.apart);
     for (const record of records) {
       const y = record.flight_time ? number(record, chart.selected) : null;
@@ -190,8 +192,10 @@ class ChartsTab extends LitElement {
       // A flight time that is not the time of day (a time base other than the workstation clock, 2), or that is
       // further from the ground time than the axis shows, cannot be placed against the clock of the GDS.
       apart = chart.mode === "realtime" && (record.flight_time.base !== 2 || Math.abs(x - received) > SHOWN);
-      add(data, { x, y, text: String(held(record, chart.selected)), seq: record.seq }, SHOWN);
+      points.push({ x, y, text: String(held(record, chart.selected)), seq: record.seq });
     }
+    const ordered = kept.length ? kept.concat(points).sort((a, b) => (BigInt(a.seq) < BigInt(b.seq) ? -1 : 1)) : points;
+    for (const point of ordered) add(data, point, SHOWN);
     // A paused or an anchored chart drops nothing by age: it keeps the newest samples up to this count.
     if (data.length > KEEP) data.splice(0, data.length - KEEP);
     if (apart !== Boolean(chart.apart)) this.change(chart, { apart });
@@ -204,26 +208,28 @@ class ChartsTab extends LitElement {
     if (chart.history) this.fill(chart.id);
   }
 
-  // The stored samples of the data window take the place of what the chart holds up to the last record
-  // read, in one step: the samples that arrived since stay after them, so none is drawn twice or left out.
-  // The window is the one of the ground time, whatever time the axis has. A chart that started again, or was
-  // filled again, while the stored samples were read is left as it is.
+  // The stored samples of the data window join what the chart holds, in one step and in the order of their
+  // numbers. A sample the chart holds already is not added again, so none is drawn twice or left out where
+  // the stored ones meet those that arrive; one the read did not give (received before the window, older
+  // than the newest `FILL`, not stored) stays. The window is the one of the ground time, whatever time the
+  // axis has. A chart that started again, or was filled again, while the stored samples were read is left
+  // as it is.
   async fill(id) {
     const data = this.data.get(id);
     const filling = data.filling = {};
     const current = () => (data.filling === filling && this.data.get(id) === data ? this.charts.find((c) => c.id === id) : null);
-    await this.listen();
+    const failed = await this.listen();
     const last = this.last;
-    if (last === undefined || !current()) return;
+    if (!current()) return;
     const { selected, span } = current();
     const channel = this.gk.dictionary.telemetryChannels.find((c) => this.channels.get(c.name).includes(selected));
     let note = "";
     try {
+      if (last === undefined) throw failed;
       const { records, note: capped } = await stored(this.gk, channel.id, span * 1000, last);
       if (!current()) return;
-      const later = data.splice(0, data.length).filter((point) => BigInt(point.seq) > BigInt(last));
-      this.take(current(), records);
-      for (const point of later) add(data, point, SHOWN);
+      const read = new Set(records.map((record) => record.seq));
+      this.take(current(), records, data.splice(0, data.length).filter((point) => !read.has(point.seq)));
       note = capped;
     } catch (error) {
       if (!current()) return;
@@ -633,19 +639,22 @@ class ChartWidget extends HTMLElement {
       this.chart.update("none");
       canvas.dataset.points = String(data.length);
     };
-    this.accept = (records) => {
+    const accept = this.accept = (records) => {
       for (const record of records) {
         const y = record.body.name === owner.name && record.flight_time ? number(record, channel) : null;
         if (y !== null) add(data, { x: flightMillis(record), y }, span);
       }
     };
     // The stored samples up to the last record the GDS had broadcast, then every record after it. The widget
-    // says when there were more of them than it starts with, or when they could not be read.
-    this.gk.api.get("/status").then((status) => status.cursor, () => undefined).then(async (cursor) => {
-      if (history !== false && cursor !== undefined) {
-        note.textContent = await stored(this.gk, owner.id, span, cursor).then((read) => (this.accept(read.records), read.note), unread);
-      }
-      if (this.isConnected) this.stop = this.gk.records.follow({ kinds: [KIND], afterSeq: cursor }, this.accept);
+    // says when there were more of them than it starts with, or when they could not be read. A widget shown
+    // again has another canvas: this reading is then not its own.
+    this.gk.api.get("/status").then(async ({ cursor }) => {
+      if (history !== false) note.textContent = await stored(this.gk, owner.id, span, cursor).then((read) => (accept(read.records), read.note), unread);
+      return cursor;
+    }, (error) => {
+      if (history !== false) note.textContent = unread(error);
+    }).then((cursor) => {
+      if (canvas.isConnected) this.stop = this.gk.records.follow({ kinds: [KIND], afterSeq: cursor }, accept);
     });
     this.timer = setInterval(this.draw, 1000);
     this.draw();
