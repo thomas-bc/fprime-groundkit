@@ -123,7 +123,7 @@ Table 3.4-A, UI capabilities (parity list):
 | Uplink | Choose files and destination; queue with pause, resume, remove, cancel; progress |
 | Downlink | List of transfers with progress and state; download a received file |
 | Dictionaries | Browse commands, events, channels, parameters with search; dictionary version shown |
-| Charts | Plot one or more numeric channels over time; pause; zoom; several charts |
+| Charts | Plot one or more numeric channels over time, from the stored samples of the data window or from the samples that arrive only; pause; zoom; several charts |
 | Logs | View and follow the text log of each record kind and of the records the GDS writes about itself |
 | Sequences | Edit sequence text; validate with errors shown by line; build; uplink |
 | Dashboard | Arrange channel, event, chart and command widgets on a page; save and load a layout (new format: JSON data naming widgets by identifier, never code) |

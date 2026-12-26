@@ -12,7 +12,7 @@ error or a console error.
 | `test_channels.py` | values that follow the telemetry; `Show the last sample received`; component list, an array opened into its members; Edit View, a view loaded from a file, a stored view that is not a list of names; a failed read of the latest values; columns |
 | `test_files.py` | Uplink: staged files, packet selection, destinations, names, a refused file, the queue; Downlink: a file and a part of a file, download |
 | `test_data_products.py` | a product `Ref` downlinks is listed, decoded, filtered and downloaded; a second click closes it |
-| `test_charts.py` | the entries offered; a channel plotted as it arrives; zoom, pan, Lock Scale, pause, collapse; export; Load |
+| `test_charts.py` | the entries offered; a channel plotted from the stored samples and as it arrives, with a flight clock of its own; zoom, pan, Lock Scale, pause, collapse; export; Load |
 | `test_sequences.py` | the editor and its errors; Build; a sequence uplinked and run; completion |
 | `test_dashboard.py` | a definition file refused or shown live; the dashboard last loaded; what a definition names wrongly; a channels widget whose read of the latest values failed |
 | `test_plugins.py` | `examples/browser-gds` (the stock GDS plus a tab whose element throws and a widget type): an error panel names the plugin, the other tabs work |
