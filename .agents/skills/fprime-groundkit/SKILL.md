@@ -201,7 +201,7 @@ moves it):
 
 | Path | Content |
 |---|---|
-| `gk-run.db` | Every record of the run (SQLite). Do not open it while its GDS runs: ask the GDS |
+| `gk-run.db` | Every record of the run (SQLite). While its GDS runs, ask the GDS; never write to the file or compact it then |
 | `raw.log` | The bytes received from and sent to the link: text, one line per read or write with its time and the bytes in hexadecimal |
 | `event.log`, `channel.log`, `command.log` | Only after the GDS stopped in order: one line per event, channel value and command sent, `<time received>,<flight time>,<name>,<identifier>,...`. After a kill (`kill -9`, out of memory) or a stop that ran out of time there are none: `fprime-gk export-logs --database <gk-run.db>` writes them from the database |
 | `app.log` | Output of the flight software the GDS started; look here when it crashed or asserted |
