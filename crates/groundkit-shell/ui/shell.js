@@ -109,6 +109,8 @@ async function request(path, options = {}) {
 function params(query = {}) {
   const out = new URLSearchParams();
   for (const kind of query.kinds || []) out.append("kind", kind);
+  for (const id of query.ids || []) out.append("id", id);
+  if (query.from !== undefined) out.set("from", query.from);
   if (query.afterSeq !== undefined) out.set("after_seq", query.afterSeq);
   if (query.beforeSeq !== undefined) out.set("before_seq", query.beforeSeq);
   // A stored run is read with its number; the live run is the one the GDS writes.

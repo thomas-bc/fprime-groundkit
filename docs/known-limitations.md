@@ -226,8 +226,9 @@ Files beside the database:
 ## The page
 
 - In a stored run, Uplink, Downlink, Charts, Logs and Sequences are not available: they work on the live GDS.
-- A chart of Charts, and a `chart` widget of the Dashboard, plot the samples received after they are added:
-  the earlier samples of the run are stored and listed by `fprime-gk channels --history`, but not drawn.
+- A chart of Charts, and a `chart` widget of the Dashboard, start with the newest 50,000 stored samples of
+  their data window at most; a chart of Charts says so when there were more. The window is of the time the
+  GDS received the samples, also when the chart plots by flight time.
 - Charts are not kept over a reload of the page: `Save` writes them to a file that `Load` reads.
 - Events keeps the last 200,000 events in the browser, and Advanced the last 200,000 problems; older ones
   are reached through the API.

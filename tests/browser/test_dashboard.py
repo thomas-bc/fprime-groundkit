@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 from playwright.sync_api import expect
 
-from lib.gds import COMMAND
+from lib.gds import CHANNEL, COMMAND
 from lib.process import wait_for
 from pages import COUNTER, HTML, NO_OP, NO_OP_STRING, refuse_once, run, settled, show
 
@@ -88,7 +88,7 @@ def test_the_ref_example_shows_live_values_events_commands_tabs_and_charts(page,
     tab.locator("gk-widget-command button", has_text="1 Hz sine").click()
     expect(events.filter(has_text="SettingsChanged").first).to_contain_text("SINE")
     assert len(events.all()) <= 8
-    # Tabs: one list of widgets at a time; the chart of the third tab plots the samples that arrive.
+    # Tabs: one list of widgets at a time; a chart of the third tab starts with the stored samples of its window.
     assert tab.locator("gk-widget-chart canvas").count() == 0
     tab.locator("gk-widget-tabs [role=tab]", has_text="Warnings").click()
     expect(tab.locator("gk-widget-events").first).to_be_hidden()
@@ -97,8 +97,13 @@ def test_the_ref_example_shows_live_values_events_commands_tabs_and_charts(page,
     canvas = tab.locator("gk-widget-chart canvas")
     expect(canvas).to_have_count(2)
     expect(tab.locator("gk-widget-chart .widget-title")).to_have_text(["Ref.SG1.Output", "Commands dispatched"])
+    counted = [float(r["body"]["value"]) for r in gds.records(CHANNEL) if r["body"]["name"] == COUNTER]
+    plotted = lambda: page.evaluate('() => Chart.getChart(document.querySelectorAll("gk-widget-chart canvas")[1]).data.datasets[0].data.map((p) => p.y)')  # noqa: E731
+    wait_for("the stored samples in the chart of the dashboard", lambda: counted[-1] in plotted())
+    assert plotted() == counted[-len(plotted()):], (plotted(), counted)
     gds.send(NO_OP)
-    wait_for("a point in the chart of the dashboard", lambda: int(canvas.nth(1).get_attribute("data-points") or 0))
+    wait_for("a sample that arrived in the chart of the dashboard", lambda: len(plotted()) > 1 and plotted()[-1] > counted[-1])
+    assert sorted(set(plotted())) == plotted(), plotted()
     page.screenshot(path=f"{gds.out}/dashboard-charts.png")
     # A flight clock that is not the one of this computer (here far ahead of it), 200 s of it at 1 Hz and then more samples than a chart holds
     # in the second after: the window is the minute before the newest sample, the count is bounded.
@@ -124,6 +129,17 @@ def test_the_ref_example_shows_live_values_events_commands_tabs_and_charts(page,
         const canvas = widget.querySelector("canvas");
         return [Number(canvas.dataset.points), Chart.getChart(canvas).data.datasets[0].data.map((p) => p.y)]; }""", COUNTER)
     assert values == [5, [0, 1, 2, 3, 4]], values
+
+
+def test_a_chart_widget_without_history_plots_the_samples_that_arrive(page, tab, gds):
+    run(gds, NO_OP)
+    wait_for("a stored sample of the counter", lambda: [r for r in gds.records(CHANNEL) if r["body"]["name"] == COUNTER])
+    with page.expect_websocket(lambda stream: "/api/v1/stream" in stream.url):
+        load(tab, "live.json", json.dumps({"widgets": [{"type": "chart", "channel": COUNTER, "history": False}]}))
+    canvas = tab.locator("gk-widget-chart canvas")
+    assert canvas.get_attribute("data-points") == "0"
+    gds.send(NO_OP)
+    wait_for("a point in the chart of the dashboard", lambda: int(canvas.get_attribute("data-points")))
 
 
 def test_a_channels_widget_whose_read_of_the_latest_values_failed_says_so_and_shows_later_samples(page, tab, gds):

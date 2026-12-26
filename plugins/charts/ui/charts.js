@@ -1,7 +1,8 @@
 // The Charts tab, after the chart display of the Python GDS page: one channel per chart, chosen
 // from the numeric channels of the dictionary (array elements and structure members by path),
-// plotted from the moment it is chosen on an axis that scrolls with the clock of the GDS, or that ends at the
-// newest sample when the flight time is not that of this clock. The view
+// plotted on an axis that scrolls with the clock of the GDS, or that ends at the newest sample when the flight
+// time is not that of this clock. With `History` a chart starts with the stored samples of its data window,
+// then follows the samples that arrive; without it, it plots those that arrive from the moment it is chosen. The view
 // of a chart changes as on that page: ALT and the wheel, or ALT and a dragged selection, zoom;
 // SHIFT and a drag pan; `Reset Zoom` gives the first view back; `Lock Scale` gives every chart the
 // time range of the one that is changed.
@@ -12,6 +13,7 @@ const KIND = "fprime.channel";
 const SHOWN = 60000; // milliseconds of the scrolling axis
 const REFRESH = 100; // milliseconds between two steps of the scrolling axis
 const KEEP = 200000; // samples a chart holds at most
+const FILL = 50000; // stored samples a chart starts with at most: the newest ones of its data window
 const STEP = 0.1; // part of the range one wheel notch adds or removes
 const MODES = [["realtime", "Realtime"], ["anchored", "Realtime (anchored)"], ["ert", "Earth Received Time"]];
 
@@ -58,6 +60,22 @@ function number(record, entry) {
   return typeof y !== "number" || Number.isNaN(y) ? null : y;
 }
 
+// The stored samples of the channel `id` that the GDS received in the last `span` milliseconds and numbered
+// up to `last`, oldest first: the newest `FILL` of them, and whether there were more. The record API filters
+// on the ground time and gives the oldest first, so every page of the window is read.
+async function stored(gk, id, span, last) {
+  const query = { kinds: [KIND], ids: [id], from: new Date(gk.clock.now() - span).toISOString(), beforeSeq: (BigInt(last) + 1n).toString(), limit: 10000 };
+  let records = [], capped = false, after = "0";
+  while (after !== null) {
+    const page = await gk.records.query({ ...query, afterSeq: after });
+    records = records.concat(page.records);
+    capped ||= records.length > FILL;
+    if (capped) records = records.slice(-FILL);
+    after = page.next;
+  }
+  return { records, capped };
+}
+
 const flightMillis = (record) => record.flight_time.seconds * 1000 + record.flight_time.microseconds / 1000;
 
 // The colours of a chart are those of the theme shown: set before each drawing, so a change of theme is followed.
@@ -96,14 +114,15 @@ class ChartsTab extends LitElement {
 
   constructor() {
     super();
-    this.charts = [{ id: 0, selected: "", mode: "realtime", span: 3600, paused: false, collapsed: false }];
-    this.next = 1;
+    this.charts = [];
+    this.next = 0;
+    this.add();
     this.help = false;
     this.locked = false;
     this.unknown = [];
     this.uncharted = [];
     this.views = new Map(); // chart id -> {x, y}: the ranges chosen by zoom and pan; none is the first view
-    this.data = new Map(); // chart id -> [{x, y, text}], the samples received since the channel was chosen; `text` is the value as the record gives it
+    this.data = new Map(); // chart id -> [{x, y, text, seq}], the samples of the chart; `text` is the value and `seq` the number of the record, as it gives them
     this.drawn = new Map(); // chart id -> Chart
     this.names = [];
     this.channels = new Map(); // channel name -> its entries
@@ -125,35 +144,91 @@ class ChartsTab extends LitElement {
     super.disconnectedCallback();
     clearInterval(this.timer);
     if (this.stop) this.stop();
-    this.stop = null;
+    this.stop = this.listening = null;
     for (const chart of this.drawn.values()) chart.destroy();
     this.drawn.clear();
   }
 
-  // Channel records are read only while a chart has a channel, and only those that arrive from then on.
+  // Channel records are read only while a chart has a channel: once for every chart, from the last record the
+  // GDS had broadcast when the first channel was chosen. `this.last` is the last record read: every channel
+  // record up to it is stored, every later one is given to `accept`. A GDS that does not say where it is
+  // is read from the present, and no stored sample is asked for until a record came.
   listen() {
-    if (!this.stop) this.stop = this.gk.records.follow({ kinds: [KIND] }, (records) => records.forEach((record) => this.accept(record)));
+    if (!this.listening) {
+      const listening = this.listening = this.gk.api.get("/status").then((status) => status.cursor, () => undefined).then((cursor) => {
+        if (this.listening !== listening) return;
+        this.last = cursor;
+        this.stop = this.gk.records.follow({ kinds: [KIND], afterSeq: cursor }, (records) => {
+          this.last = records[records.length - 1].seq;
+          records.forEach((record) => this.accept(record));
+        });
+      });
+    }
+    return this.listening;
   }
 
   accept(record) {
     const paths = this.channels.get(record.body.name);
-    if (!paths || !record.flight_time) return;
-    for (const chart of this.charts) {
+    for (const chart of paths ? this.charts : []) {
       if (!paths.includes(chart.selected)) continue;
-      const y = number(record, chart.selected);
+      this.take(chart, [record]);
+      this.show(chart);
+    }
+  }
+
+  // Records of its channel join the samples of a chart, in the order the GDS numbered them.
+  take(chart, records) {
+    const data = this.data.get(chart.id);
+    let apart = Boolean(chart.apart);
+    for (const record of records) {
+      const y = record.flight_time ? number(record, chart.selected) : null;
       if (y === null) continue;
       const received = Date.parse(record.ground_time);
       const x = chart.mode === "ert" ? received : flightMillis(record);
       // A flight time that is not the time of day (a time base other than the workstation clock, 2), or that is
       // further from the ground time than the axis shows, cannot be placed against the clock of the GDS.
-      const apart = chart.mode === "realtime" && (record.flight_time.base !== 2 || Math.abs(x - received) > SHOWN);
-      if (apart !== Boolean(chart.apart)) this.charts = this.charts.map((c) => (c.id === chart.id ? { ...c, apart } : c));
-      add(this.data.get(chart.id), { x, y, text: String(held(record, chart.selected)) }, SHOWN);
-      const data = this.data.get(chart.id);
-      // A paused or an anchored chart drops nothing by age: it keeps the newest samples up to this count.
-      if (data.length > KEEP) data.splice(0, data.length - KEEP);
-      this.show(chart);
+      apart = chart.mode === "realtime" && (record.flight_time.base !== 2 || Math.abs(x - received) > SHOWN);
+      add(data, { x, y, text: String(held(record, chart.selected)), seq: record.seq }, SHOWN);
     }
+    // A paused or an anchored chart drops nothing by age: it keeps the newest samples up to this count.
+    if (data.length > KEEP) data.splice(0, data.length - KEEP);
+    if (apart !== Boolean(chart.apart)) this.change(chart, { apart });
+  }
+
+  // A chart with a channel starts: empty, to follow what arrives, and with `History` filled as below.
+  begin(chart) {
+    this.data.set(chart.id, []);
+    this.listen();
+    if (chart.history) this.fill(chart.id);
+  }
+
+  // The stored samples of the data window take the place of what the chart holds up to the last record
+  // read, in one step: the samples that arrived since stay after them, so none is drawn twice or left out.
+  // The window is the one of the ground time, whatever time the axis has. A chart that started again, or was
+  // filled again, while the stored samples were read is left as it is.
+  async fill(id) {
+    const data = this.data.get(id);
+    const filling = data.filling = {};
+    const current = () => (data.filling === filling && this.data.get(id) === data ? this.charts.find((c) => c.id === id) : null);
+    await this.listen();
+    const last = this.last;
+    if (last === undefined || !current()) return;
+    const { selected, span } = current();
+    const channel = this.gk.dictionary.telemetryChannels.find((c) => this.channels.get(c.name).includes(selected));
+    let note = "";
+    try {
+      const { records, capped } = await stored(this.gk, channel.id, span * 1000, last);
+      if (!current()) return;
+      const later = data.splice(0, data.length).filter((point) => BigInt(point.seq) > BigInt(last));
+      this.take(current(), records);
+      for (const point of later) add(data, point, SHOWN);
+      if (capped) note = `The data window holds more stored samples than a chart starts with: the chart starts with the newest ${FILL.toLocaleString("en-US")} of them.`;
+    } catch (error) {
+      if (!current()) return;
+      note = `The stored samples could not be read (${error.message}): the chart plots the samples that arrive.`;
+    }
+    this.change(current(), { note });
+    this.show(current(), undefined, true);
   }
 
   change(chart, values) {
@@ -161,11 +236,15 @@ class ChartsTab extends LitElement {
     // The picture of a paused chart stays at the time of the pause.
     if ("paused" in values) changed.frozen = this.now({ ...chart, paused: false });
     this.charts = this.charts.map((c) => (c === chart ? changed : c));
-    // Another channel or another time: the chart starts again, empty.
-    if ("selected" in values || "mode" in values) {
+    // Another channel, another time, with or without the stored samples: the chart starts again.
+    if ("selected" in values || "mode" in values || "history" in values) {
       changed.apart = false;
+      changed.note = "";
       this.discard(chart.id);
-      if (changed.selected) this.listen();
+      if (changed.selected) this.begin(changed);
+    } else if (values.span > chart.span && chart.selected && chart.history) {
+      // A wider data window reaches stored samples the chart does not hold.
+      this.fill(chart.id);
     }
   }
 
@@ -324,8 +403,9 @@ class ChartsTab extends LitElement {
   }
 
   add(selected = "") {
-    this.charts = [...this.charts, { id: this.next++, selected, mode: "realtime", span: 3600, paused: false, collapsed: false }];
-    if (selected) this.listen();
+    const chart = { id: this.next++, selected, mode: "realtime", span: 3600, history: true, paused: false, collapsed: false };
+    this.charts = [...this.charts, chart];
+    if (selected) this.begin(chart);
   }
 
   remove(chart) {
@@ -384,9 +464,7 @@ class ChartsTab extends LitElement {
       const canvas = this.querySelector(`canvas[data-chart="${chart.id}"]`);
       // Set through the style object: the content security policy of the page allows no style attribute.
       Object.assign(canvas.parentElement.style, { height: "16rem", position: "relative", resize: "both", overflow: "hidden" });
-      const data = this.data.get(chart.id) || [];
-      this.data.set(chart.id, data);
-      this.drawn.set(chart.id, lineChart(canvas, chart.selected, data));
+      this.drawn.set(chart.id, lineChart(canvas, chart.selected, this.data.get(chart.id)));
       canvas.addEventListener("wheel", (event) => this.wheel(this.charts.find((c) => c.id === chart.id), event), { passive: false });
       canvas.addEventListener("pointerdown", (event) => this.press(this.charts.find((c) => c.id === chart.id), event));
       canvas.dataset.points = "0";
@@ -463,7 +541,8 @@ class ChartsTab extends LitElement {
         <p><b>Zoom in</b> by holding <b>ALT</b> and clicking and dragging a selection on the chart</p>
         <p><b>Pan</b> by holding <b>SHIFT</b> and clicking and dragging the chart</p>
         <p><b>Change size</b> by clicking and dragging the icon at the bottom right of the chart box</p>
-        <p><b>Data Window</b> is the seconds of samples a scrolling chart keeps: it shows the last 60 s, and zooming out or panning reaches the rest. Realtime (anchored) does not use it</p>
+        <p><b>Data Window</b> is the seconds of samples a scrolling chart keeps: it shows the last 60 s, and zooming out or panning reaches the rest. Realtime (anchored) keeps every sample it is given</p>
+        <p><b>History</b> starts a chart with the samples the GDS stored during its data window, then follows those that arrive; without it a chart plots only what arrives from the moment it is chosen</p>
         <p><b>Time Modes:</b></p>
         <p><b>Realtime</b> - Chart scrolls and displays data using channel timestamps (scrolling based off of workstation time)</p>
         <p><b>Realtime (anchored)</b> - No scrolling, chart redraws and centers around all data points using channel timestamp</p>
@@ -485,13 +564,15 @@ class ChartsTab extends LitElement {
             </select>
             <label for="chart-span-${chart.id}">Data Window:</label>
             <input class="chart-span" id="chart-span-${chart.id}" type="number" min="1" .value=${String(chart.span)}
-              title="Seconds of samples a scrolling chart keeps: how far zooming out or panning reaches. It shows the last 60 s until it is zoomed. Realtime (anchored) does not use it"
+              title="Seconds of samples a scrolling chart keeps, and of stored samples a chart starts with: how far zooming out or panning reaches. It shows the last 60 s until it is zoomed. Realtime (anchored) keeps every sample it is given"
               @change=${(e) => this.window(chart, e.target)}>
             <label for="chart-span-${chart.id}">(S)</label>
             <label>Time: <select class="chart-mode" .value=${chart.mode}
               @change=${(e) => this.change(chart, { mode: e.target.value })}>
               ${MODES.map(([mode, title]) => html`<option value=${mode}>${title}</option>`)}
             </select></label>
+            <label title="Start with the samples the GDS stored during the data window; without it, plot only what arrives from now on"><input class="chart-history" type="checkbox" .checked=${chart.history}
+              @change=${(e) => this.change(chart, { history: e.target.checked })}> History</label>
             <button class="chart-pause" ?disabled=${!chart.selected}
               @click=${() => this.pause(chart)}>${chart.paused ? "Resume" : "Pause"}</button>
             <button class="chart-reset" ?disabled=${!chart.selected} @click=${() => this.reset(chart)}>Reset Zoom</button>
@@ -501,6 +582,7 @@ class ChartsTab extends LitElement {
               @click=${() => this.exportImage(chart)}>Export Image</button>
           </div>
           ${chart.apart ? html`<p class="note chart-apart">The flight time of these samples is not the time of the GDS clock: the chart ends at its newest sample, not at the present. Earth Received Time plots them by their time of arrival.</p>` : ""}
+          ${chart.note ? html`<p class="note chart-history-note">${chart.note}</p>` : ""}
           ${chart.selected ? html`<div class="chart-area"><canvas data-chart=${chart.id}></canvas></div>` : ""}
           </div>
         </div>`)}`;
@@ -510,12 +592,14 @@ class ChartsTab extends LitElement {
 customElements.define("charts-tab", ChartsTab);
 
 // The widget type `chart` of the Dashboard tab (docs/dashboard.md): {"type": "chart", "channel": "name",
-// "title": "...", "window": 60}. One entry of the Charts tab, plotted from the moment the widget is shown
-// over the last `window` seconds of flight time before its newest sample (the clock of the flight software
-// need not be the one of this computer), and never more than `KEEP` samples.
+// "title": "...", "window": 60, "history": true}. One entry of the Charts tab, plotted over the last `window`
+// seconds of flight time before its newest sample (the clock of the flight software need not be the one of
+// this computer), and never more than `KEEP` samples. It starts with the samples the GDS stored during the
+// last `window` seconds (the newest `FILL` of them), or with `"history": false` empty, then follows the
+// samples that arrive.
 class ChartWidget extends HTMLElement {
   connectedCallback() {
-    const { channel, title, window } = this.options;
+    const { channel, title, window, history } = this.options;
     const channels = this.gk.dictionary.telemetryChannels || [];
     const owner = channels.find((c) => entries(this.gk.types.resolve(c.type), c.name).includes(channel));
     if (!owner) {
@@ -551,7 +635,12 @@ class ChartWidget extends HTMLElement {
         if (y !== null) add(data, { x: flightMillis(record), y }, span);
       }
     };
-    this.stop = this.gk.records.follow({ kinds: [KIND] }, this.accept);
+    // The stored samples up to the last record the GDS had broadcast, then every record after it. Stored
+    // samples that cannot be read are left out: the widget plots what arrives.
+    this.gk.api.get("/status").then((status) => status.cursor, () => undefined).then(async (cursor) => {
+      if (history !== false && cursor !== undefined) await stored(this.gk, owner.id, span, cursor).then(({ records }) => this.accept(records), () => {});
+      if (this.isConnected) this.stop = this.gk.records.follow({ kinds: [KIND], afterSeq: cursor }, this.accept);
+    });
     this.timer = setInterval(this.draw, 1000);
     this.draw();
   }

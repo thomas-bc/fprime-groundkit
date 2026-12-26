@@ -169,6 +169,9 @@ First version.
   shows (a flight clock that stepped back) starts the series again from it; an earlier sample within what the
   axis shows joins the others, and the axis ends at the newest sample. `Export Data` holds what is shown. `Earth
   Received Time` plots by the time of arrival.
+- Charts, and the `chart` widget of the Dashboard, start with the stored samples of their data window (the
+  newest 50,000 at most), then plot those that arrive. `History` of a chart, and `"history": false` of the
+  widget, choose the samples that arrive only.
 - Dashboard from a JSON definition file; a project adds widget types. A definition is refused when the `args` of
   a command widget hold a whole number beyond 2^53 or `-0` as a number, with a message that asks for it as text.
 - Uplink and Downlink: the `Progress` of the CSV file is what the row shows (`2311 / 2311 bytes (100%)`); the
