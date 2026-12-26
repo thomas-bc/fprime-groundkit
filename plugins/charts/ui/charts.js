@@ -14,17 +14,25 @@ const SHOWN = 60000; // milliseconds of the scrolling axis
 const REFRESH = 100; // milliseconds between two steps of the scrolling axis
 const KEEP = 200000; // samples a chart holds at most
 const FILL = 50000; // stored samples a chart starts with at most: the newest ones of its data window
+const BLOCK = 10000; // samples added to a chart at once
 const STEP = 0.1; // part of the range one wheel notch adds or removes
 const MODES = [["realtime", "Realtime"], ["anchored", "Realtime (anchored)"], ["ert", "Earth Received Time"]];
 
-// A sample joins the samples of a chart. One that is earlier than their newest by more than `span`, the
-// milliseconds the axis shows, is of a clock that stepped back (flight software that started again with an
-// earlier time): the samples of before are in its future, were drawn in its place and hid it. The series
-// starts again from it. An earlier sample within `span` (two that arrive out of order) joins the others.
-function add(data, point, span) {
-  if (data.length && point.x < data.newest - span) data.length = 0;
-  data.newest = data.length ? Math.max(data.newest, point.x) : point.x;
-  data.push(point);
+// Samples join the samples of a chart, in their order. One that is earlier than the newest before it by more
+// than `span`, the milliseconds the axis shows, is of a clock that stepped back (flight software that started
+// again with an earlier time): the samples of before are in its future, were drawn in its place and hid it.
+// The series starts again from it. An earlier sample within `span` (two that arrive out of order) joins the
+// others. They are added in blocks: Chart.js works on the whole array at each addition to it.
+function add(data, points, span) {
+  // The series is the last `held` samples of `data`, then `points` from `first`.
+  let first = 0, held = data.length, newest = data.newest;
+  points.forEach((point, at) => {
+    if (held + at - first && point.x < newest - span) [first, held] = [at, 0];
+    newest = held + at - first ? Math.max(newest, point.x) : point.x;
+  });
+  if (!held) data.length = 0;
+  for (let at = first; at < points.length; at += BLOCK) data.push(...points.slice(at, at + BLOCK));
+  data.newest = newest;
 }
 
 // The entries of one channel, sorted: its name for a number, `name.0` for the elements of an array
@@ -195,7 +203,7 @@ class ChartsTab extends LitElement {
       points.push({ x, y, text: String(held(record, chart.selected)), seq: record.seq });
     }
     const ordered = kept.length ? kept.concat(points).sort((a, b) => (BigInt(a.seq) < BigInt(b.seq) ? -1 : 1)) : points;
-    for (const point of ordered) add(data, point, SHOWN);
+    add(data, ordered, SHOWN);
     // A paused or an anchored chart drops nothing by age: it keeps the newest samples up to this count.
     if (data.length > KEEP) data.splice(0, data.length - KEEP);
     if (apart !== Boolean(chart.apart)) this.change(chart, { apart });
@@ -640,10 +648,8 @@ class ChartWidget extends HTMLElement {
       canvas.dataset.points = String(data.length);
     };
     const accept = this.accept = (records) => {
-      for (const record of records) {
-        const y = record.body.name === owner.name && record.flight_time ? number(record, channel) : null;
-        if (y !== null) add(data, { x: flightMillis(record), y }, span);
-      }
+      const samples = records.filter((record) => record.body.name === owner.name && record.flight_time);
+      add(data, samples.map((record) => ({ x: flightMillis(record), y: number(record, channel) })).filter((point) => point.y !== null), span);
     };
     // The stored samples up to the last record the GDS had broadcast, then every record after it. The widget
     // says when there were more of them than it starts with, or when they could not be read. A widget shown

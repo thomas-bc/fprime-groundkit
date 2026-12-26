@@ -504,6 +504,9 @@ def stored(browser, groundkit_bin, dictionary_kept, out, problems):
 
 
 FILLED = '() => { const tab = document.querySelector("charts-tab"); return tab.fill(tab.charts[0].id); }'
+# Chart.js works on the whole array of a chart at each addition to it: `additions` counts them from then on.
+COUNTED = """() => { const push = Array.prototype.push; window.additions = 0;
+    Array.prototype.push = function (...items) { if (this._chartjs) window.additions += 1; return push.apply(this, items); }; }"""
 PLOTTED = '() => Chart.getChart(document.querySelector("charts-tab canvas")).data.datasets[0].data.map((p) => [p.x, p.y])'
 
 
@@ -569,12 +572,14 @@ def test_a_chart_starts_with_the_newest_stored_samples_up_to_a_count_and_says_so
     canvas = charts.locator("canvas")
     note = charts.locator(".chart-history-note")
     send(50010)
+    page.evaluate(COUNTED)
     charts.locator(".chart-span").first.fill("86400")
     charts.locator(".chart-span").first.press("Tab")
     charts.locator(".chart-channel").first.select_option(COUNTER)
     expect(note).to_contain_text("the newest 50,000", timeout=60000)
     plotted = page.evaluate(PLOTTED)
     assert len(plotted) == 50000 and plotted[0] == [(STARTED + 10) * 1000, 10] and plotted[-1][1] == 50009, (len(plotted), plotted[0], plotted[-1])
+    assert page.evaluate("additions") == 5
     # Without `History` the chart has nothing to say of them.
     charts.locator(".chart-history").first.uncheck()
     expect(note).to_have_count(0)
@@ -610,3 +615,17 @@ def test_a_chart_of_a_gds_that_does_not_say_where_it_is_says_so_and_plots_the_sa
     expect(canvas).to_have_attribute("data-points", "0")
     send(2)
     wait_for("the samples that arrived in the chart", lambda: points(canvas) == 2)
+
+
+def test_a_chart_widget_starts_with_the_newest_stored_samples_up_to_a_count_and_says_so(stored):
+    """Here and not in test_dashboard.py: the widget is of the file of Charts, and this GDS has the samples."""
+    gds, page, send = stored
+    send(50010)
+    page.evaluate(COUNTED)
+    show(page, "dashboard")
+    definition = json.dumps({"widgets": [{"type": "chart", "channel": COUNTER, "window": 86400}]})
+    page.locator("#dashboard-file").set_input_files({"name": "counter.json", "mimeType": "application/json", "buffer": definition.encode()})
+    expect(page.locator("gk-widget-chart .note")).to_contain_text("the newest 50,000", timeout=60000)
+    assert page.evaluate('() => document.querySelector("gk-widget-chart").draw()') is None
+    expect(page.locator("gk-widget-chart canvas")).to_have_attribute("data-points", "50000")
+    assert page.evaluate("additions") == 5
