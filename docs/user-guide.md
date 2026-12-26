@@ -605,6 +605,39 @@ About the database:
 What a damaged database, a full or frozen disk and a killed GDS leave is in
 [known-limitations.md](known-limitations.md#storage).
 
+### Reading the database with SQL
+
+`gk-run.db` is a SQLite file that any SQLite client reads, for a plot or an analysis of your own. Each record
+is a row of the table `records`: `seq`, `run`, `ground_time` (microseconds since 1970, UTC), `kind`, `id`,
+`flight_seconds`, `flight_microseconds`, and `body`, the body of the [record](api.md#records) as JSON text. This
+plots one channel of the last run against flight time, with `python3 plot.py <gk-run.db> <channel>`:
+
+```python
+import sqlite3
+import sys
+
+import matplotlib.pyplot as plt
+
+QUERY = """
+SELECT flight_seconds + flight_microseconds / 1e6, json_extract(body, '$.value')
+FROM records
+WHERE kind = 'fprime.channel' AND run = (SELECT max(run) FROM runs)
+  AND id = (SELECT id FROM records WHERE kind = 'fprime.channel' AND json_extract(body, '$.name') = ? LIMIT 1)
+ORDER BY seq
+"""
+database = sqlite3.connect(f"file:{sys.argv[1]}?mode=ro", uri=True)
+times, values = zip(*database.execute(QUERY, (sys.argv[2],)))
+plt.plot(times, values)
+plt.show()
+```
+
+- Open the file read-only (`mode=ro`), with its `gk-run.db-wal` beside it when there is one: a program that
+  writes to the file or compacts it during a run ends storage for that run
+  ([known-limitations.md](known-limitations.md#storage)).
+- On macOS no other process reads the database of a running GDS: read it once the GDS has stopped.
+- The tables are those of this version and may change with another. `GET /api/v1/records` and
+  `fprime-gk channels --json --history` give the same data and are the stable way to it ([api.md](api.md#records)).
+
 ## Logs and files of a run
 
 With `--logs <directory>` (default `logs`) every run has its own directory, `<logs>/<start time>/`:
