@@ -64,7 +64,7 @@ ZeroMQ bus.
 | | `fprime-gds` | `fprime-gk` |
 |---|---|---|
 | Test API | `IntegrationTestAPI`, on the standard pipeline, in the test process | `fprime_groundkit.TestApi`, on the HTTP API of a running `fprime-gk`; standard library only |
-| pytest fixture | `fprime_test_api` | `fprime_test_api` (also `groundkit_api`); the predicates are importable under their Python GDS names |
+| pytest fixture | `fprime_test_api` | `groundkit_api`, also named `fprime_test_api`; the predicates are importable under their Python GDS names |
 | Methods | | Same names and arguments, with the differences and the few dropped ones listed in [python-client.md](python-client.md#compared-with-integrationtestapi) |
 | Test log | `.xlsx` (openpyxl) | Text |
 | Files and data products in a test | Read from the disk of the GDS | `await_file_downlink`, `await_data_product` return the content over the API |
@@ -98,7 +98,7 @@ ZeroMQ bus.
 | | `fprime-gds` | `fprime-gk` |
 |---|---|---|
 | History | In memory, for the life of the processes | SQLite, one database per run or one across runs (`--database`); `--storage memory` for none |
-| On disk | `event.log`, `channel.log`, `command.log`, `recv.bin`, `sent.bin` in the log directory | `gk-run.db` (every record), `raw.log`, `app.log` in the run directory; the text logs are made from the records on request |
+| On disk | `event.log`, `channel.log`, `command.log`, `recv.bin`, `sent.bin` in the log directory | `gk-run.db` (every record), `raw.log`, `app.log` in the run directory; the text logs are made from the records, on request during the run and as files when it stops ([text logs](user-guide.md#text-logs)) |
 | After a restart | The text logs remain; the page starts empty | The runs remain and are browsed in the page; `fprime-gk run --replay <database>` serves them without a link |
 | Retention | The log directories are kept | `--storage-sqlite-keep-runs`, at start; no size limit |
 
@@ -120,45 +120,4 @@ ZeroMQ bus.
 | Link address | `0.0.0.0:50000`: every interface | `127.0.0.1:50000`: this machine, unless another address is named; a warning is logged for one that is not local |
 | Host and origin of a request | No check in the Flask application | Checked against `--bind` and `--allow-host` |
 
-Both are tools for a development machine or a trusted laboratory network, not for operations.
-
-### Performance
-
-Not measured. No claim is made either way.
-
-## What fprime-gk has on top
-
-- A database of every record, runs that can be browsed later, and replay without a link.
-- The Data Products tab and the data-product routes of the API.
-- One process and one binary, with the page and every tool inside.
-- A documented HTTP and WebSocket API that the page, the tools and the Python client all use.
-- `fprime-gk tui`, `fprime-gk files`, `fprime-gk check`.
-- Stock features built as plugins, so a project binary can leave out or replace any of them.
-- Local-only defaults for the link, and host and origin checks on the API.
-- Records for what went wrong: discarded bytes, unknown packets, decode errors, plugin faults, storage gaps.
-- Commands, sequences and parameter values that the types refuse are refused before anything is sent.
-
-## What fprime-gds has that fprime-gk does not, or does differently
-
-- A package on PyPI: the wheel of `fprime-gk` is installed by its address. Every change is checked on Linux only.
-- Plugins in Python loaded at start, and the plugins that exist today. `fprime-gk` plugins are Rust, compiled in.
-- `fprime-comm-bridge`, the `tcp-fast` and `udp-fast` adapters, running with no adapter (`none`), the
-  `data_transport` plugins that reach another ground system (YAMCS).
-- The framings `space-packet-space-data-link-asm`, `raw-space-data-link`, `space-packet-splitter` and
-  `tm-frame-aggregator`.
-- `fprime-dp comlog`, which 4.4.0 does not have yet.
-- `settings.ini` and `--root`.
-- XML dashboards and Vue addons; a project renderer for channels.
-- Text logs written as files during the run, and the `.xlsx` test log.
-- The JSON of `fprime-dp decode`, with each value wrapped in its type.
-- A few members of the test API (`data_callback`, `pipeline.client_socket`, `uplink_file(packets=...)`).
-
-## What stays the same for the operator
-
-- The tabs, their names and their order; the page at `http://127.0.0.1:5000`; the flight link on port 50000.
-- The same dictionary (JSON), the same default framing, the same `Ref` out of the box.
-- The names and main options of the tools: `command-send`, `events`, `channels`, `file-uplink`, `send-raw`,
-  `seqgen`, `prm-write`, `prm-decode`, `merge-dictionary`, `dp decode`, `dp validate`.
-- The sequence text format and the binaries written from it; the parameter files.
-- Integration tests: the fixture `fprime_test_api` and its methods.
-- The uplink and downlink of files, with the same packets.
+Both are tools for a development machine or a trusted laboratory network, not for operations. Performance was not compared.
