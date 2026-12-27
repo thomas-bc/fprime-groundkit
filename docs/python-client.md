@@ -13,8 +13,10 @@ From a checkout, without building anything, `PYTHONPATH=<checkout>/python` is en
 | `fprime_groundkit.predicates` | The predicates of the Python GDS, under the same names |
 | `fprime_groundkit.pytest_plugin` | The fixtures `groundkit_api` and `fprime_test_api` |
 
-The package is typed (`py.typed`). Predicates run in the client, on the records it received: the server never
-evaluates code of a test.
+The package is typed (`py.typed`) and the arguments of each method are in its docstring (`help(TestApi)`,
+`help(Client)`); `Client.get` and `Client.post` take a path below `/api/v1`, as `client.get("status")`.
+Predicates run in the client, on the records it received: the server never evaluates code of a test. What a
+test author can trip on is in [known-limitations.md](known-limitations.md#api).
 
 ## A script
 
@@ -81,8 +83,9 @@ during the session, every test after it fails at once with a `ConnectionError` t
 
 Test files written for the Python GDS import `fprime_gds.common.testing_fw.predicates` and
 `fprime_gds.common.utils.event_severity`. With the plugin loaded these names give the modules of `fprime_groundkit`,
-so those files run unchanged. Where the Python GDS is installed too, that takes `-p no:fprime_test_api`
-([below](#with-the-python-gds-in-the-same-environment)).
+so those files import as they are; what the items of a test hold differs in places
+([migrating-from-fprime-gds.md](migrating-from-fprime-gds.md#integration-tests)). Where the Python GDS is
+installed too, that takes `-p no:fprime_test_api` ([below](#with-the-python-gds-in-the-same-environment)).
 
 ## Compared with `IntegrationTestAPI`
 

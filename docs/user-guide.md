@@ -708,10 +708,9 @@ pip install pytest          # the fixture comes with the package: see Installing
 pytest --groundkit-url http://127.0.0.1:5000 --dictionary RefTopologyDictionary.json
 ```
 
-The fixture has the methods of `IntegrationTestAPI` of the Python GDS and is also named `fprime_test_api`, so
-tests written for the Python GDS run unchanged. Where the Python GDS is installed too, `fprime_test_api` is its
-own fixture unless pytest is given `-p no:fprime_test_api`
-([both in one environment](python-client.md#with-the-python-gds-in-the-same-environment)).
+The fixture has the methods of `IntegrationTestAPI` of the Python GDS and is also named `fprime_test_api`: what
+a test written for the Python GDS needs is in
+[migrating-from-fprime-gds.md](migrating-from-fprime-gds.md#integration-tests).
 
 ## An AI agent as operator
 

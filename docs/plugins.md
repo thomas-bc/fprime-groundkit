@@ -186,12 +186,24 @@ impl Encoder for CommandEncoder {
         let name = request["name"].as_str().ok_or_else(|| ValidationError("\"name\" is missing".into()))?;
         let command = dict.encode_command(name, &request["args"]).map_err(|e| ValidationError(e.0))?;
         // ...
+        Ok(Encoded {
+            packet: packet.into(),
+            id: Some(command.opcode),
+            body: kinds::write(&CommandBody {
+                name: name.into(),
+                opcode: command.opcode,
+                args: command.args.into(),
+                ..Default::default()
+            }),
+            meta: Default::default(),
+        })
     }
 }
 ```
 
 It is registered with `reg.add_encoder(REQUEST, Arc::new(|_| Ok(Box::new(CommandEncoder))))`, and a route of
-the plugin sends a request with `ctx.uplink.send_within(REQUEST, &request, client, within)`. A
+the plugin sends a request with `ctx.uplink.send_within(REQUEST, &request, client, within)`: `within` is a
+`Duration`, and the result holds the `seq` of the record of the send. A
 `ValidationError` is the reason of a record with `outcome: rejected`, and nothing is sent.
 
 ## A handler
@@ -567,7 +579,8 @@ one warning in the log that begins with `failed`; the stop does not fail.
 ## Testing a plugin
 
 `groundkit::core::testing` holds the doubles: `FakeGds` is a core running on a scripted link, a length-prefix
-framing and a memory storage, with nothing written to disk (`examples/custom-gds/tests/notes.rs`):
+framing and a memory storage, with nothing written to disk (`examples/custom-gds/tests/notes.rs`). A plugin whose manifest requires a kind
+is started with the plugin that registers it in the same list:
 
 ```rust
 use custom_gds::{NotesPlugin, NOTE};
