@@ -48,7 +48,7 @@ of a machine with 4 cores, after `setup`:
 
 | Level | Run it | Time |
 |---|---|---|
-| `setup` | Once, before anything else: builds `fprime-gk`, the test tools, Chromium and `Ref` (both framings); checks nothing | 2 to 8 min the first time, seconds after |
+| `setup` | Once, before anything else: builds `fprime-gk`, the test tools, Chromium and `Ref` (both framings, and with CFDP); checks nothing | 2 to 8 min the first time, seconds after |
 | `fast` | For every change: format, clippy, licences, Rust tests, the tests that need no flight software, the documents against the code | 3 to 4 min |
 | `ref` | When the change is seen with flight software or in the page (a plugin, the link, a tab, a subcommand that reads records) | 5 min |
 | `compare` | When bytes on the link or the output of a tool the Python GDS also has change; it installs the Python GDS | Longest; the workflow runs it each night |

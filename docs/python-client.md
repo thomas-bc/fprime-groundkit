@@ -77,7 +77,7 @@ pytest --groundkit-url http://127.0.0.1:5000 --dictionary <dictionary.json> --de
 
 `uplink_sequence` runs `fprime-gk seqgen`: `fprime-gk` must be on the path, or `$FPRIME_GK` name the binary.
 
-The fixture is one `TestApi` for the whole pytest session. When the GDS is started again with a new database
+The fixture is one `TestApi` for the whole pytest session; its histories are emptied at the start of each test case. When the GDS is started again with a new database
 during the session, every test after it fails at once with a `ConnectionError` that says so
 ([Records as they come](#records-as-they-come)): run pytest again.
 
@@ -146,7 +146,7 @@ with its text (`Ref.cmdSeq.CS_RUN failed: Opcode 0x10006000 completed with error
 
 | Method | Does |
 | --- | --- |
-| `await_file_downlink(name, timeout)` | Waits for the downlink of a file to finish and returns its content, so the test need not share a disk with the GDS. A second call for the same name in a test case waits for a second downlink |
+| `await_file_downlink(name, timeout)` | Waits for the downlink of a file (started by a command of the flight software, `FileHandling.fileDownlink.SendFile <source> <destination>` in `Ref`) to finish and returns its content, so the test need not share a disk with the GDS. A second call for the same name in a test case waits for a second downlink |
 | `await_data_product(name, timeout)` | Waits for the GDS to index a data product file and returns it decoded. A second call for the same name in a test case waits for the file to be indexed again; without a name, for a product no call returned yet |
 | `Client.downlinks`, `download`, `data_products`, `data_product` | The file and data-product routes |
 

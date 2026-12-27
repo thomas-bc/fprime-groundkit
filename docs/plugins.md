@@ -574,7 +574,7 @@ the configured `--bind`, `block_on` runs the request, and `Client::dictionary` r
 that ends: `run` takes `Stopped` (the log directory of the run, its storage to read, its `RunInfo`) and
 returns its work. The core calls it when the GDS stops in order, once the last record is stored and before
 the storage closes; never for a GDS that is read-only or has no log directory, and never when the GDS is
-killed. All the registered functions together have the time the plugin tasks left of their 2 s, 1 s at most,
+killed. All the registered functions together have the time the plugin tasks left of their 2 s, 0.8 s at most,
 and run one after the other in the order of registration. When the time is up the future is dropped: what
 it must not leave (a file half written) is removed in a `Drop`. An error, a panic or the time being up is
 one warning in the log that begins with `failed`; the stop does not fail.

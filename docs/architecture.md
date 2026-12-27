@@ -126,7 +126,7 @@ The record is the only data model shared by plugins, storage, the API, the page 
 
 The set of kinds is open. Storage, the record API, the stream and the Python client handle any kind without
 knowing it. A `KindSpec` names the body fields a client may filter on and the fields a text search reads; a
-transient kind (file data packets) is delivered to handlers only and never stored. Nothing is deleted or
+transient kind (file data packets) is delivered and never stored. Nothing is deleted or
 overwritten, and no plugin has its own table.
 
 ## The pipeline

@@ -76,7 +76,7 @@ Run the test and see it fail for the reason of the report before changing the co
 
 ## Other builds of Ref
 
-`scripts/check.sh setup` builds `Ref` of what `scripts/fprime.rev` names (the branch `devel` of F Prime), once per framing:
-`target/ref-ccsds` and `target/ref`. For another revision: `FPRIME=<checkout> scripts/check.sh setup`, where
+`scripts/check.sh setup` builds `Ref` of what `scripts/fprime.rev` names (the branch `devel` of F Prime), once per framing, and once with CFDP:
+`target/ref-ccsds`, `target/ref` and `target/ref-cfdp`. For another revision: `FPRIME=<checkout> scripts/check.sh setup`, where
 the checkout has its Python environment in `fprime-venv` (`scripts/fprime.sh` makes one). For a deployment
 that is not `Ref`, start it by hand: `target/debug/fprime-gk run --deployment <build-artifacts/Linux/Name>`.
