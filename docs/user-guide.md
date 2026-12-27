@@ -1,11 +1,21 @@
 # User guide
 
-`fprime-gk` is one program. `fprime-gk run` is the GDS: it holds the link to the flight software, stores what it
-receives, and serves a web page and an HTTP API. The other subcommands are tools: some talk to a running GDS,
-some work on files alone. `fprime-gk --help` and `fprime-gk <subcommand> --help` list every option.
+`fprime-gk` is one program. `fprime-gk run` holds the link to the flight software, stores what it receives, and
+serves a web page and an HTTP API. The other subcommands are tools: some talk to a running `fprime-gk run`,
+some work on files alone. `fprime-gk --help` and `fprime-gk <subcommand> --help` list every option. The flight
+software is F Prime v4.4.0 or newer ([known limitations](known-limitations.md#running)).
 
-Coming from the Python `fprime-gds`: [comparison.md](comparison.md) says what is the same, what differs and
-what is missing; [migrating-from-fprime-gds.md](migrating-from-fprime-gds.md) maps each option and tool.
+Four words are used throughout:
+
+- **GDS**: a running `fprime-gk run`.
+- **Record**: one thing the GDS received, sent or noted (an event, a channel sample, a command, a problem),
+  with a kind and a sequence number. Everything stored and everything the page and the API show is a record.
+- **Run**: what one start of the GDS stored, from start to stop. A **run directory** holds its files.
+- **Page**: the web page the GDS serves.
+
+To start with `Ref`, follow the quick start of the [README](../README.md#quick-start-with-ref). Coming from
+the Python `fprime-gds`: [comparison.md](comparison.md) says what is the same and what is missing;
+[migrating-from-fprime-gds.md](migrating-from-fprime-gds.md) maps each option and tool.
 
 ## Installing
 
@@ -13,8 +23,7 @@ what is missing; [migrating-from-fprime-gds.md](migrating-from-fprime-gds.md) ma
 
 A [release](https://github.com/thomas-bc/fprime-groundkit/releases) has one wheel per platform, with `fprime-gk`, the
 Python client and the pytest fixture. It needs Python 3.12 or newer, and glibc 2.17 or newer on Linux, macOS 11 or
-newer on a Mac. Install the one of your platform by its address, in a virtual environment. The address answers
-404 while the page of the releases does not list that version: install [from source](#from-source) then.
+newer on a Mac. Install the one of your platform by its address, in a virtual environment:
 
 ```sh
 pip install https://github.com/thomas-bc/fprime-groundkit/releases/download/v0.1.0/fprime_groundkit-0.1.0-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.whl
@@ -83,7 +92,8 @@ option to give. `settings.ini` is not read: a project that installs elsewhere th
 | `--storage <name>` | `sqlite` (default) or `memory` |
 | `--logs <directory>` | Where the run directories go (default `logs`) |
 | `--database <file>` | One database kept across runs, instead of one per run directory |
-| `--replay <database>` | Serve the runs of a database, without a link |
+| `--replay <database>` | Serve the runs of a database, without a link and without writing to it ([replay](#storage-runs-and-replay)) |
+| `--read-only` | The same for the database `--database` or `--logs` names: nothing is written, the link is not started |
 | `--config <file>` | Configuration file (default `fprime-gk.toml` when present); given twice, the last one is read |
 
 `fprime-gk check` takes the same options, except `--open` and `--replay`. It prints what would start (dictionary,
@@ -685,12 +695,12 @@ only when it is finished: no packet is missing and the checksum agrees. What is 
 
 Everything the page does goes through the HTTP and WebSocket API ([api.md](api.md)). `fprime_groundkit` is that
 API in Python, with the standard library alone ([python-client.md](python-client.md)); it talks to a GDS that
-is already running. Integration tests take the fixture `fprime_test_api`, as with the Python GDS:
+is already running. Integration tests take the fixture `groundkit_api`:
 
 ```python
-def test_noop(fprime_test_api):
-    fprime_test_api.send_and_assert_command("CdhCore.cmdDisp.CMD_NO_OP", max_delay=5)
-    fprime_test_api.assert_event("CdhCore.cmdDisp.NoOpReceived", timeout=5)
+def test_noop(groundkit_api):
+    groundkit_api.send_and_assert_command("CdhCore.cmdDisp.CMD_NO_OP", max_delay=5)
+    groundkit_api.assert_event("CdhCore.cmdDisp.NoOpReceived", timeout=5)
 ```
 
 ```sh
@@ -698,8 +708,10 @@ pip install pytest          # the fixture comes with the package: see Installing
 pytest --groundkit-url http://127.0.0.1:5000 --dictionary RefTopologyDictionary.json
 ```
 
-Where the Python GDS is installed too, add `-p no:fprime_test_api`: without it the fixture is the one of the
-Python GDS ([both in one environment](python-client.md#with-the-python-gds-in-the-same-environment)).
+The fixture has the methods of `IntegrationTestAPI` of the Python GDS and is also named `fprime_test_api`, so
+tests written for the Python GDS run unchanged. Where the Python GDS is installed too, `fprime_test_api` is its
+own fixture unless pytest is given `-p no:fprime_test_api`
+([both in one environment](python-client.md#with-the-python-gds-in-the-same-environment)).
 
 ## An AI agent as operator
 
@@ -726,3 +738,18 @@ time. The binary has the command line of `fprime-gk`, with the options and subco
 written, following [`examples/custom-gds`](../examples/custom-gds), a complete project. Without a build, a
 stock plugin is left out with `disabled_plugins` and the tabs are ordered with `[tab_order]` of the
 configuration file.
+
+## Troubleshooting
+
+`fprime-gk check` with the options of `run` prints what would start. `GET /api/v1/status` has the state of the
+link, its last error, the counters and the warnings; the Advanced tab shows the same.
+
+| What is seen | Cause |
+|---|---|
+| `another program holds this port` at start | Often a GDS that is still running: stop it, or give `--bind` (page and API) or `--comm-tcp-address` (link) another address |
+| `no GDS answers at http://127.0.0.1:5000/api/v1` | No `fprime-gk run` at that address: start one, or give the subcommand `--url` |
+| Link `disconnected`; a command answers `503 Service Unavailable: link down` | No flight software is connected. With `--deployment` or `--app`, read `app.log` of the run directory. With neither, the GDS started none: start it by hand ([the flight application](#the-flight-application)). Link error `Connection refused` under `--comm tcp-client`: this flight software connects and does not listen, drop the option |
+| Link `connected`, no event or channel arrives | `bytes_discarded` grows, or `bytes_received` grows and `packets_received` does not: wrong `--framing`. The record kind `gk.decode_error` grows: the dictionary is not the one of this flight software; the Advanced tab gives the reason of each |
+| An uplinked file stays `queued` | The uplink queue pauses when the link drops and stays paused when it is back: resume it on the Uplink tab or with `fprime-gk files resume` |
+| `<name> is not a known command` | Not a full name of the dictionary: `fprime-gk commands` lists them |
+| `--<option> is an option of fprime-gk run` | That subcommand talks to a running GDS and cannot honour it: drop the option |
