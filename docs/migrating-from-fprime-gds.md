@@ -145,8 +145,8 @@ Output that differs:
 The same tabs: Commanding, Events, Channels, Uplink, Downlink, Sequences, Dictionaries, Logs, Charts,
 Dashboard, Advanced. What differs:
 
-- Records are stored: a page that is loaded again, or a second window, shows the whole history. Nothing is
-  polled: records arrive on a WebSocket.
+- Records are stored: a page that is loaded again, or a second window, shows the whole history. Records
+  arrive on a WebSocket.
 - A run selector shows any stored run, read only.
 - One table component on every tab: filter, sort, pages, column choice, CSV export.
 - A command the GDS refuses has a history row with the outcome `rejected` and the reason.

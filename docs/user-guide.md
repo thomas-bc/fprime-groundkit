@@ -171,8 +171,8 @@ of those it has.
 
 The framing profile must be the one of the flight software. The stock `Ref` uses CCSDS, the default. The
 frame sizes and identifiers are options: `--framing-ccsds-scid`, `--framing-ccsds-vcid`,
-`--framing-ccsds-frame-size`, `--framing-fprime-flight-frame-size`; the defaults of the first and the third
-are read from the dictionary (`ComCfg.SpacecraftId`, `ComCfg.TmFrameFixedSize`). A CCSDS value that no frame
+`--framing-ccsds-frame-size`, `--framing-fprime-flight-frame-size`; the defaults of all but the second
+are read from the dictionary (`ComCfg.SpacecraftId`, `ComCfg.TmFrameFixedSize`, `ComFprimeConfig.BuffMgr.frameAccumulatorSize`). A CCSDS value that no frame
 can have is refused at start: a spacecraft identifier above 1023, a virtual channel above 7, a TM frame above
 65,535 bytes.
 
@@ -354,8 +354,7 @@ queue cannot tell is in [known limitations](known-limitations.md#uplink-queue).
 | `fprime-gk merge-dictionary <first> <second>` | Merge two dictionaries into one. |
 | `fprime-gk export-logs --database <gk-run.db>` | Write `event.log`, `channel.log` and `command.log` of a stored run: [Text logs](#text-logs). |
 
-Those that need the dictionary take `--dictionary` (`-d` for `prm-write`, `prm-decode` and `dp`, as in the
-Python tools).
+Those that need the dictionary take `--dictionary`, `-d`.
 
 A sequence, built on the ground, uplinked and run by `Ref` (`CS_RUN` reads the file where the flight software
 runs, so the destination is a path it can write):
@@ -404,7 +403,7 @@ when that file exists, and replaces nothing. The size `seqgen` prints (`Sequence
 the records, as `fprime-seqgen` prints it: the file is 15 bytes longer, with its header and its checksum.
 
 Two dictionaries into one (`--name`, `--prefix`, `--prefer-primary`, `--no-namespace` and `--namespace-all`
-decide the names; `--help` lists them):
+decide the names, `--permissive` takes two versions; `--help` lists them):
 
 ```sh
 fprime-gk merge-dictionary First.json Second.json --output Merged.json
