@@ -28,7 +28,7 @@ scripts/check.sh fast ref   # before pushing
 scripts/check.sh compare    # the comparison with the Python GDS
 ```
 
-[tests/README.md](tests/README.md) says what each level runs and needs, and what a test is given. In short:
+[AGENTS.md](AGENTS.md#checks) says what each level runs and when; [tests/README.md](tests/README.md) what a test is given.
 `fast` needs the Rust toolchain, Python 3.12 or newer, `cargo-deny` and `cargo-about`, and fetches the Chromium of Playwright
 for the tests of the page that need no flight software; `ref` and
 `compare` build the `Ref` deployment of F Prime, which they fetch into `target/fprime` unless
