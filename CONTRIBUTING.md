@@ -82,12 +82,7 @@ plugin depends on no other plugin) and `scripts/check-docs.py`: each Rust block 
 each JavaScript block an excerpt of the `.js` file its first line names, with `// ...` where lines are left
 out. Change the example and the guide together.
 
-One test file alone, once `scripts/check.sh fast` has run (a test against `Ref` needs `scripts/check.sh ref`
-to have run):
-
-```
-target/test-venv/bin/pytest -c tests/pytest.ini tests/cli/test_options.py
-```
+One test alone, and where its output is: [AGENTS.md](AGENTS.md#checks).
 
 ## Tests
 

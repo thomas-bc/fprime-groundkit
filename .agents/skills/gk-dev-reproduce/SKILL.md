@@ -11,6 +11,7 @@ Run from the root of the repository. `scripts/check.sh setup` must have run once
 ## 1. Start what the report used
 
 ```sh
+rm -f target/dev/gds/gds.json                                 # the one of a start before
 target/test-venv/bin/python scripts/dev-gds.py > target/dev-gds.out 2>&1 &
 until [ -f target/dev/gds/gds.json ]; do sleep 0.2; done      # written once telemetry arrives
 URL=$(sed -n 's/.*"url": "\(.*\)".*/\1/p' target/dev/gds/gds.json)
@@ -68,7 +69,7 @@ Put it at the lowest level that shows the bug (the table of `CONTRIBUTING.md`, s
   ```
 
   One test: `target/test-venv/bin/pytest -c tests/pytest.ini tests/<area>/test_<file>.py -k <words of its name>`.
-  Its output is in `target/check/tests/<area>/test_<file>/<test>/` (`fprime-gk.log`, `ref.log`, `logs/`).
+  Its output is under `target/check/tests/<area>/test_<file>/` (`fprime-gk.log`, `ref.log`, `logs/`).
 
 Run the test and see it fail for the reason of the report before changing the code. Wait for a condition
 (`wait_for` of `tests/lib/process.py`), never for a duration; take ports from `free_port`.

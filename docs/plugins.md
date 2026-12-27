@@ -227,6 +227,10 @@ impl Handler for FaultyHandler {
 }
 ```
 
+The loop above does not end when the GDS stops: the stop waits 2 s for it, aborts it, and then has no time
+to write the text logs. A handler that is kept ends on `ctx.shutdown.cancelled()` too, with `tokio::select!`
+over it and `records.next()`, as `plugins/data-products/src/index.rs` does.
+
 `Context` is what a plugin works with: `dictionary`, `records` (publish, query, latest), `uplink` (send a
 request or a packet), `status` (the state and counters of the plugin, and `link()`, the `LinkState` of the flight link), `config` (its options), `run_dir` (the
 log directory of the run: write files under it), `stored_dir` (of a GDS started with `--replay` or `--read-only`, the directory of the database it serves: read there, never write) and `shutdown`. On such a GDS `ctx.uplink.read_only()` is true and every send is refused with `SendError::ReadOnly`. To send, a handler calls
