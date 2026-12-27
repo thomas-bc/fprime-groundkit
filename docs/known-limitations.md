@@ -1,7 +1,8 @@
 # Known limitations
 
 What `fprime-gk` 0.1.0 does not do. Differences from the Python GDS that are deliberate are in
-[migrating-from-fprime-gds.md](migrating-from-fprime-gds.md).
+[migrating-from-fprime-gds.md](migrating-from-fprime-gds.md). What is missing of each requirement it does not
+meet, or meets in part, is in the status column of [requirements.md](requirements.md).
 
 ## Access
 
@@ -293,11 +294,6 @@ File transfer over CFDP ([user-guide.md](user-guide.md#file-transfer-over-cfdp))
 - Project rules checked before a command is sent.
 - A package on PyPI. A release has wheels for Linux (x86_64, aarch64) and macOS, installed by their address
   ([Installing](user-guide.md#installing)); `pip install fprime-groundkit` finds nothing.
-
-## Requirements not met
-
-The status column of [requirements.md](requirements.md) says, for each requirement 0.1.0 does not meet or meets
-in part, what is missing.
 
 ## Checks
 

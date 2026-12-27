@@ -103,7 +103,7 @@ platform and attaches them with `SHA256SUMS` to a new GitHub release. Nothing go
 3. Tag that commit: `git tag v<version> <commit>`, then `git push origin v<version>`. A tag that is not the version of
    `Cargo.toml` is refused before anything is built.
 4. See the run pass, then install from the release once with the line of the
-   [user guide](user-guide.md#installing). When a job fails for a reason outside the code, run it again; nothing is
+   [user guide](user-guide.md#installing). At the first release, remove its "404 until the release is published". When a job fails for a reason outside the code, run it again; nothing is
    released before the last one.
 
 Users pin the hashes of the wheels: never replace a file of a release or move a tag, make a new version instead.

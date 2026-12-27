@@ -238,6 +238,9 @@ The shell (`crates/groundkit-shell/ui/shell.js`) sets the property `gk` of every
 | `gk.settings` | Values kept by the browser across reloads; `set` answers whether the value was kept (not in private mode, nor when the browser has no room left) |
 | `gk.tabs`, `gk.version` | The tabs registered; the answer of `/api/v1/version` |
 
+Before the page reloads itself on a new live run, it sends the event `gk-reload` to `window`: a tab keeps
+there what was being written.
+
 The shared table (`<gk-table>`), the style variables of both themes and the Dashboard widgets are described
 where a tab is written: [plugins.md](plugins.md#a-tab), [dashboard.md](dashboard.md).
 

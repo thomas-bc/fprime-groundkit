@@ -23,7 +23,8 @@ the Python `fprime-gds`: [comparison.md](comparison.md) says what is the same an
 
 A [release](https://github.com/thomas-bc/fprime-groundkit/releases) has one wheel per platform, with `fprime-gk`, the
 Python client and the pytest fixture. It needs Python 3.12 or newer, and glibc 2.17 or newer on Linux, macOS 11 or
-newer on a Mac. Install the one of your platform by its address, in a virtual environment:
+newer on a Mac. Install the one of your platform by its address, in a virtual environment (404 until the release is
+published: [build from source](#from-source)):
 
 ```sh
 pip install https://github.com/thomas-bc/fprime-groundkit/releases/download/v0.1.0/fprime_groundkit-0.1.0-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.whl
