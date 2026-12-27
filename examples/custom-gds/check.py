@@ -168,6 +168,28 @@ finally:
     except subprocess.TimeoutExpired:
         gds.kill()
 
+# The handler of the example ends when the GDS stops: the stop does not wait for it, and writes the text logs.
+http, link = free_port(), free_port()
+api = f"http://127.0.0.1:{http}"
+with open(f"{OUT}/stop.log", "w") as log:
+    gds = subprocess.Popen(
+        [f"{BIN}/custom-gds", "run", "--dictionary", DICTIONARY, "--framing", "station-fprime",
+         "--logs", f"{OUT}/stop-logs", "--bind", f"127.0.0.1:{http}", "--comm-tcp-address", f"127.0.0.1:{link}"],
+        stderr=log,
+    )
+    try:
+        wait_for("the GDS", lambda: get("/api/v1/status"))
+        assert call("/api/v1/notes", {"text": "before the stop"})[0] == 200
+        wait_for("the note", lambda: "before the stop" in get("/api/v1/notes"))
+        gds.terminate()
+        assert gds.wait(timeout=10) == 0
+    finally:
+        gds.kill()
+stop_log = pathlib.Path(f"{OUT}/stop.log").read_text()
+assert "still running" not in stop_log and "are not written" not in stop_log, stop_log
+assert list(pathlib.Path(f"{OUT}/stop-logs").glob("*/event.log")), stop_log
+step("stop with the handler of the example running: no task aborted, the text logs written")
+
 # LNK-14: plugin code that blocks for ever does not keep the GDS from ending within 5 s of the signal,
 # nor the flight application from being stopped. The application here is a script that records its
 # process and waits.

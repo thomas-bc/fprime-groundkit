@@ -219,18 +219,22 @@ impl Handler for FaultyHandler {
         Filter { kinds: vec![NOTE.into()] }
     }
 
-    async fn run(self: Box<Self>, _: Context, mut records: RecordStream) -> Result<()> {
-        while let Some(record) = records.next().await {
-            assert!(record.body["text"] != "panic", "a note said panic");
+    async fn run(self: Box<Self>, mut ctx: Context, mut records: RecordStream) -> Result<()> {
+        loop {
+            tokio::select! {
+                _ = ctx.shutdown.cancelled() => return Ok(()),
+                record = records.next() => match record {
+                    Some(record) => assert!(record.body["text"] != "panic", "a note said panic"),
+                    None => return Ok(()),
+                },
+            }
         }
-        Ok(())
     }
 }
 ```
 
-The loop above does not end when the GDS stops: the stop waits 2 s for it, aborts it, and then has no time
-to write the text logs. A handler that is kept ends on `ctx.shutdown.cancelled()` too, with `tokio::select!`
-over it and `records.next()`, as `plugins/data-products/src/index.rs` does (its `run` takes `mut ctx`).
+A handler must end when `ctx.shutdown.cancelled()` completes: the stop waits 2 s for one that does not,
+aborts it, and then has no time to write the text logs.
 
 `Context` is what a plugin works with: `dictionary`, `records` (publish, query, latest), `uplink` (send a
 request or a packet), `status` (the state and counters of the plugin, and `link()`, the `LinkState` of the flight link), `config` (its options), `run_dir` (the
