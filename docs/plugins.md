@@ -238,7 +238,7 @@ aborts it, and then has no time to write the text logs.
 
 `Context` is what a plugin works with: `dictionary`, `records` (publish, query, latest), `uplink` (send a
 request or a packet), `status` (the state and counters of the plugin, and `link()`, the `LinkState` of the flight link), `config` (its options), `run_dir` (the
-log directory of the run: write files under it), `stored_dir` (of a GDS started with `--replay` or `--read-only`, the directory of the database it serves: read there, never write) and `shutdown`. On such a GDS `ctx.uplink.read_only()` is true and every send is refused with `SendError::ReadOnly`. To send, a handler calls
+run directory: write files under it), `stored_dir` (of a GDS started with `--replay` or `--read-only`, the directory of the database it serves: read there, never write) and `shutdown`. On such a GDS `ctx.uplink.read_only()` is true and every send is refused with `SendError::ReadOnly`. To send, a handler calls
 `ctx.uplink.send_packet(&packet, &PacketMeta::default(), "my-plugin", true).await`: the encoded packet, the
 metadata for the framing layers, the name recorded as the client, and whether the bytes are kept in the `raw.sent`
 record. It gives the sequence number of that record or a `SendError`, which `?` does not turn into the `Error` of
@@ -575,9 +575,9 @@ the configured `--bind`, `block_on` runs the request, and `Client::dictionary` r
 ## After the stop
 
 `reg.add_after_stop(AfterStop { failed, run })` gives the core what the plugin does with the records of a run
-that ends: `run` takes `Stopped` (the log directory of the run, its storage to read, its `RunInfo`) and
+that ends: `run` takes `Stopped` (the run directory, its storage to read, its `RunInfo`) and
 returns its work. The core calls it when the GDS stops in order, once the last record is stored and before
-the storage closes; never for a GDS that is read-only or has no log directory, and never when the GDS is
+the storage closes; never for a GDS that is read-only or has no run directory, and never when the GDS is
 killed. All the registered functions together have the time the plugin tasks left of their 2 s, 0.8 s at most,
 and run one after the other in the order of registration. When the time is up the future is dropped: what
 it must not leave (a file half written) is removed in a `Drop`. An error, a panic or the time being up is

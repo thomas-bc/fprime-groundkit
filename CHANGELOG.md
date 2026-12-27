@@ -22,7 +22,7 @@ First version. What it contains, with the document that describes each part; wha
 
 ### Page
 
-- Tabs Commanding, Events, Channels, Uplink, Downlink, Sequences, Dictionaries, Charts, Logs, Dashboard,
+- Tabs Commanding, Events, Channels, Uplink, Downlink, Dictionaries, Charts, Logs, Sequences, Dashboard,
   Advanced and Data Products, with a selector of stored runs ([the page](docs/user-guide.md#the-page),
   [dashboard](docs/dashboard.md)).
 

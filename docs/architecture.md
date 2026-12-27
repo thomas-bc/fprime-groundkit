@@ -87,7 +87,7 @@ is allowed, since it is not in what a project builds.
 | Handler | many | registration | `files` (uplink queue, downlink), `data-products` (index) |
 | Storage | one | `--storage` | `storage-sqlite` (`sqlite`), `storage-memory` (`memory`) |
 | Routes | many, one prefix each | registration | `events`, `channels`, `commands`, `files`, `sequences`, `data-products`, `logs` |
-| Tab | many, one identifier each | registration | Commanding, Events, Channels, Uplink, Downlink, Sequences, Dictionaries, Logs, Charts, Dashboard, Advanced, Data Products |
+| Tab | many, one identifier each | registration | Commanding, Events, Channels, Uplink, Downlink, Dictionaries, Charts, Logs, Sequences, Dashboard, Advanced, Data Products |
 | Subcommand | many, one name each | registration | `online`, `tui`, `files`, `sequences`, `params`, `dictionary-tab`, `data-products`, `logs` (`export-logs`) |
 | After stop | many, in the order of registration | registration | `logs` (the text logs of a run that ends) |
 

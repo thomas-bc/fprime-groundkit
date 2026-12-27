@@ -61,7 +61,7 @@ Stopping, and the flight application:
   for `Ref`) stays. While a large database is opened ([Storage](#storage)) the application runs and nothing
   reads the link: what it sends waits in the connection and is read once storage is open.
 - A flight application started by the GDS writes its `app.log` in the run directory: when the file system of
-  the log directory takes no write, the application stalls on that file as any program would (`Ref` then
+  the run directory takes no write, the application stalls on that file as any program would (`Ref` then
   aborts). The GDS goes on, without a flight side.
 
 Plugins:
@@ -160,7 +160,7 @@ Plugins:
   file starts while the flight software may still hold the failed one open.
 - With the files protocol the deployment does not speak (`--files-protocol`), the one warning at start is all
   that names the cause: an uplink ends `sent` (`uplink unconfirmed`), and a downlink is not listed.
-- The source in the start packet of a file uplink is the path of the copy the GDS made under its logs
+- The source in the start packet of a file uplink is the path of the copy the GDS made under its run
   directory (`<store>/fprime-uplink/<name>` with `store`): a path of the GDS host, which shares the 255 bytes.
 
 ## Storage
@@ -216,7 +216,7 @@ Files beside the database:
   file system that takes no call.
 - `raw.log` is not rotated and has no size limit: it grows with the bytes of the link for as long as the run
   lasts (7.4 MB an hour with `Ref` at its default rates). It is written by a thread of its own, from a queue
-  of at most 16 MiB of lines (about 8 MB of link bytes). While the file system of the log directory takes no
+  of at most 16 MiB of lines (about 8 MB of link bytes). While the file system of the run directory takes no
   write, the lines beyond that are not written: only the log says so, not the status (`raw log not written`
   with their number, at most every 10 seconds, then `raw log written again`). At a stop the GDS waits at most
   2 s for the lines still queued; a GDS that is killed does not write them. A process whose thread is held

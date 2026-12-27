@@ -142,7 +142,7 @@ Output that differs:
 
 ## The page
 
-The same tabs: Commanding, Events, Channels, Uplink, Downlink, Sequences, Dictionaries, Logs, Charts,
+The same tabs: Commanding, Events, Channels, Uplink, Downlink, Dictionaries, Charts, Logs, Sequences,
 Dashboard, Advanced. What differs:
 
 - Records are stored: a page that is loaded again, or a second window, shows the whole history. Records
