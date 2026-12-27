@@ -207,8 +207,7 @@ also one of an earlier flight time, as the Python GDS does. The counts and the s
 [plugins.md](plugins.md). A project that only needs another framing or another adapter writes that one plugin
 and keeps the rest.
 
-`fprime-gk` does not read the `fprime-gds.yml` of a deployment: its options go in `fprime-gk.toml`
-([user-guide.md](user-guide.md#the-configuration-file)). What a project has there, or as a Python plugin, becomes:
+What a project has in `fprime-gds.yml`, or as a Python plugin, becomes:
 
 | Python GDS | `fprime-gk` |
 |---|---|

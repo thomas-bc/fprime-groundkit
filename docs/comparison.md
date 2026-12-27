@@ -16,10 +16,8 @@ command packets, file packets, sequence binaries and parameter files of the two 
 | | `fprime-gds` | `fprime-gk` |
 |---|---|---|
 | Install | `pip install fprime-gds` (Python 3.10 or newer, with Flask, pyzmq and 14 more packages) | `pip install` of the wheel of a release, by its address (not on PyPI), or built from source. One binary, no Python at run time |
-| Start | `fprime-gds` | `fprime-gk run --deployment <directory>` |
-| Deployment | `-d`, by default the current directory; reads `settings.ini` with `--root` | `--deployment <directory>`, by default the deployment found under `build-artifacts` from the current directory; no `settings.ini`, no `--root`. Or `--dictionary` and `--app` |
+| Start | `fprime-gds` | `fprime-gk run --deployment <directory>`; each option is in [migrating-from-fprime-gds.md](migrating-from-fprime-gds.md#starting-it) |
 | Processes | Several: the communication process, the web server, the flight application, joined by ZeroMQ (or the threaded TCP server) | One process, and the flight application |
-| Browser | Opened unless `--skip-browser-open` | Opened only with `--open` |
 | Configuration | Command line; `fprime-gds.yml` or `-c`, a YAML file | Command line; `fprime-gk.toml` or `--config`, a TOML file |
 | What would start | none | `fprime-gk check` prints the dictionary, adapter, framing, storage, plugins and their options, tabs and subcommands, and starts nothing |
 | Platforms | Where Python runs (Unix, POSIX); its workflow runs on Linux | Linux and macOS (x86_64, arm64). Every change is checked on Linux; macOS is built and checked in part for a release |
