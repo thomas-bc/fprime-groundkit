@@ -237,7 +237,6 @@ Files beside the database:
 
 ## The page
 
-- In a stored run, Uplink, Downlink, Charts, Logs and Sequences are not available: they work on the live GDS.
 - A chart of Charts, and a `chart` widget of the Dashboard, start with the newest 50,000 stored samples of
   their data window at most, and say so when there were more. The window is of the time the
   GDS received the samples, also when the chart plots by flight time.

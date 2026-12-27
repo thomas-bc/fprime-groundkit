@@ -270,13 +270,3 @@ dependencies are for:
 | Compressed data products | `miniz_oxide` |
 | Streams, in the client | `futures-util` |
 
-## Decisions
-
-- One process, one link. The tools are subcommands; the ones that need a running GDS use its HTTP API.
-- Plugins are composed at compile time. A project builds its own binary from the stock plugins and its own.
-- Records are stored before they are shown, in one append-only table; a start is a run with its own dictionary.
-- The GDS listens on the local machine by default, for the API and for the flight link. There is no access
-  control: any program on the machine can use it, including sending commands.
-- The page is custom elements with Lit and no build step.
-- `CmdSequencer` sequences are compiled in Rust; `FpySequencer` files are uplinked only.
-- When the link drops, the uplink queue pauses and waits for an operator.
