@@ -362,8 +362,7 @@ and ends with its default export, which names that element: the last line of
   the page holds the last `n` records: a follower that starts later receives those first. The header and the
   Events tab read the events so.
 - Call the API with `gk.api.get(path)` and `gk.api.post(path, body, query)`, not `fetch`: they name the
-  live run to the server, so that a page left open across a restart does not act on the new run. `body` is
-  sent as JSON, or as it is when it is a `Blob`, a `File`, an `ArrayBuffer` or a typed array.
+  live run to the server, so that a page left open across a restart does not act on the new run.
 - `order` places the tab; `[tab_order]` in the configuration file overrides it. A name
   of `[tab_order]` must be a tab of the binary that reads the file: a file that orders the tab of a project is
   refused by the stock `fprime-gk`. A `UiBundle` with

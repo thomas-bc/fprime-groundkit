@@ -37,13 +37,13 @@ fprime-util generate
 fprime-util build
 ```
 
-Then start `fprime-gk` on the directory the build made:
+Then, from that directory:
 
 ```
-fprime-gk run --deployment fprime/TestDeploymentsProject/build-artifacts/Linux/Ref --open
+fprime-gk run --open
 ```
 
-This starts `fprime-gk`, starts `Ref`, and opens `http://127.0.0.1:5000` in the browser. The header shows
+This finds the deployment the build made, starts `Ref`, and opens `http://127.0.0.1:5000` in the browser. The header shows
 `Link connected` within a second or two.
 
 To send a command: on the Commanding tab choose `CdhCore.cmdDisp.CMD_NO_OP`, press `Send Command`, and see

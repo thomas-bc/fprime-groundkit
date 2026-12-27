@@ -286,7 +286,7 @@ The tabs are meant to be found out by using them. This section has what the page
 
 ### On a running GDS
 
-These reach the GDS at `--url` (default: the address of `--bind`). The GDS has 30 s to answer a request or to
+These reach the GDS at `--url` (default: `http://127.0.0.1:5000`, or the `--bind` of the configuration file; not found from a running GDS). The GDS has 30 s to answer a request or to
 open a stream of records. They follow no redirect: give `--url` the address of the GDS itself.
 
 | Subcommand | Does |
@@ -748,7 +748,7 @@ link, its last error, the counters and the warnings; the Advanced tab shows the 
 | `another program holds this port` at start | Often a GDS that is still running: stop it, or give `--bind` (page and API) or `--comm-tcp-address` (link) another address |
 | `no GDS answers at http://127.0.0.1:5000/api/v1` | No `fprime-gk run` at that address: start one, or give the subcommand `--url` |
 | Link `disconnected`; a command answers `503 Service Unavailable: link down` | No flight software is connected. With `--deployment` or `--app`, read `app.log` of the run directory. With neither, the GDS started none: start it by hand ([the flight application](#the-flight-application)). Link error `Connection refused` under `--comm tcp-client`: this flight software connects and does not listen, drop the option |
-| Link `connected`, no event or channel arrives | `bytes_discarded` grows, or `bytes_received` grows and `packets_received` does not: wrong `--framing`. The record kind `gk.decode_error` grows: the dictionary is not the one of this flight software; the Advanced tab gives the reason of each |
+| Link `connected`, no event or channel arrives | `bytes_discarded` grows, or `bytes_received` grows with no `packets_received`: wrong `--framing`. The record kind `gk.decode_error` grows: the dictionary is not the one of this flight software; the Advanced tab gives the reason of each |
 | An uplinked file stays `queued` | The uplink queue pauses when the link drops and stays paused when it is back: resume it on the Uplink tab or with `fprime-gk files resume` |
 | `<name> is not a known command` | Not a full name of the dictionary: `fprime-gk commands` lists them |
 | `--<option> is an option of fprime-gk run` | That subcommand talks to a running GDS and cannot honour it: drop the option |

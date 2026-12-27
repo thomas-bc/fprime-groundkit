@@ -270,9 +270,6 @@ dependencies are for:
 | Compressed data products | `miniz_oxide` |
 | Streams, in the client | `futures-util` |
 
-The types of `axum`, `clap`, `serde_json`, `bytes` and `async-trait` appear in the extension-point traits and
-are re-exported by `groundkit-core`; a plugin uses them through it.
-
 ## Decisions
 
 - One process, one link. The tools are subcommands; the ones that need a running GDS use its HTTP API.
