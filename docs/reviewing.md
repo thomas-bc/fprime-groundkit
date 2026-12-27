@@ -22,10 +22,8 @@ as the last one says, so that a change can be tried by hand.
 4. **Try it by hand with `Ref`**: the case of the description, then the cases beside it that the test does
    not have (zero, negative, empty, with and without `--history`, a stored run, a second client at the
    same time, the option together with those it may conflict with). Most defects are found here.
-5. **Compare the texts with the behaviour seen**: `--help`, the user guide, the skill for users, the
-   requirement and its evidence in `docs/requirements.md`, `docs/migrating-from-fprime-gds.md` for a
-   difference from the Python GDS, `CHANGELOG.md` for `/api/v1`, the record JSON, a plugin trait or a
-   public type.
+5. **Compare the texts with the behaviour seen**: the texts step 4 of [Fixing a bug](../AGENTS.md#fixing-a-bug) lists,
+   and `docs/migrating-from-fprime-gds.md` for a difference from the Python GDS.
 
 ## What to judge
 

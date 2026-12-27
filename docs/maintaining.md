@@ -2,7 +2,7 @@
 
 For the person who owns the repository: how a bug gets fixed with a coding agent (GitHub Copilot in the
 cloud is the one described; another agent reads the same files), what to look at in its pull request, and
-what needs a person. What the agent itself follows is [AGENTS.md](../AGENTS.md); nothing here repeats it.
+what needs a person. What the agent itself follows is [AGENTS.md](../AGENTS.md).
 
 ## What the agent is given
 
@@ -43,8 +43,8 @@ matter more when an agent wrote it:
 - **Nothing weakened.** No test removed, skipped, loosened or given a longer timeout; no `#[allow]`, no
   `unsafe`, no fixed sleep or port; no change of `fixtures/`; no change under `.github/workflows` that was
   not asked for; no new dependency without need (`Cargo.toml`, `Cargo.lock` and `THIRD_PARTY_RUST.txt` change together).
-- **Documents.** What a user sees changed: `docs/requirements.md`, the guide that describes it, `--help`,
-  the user skill, and `CHANGELOG.md` for the API, the record JSON and the plugin traits.
+- **Documents.** When what a user sees changed, the texts step 4 of
+  [Fixing a bug](../AGENTS.md#fixing-a-bug) lists changed with it.
 - **Firewall warnings.** A request the firewall refused is reported in the description of the pull request,
   with the address: the work may have gone on without a tool or a build.
 - **One change.** The pull request does what the issue asks and no more.
@@ -91,7 +91,8 @@ platform and attaches them with `SHA256SUMS` to a new GitHub release. Nothing go
    (`cargo update --workspace`), `CHANGELOG.md`, and each line of the documents that writes the version. No check
    reads those: `grep -rn '<old version>' README.md docs` lists them (the install addresses of `README.md` and of
    the user guide, which hold it twice each; the `tag` lines of `docs/plugins.md`; the sentences that say what the
-   version does). The tests take the version from the build, so none names it: `grep -rn '<old version>' crates
+   version does). The release notes the workflow writes are one line, a link to Installing: add the section of `CHANGELOG.md` to the release by hand.
+   The tests take the version from the build, so none names it: `grep -rn '<old version>' crates
    plugins examples python tests` shows what a later change added. A change of `Cargo.toml` builds and runs the four wheels. For the first release the version is
    there already: run the workflow by hand on `main` (Actions, release, Run workflow).
 2. Merge it, with the three levels of `scripts/check.sh` passed on that commit, `compare` included (Actions, check,

@@ -75,7 +75,8 @@ of a machine with 4 cores, after `setup`:
 3. Fix the cause. See that test pass, then the level of the table above.
 4. When what a user sees changes: the requirement and its status in `docs/requirements.md`, the document
    that describes it, the `--help` text, and `.agents/skills/fprime-groundkit/SKILL.md` if it names the behaviour.
-   A change of `/api/v1`, of the record JSON or of a plugin trait adds a line to `CHANGELOG.md`.
+   A change a user or a plugin author can see adds a line to `CHANGELOG.md`
+   ([CONTRIBUTING.md](CONTRIBUTING.md#changelog)).
 5. Open one pull request for the one change, with `.github/pull_request_template.md` filled in: what was
    wrong, the test, the levels that passed. Not a draft once the checks pass.
 

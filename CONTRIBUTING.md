@@ -14,20 +14,8 @@ binary as they are. After changing one, build again and reload the page.
 
 ## Layout
 
-| Path | Holds |
-|---|---|
-| `crates/groundkit-dictionary` | The JSON dictionary, the types, the codec of values |
-| `crates/groundkit-core` | Records, pipeline, link, uplink, status, configuration, the plugin traits, the test doubles, and what several plugins share |
-| `crates/groundkit-shell` | The HTTP server, the core routes, the page shell and its shared table |
-| `crates/groundkit-client` | The client of the HTTP API and of the stream that the command-line tools use |
-| `crates/groundkit` | The binary: the builder, the command line, the launcher |
-| `plugins/*` | One crate per feature; a plugin depends on the crates above, never on another plugin. Its tests alone may use another plugin (`[dev-dependencies]`), as those of `plugins/params` use `groundkit-sequences` to compile the sequence they write |
-| `examples/custom-gds`, `examples/browser-gds` | Project binaries with their own plugins, built and run by the checks |
-| `python/` | `fprime_groundkit`, the Python client and integration-test API; `pyproject.toml` at the root packs it with `fprime-gk` in one wheel |
-| `tests/*` | pytest checks against a running `fprime-gk` |
-| `fixtures/` | Reference inputs and outputs taken from the Python GDS |
-
-[docs/architecture.md](docs/architecture.md) describes how the parts fit.
+[docs/architecture.md](docs/architecture.md#overview) has the table of the crates and directories and describes how
+the parts fit.
 
 ## Checks
 
@@ -152,8 +140,12 @@ design, to discuss before it is written.
   [THIRD_PARTY.md](THIRD_PARTY.md).
 - Documentation: short factual sentences. Every command shown was run; every option named exists.
 
-A change to a trait of `crates/groundkit-core/src/plugin.rs`, to the record JSON or to a route of `/api/v1` changes
-what projects build on: say so in the change, and add a line to [CHANGELOG.md](CHANGELOG.md).
+## Changelog
+
+A change a user or a plugin author can see adds one line to [CHANGELOG.md](CHANGELOG.md), under the version
+it will be released in: a behaviour, an option or a subcommand, a route of `/api/v1`, the record JSON, a trait
+of `crates/groundkit-core/src/plugin.rs`. A change of the last three changes what projects build on: say so in
+the line. A fix of something no release had, and a change nobody outside the repository sees, add none.
 
 ## Fixtures
 

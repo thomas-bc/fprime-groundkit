@@ -67,7 +67,9 @@ A plugin uses `groundkit-core`. `framing-ccsds` also names `groundkit-dictionary
 | `crates/groundkit` | `Gds::builder` and the stock binary: the one place that lists the plugins |
 | `plugins/*` | One crate per feature, holding its backend, routes, tab and subcommands. Omitting the crate removes the feature |
 | `python/fprime_groundkit` | Python client and pytest fixture ([python-client.md](python-client.md)) |
-| `examples/custom-gds` | A project binary: the stock GDS plus project plugins, built and run by the checks |
+| `examples/custom-gds`, `examples/browser-gds` | Project binaries: the stock GDS plus project plugins, built and run by the checks |
+| `tests/*` | pytest checks against a running `fprime-gk` ([tests/README.md](../tests/README.md)) |
+| `fixtures/` | Reference inputs and outputs taken from the Python GDS ([fixtures/README.md](../fixtures/README.md)) |
 
 `scripts/check.sh` reads the manifests and fails when a plugin depends on another plugin. That rule is what
 lets a project leave any plugin out, and it is why a helper that two plugins need lives in `groundkit-core` and
