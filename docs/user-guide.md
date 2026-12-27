@@ -572,7 +572,7 @@ a sequence number.
   `files download` give the files of `files/downlink` beside the database, which are those the run downlinked
   when the database is the `gk-run.db` of a run directory; with `--database` or `--files-directory` in the run,
   give the replay the same `--files-directory`. A GDS can start on the database while it is replayed, and the
-  replay then follows it, on Linux ([known-limitations.md](known-limitations.md#checks)).
+  replay then follows it, on Linux ([known-limitations.md](known-limitations.md#storage)).
 
 About the database:
 
