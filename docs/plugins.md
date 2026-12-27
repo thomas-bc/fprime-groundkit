@@ -165,6 +165,35 @@ the option `apid`.
 - An error, or a panic, becomes a `gk.decode_error` record with the reason and the packet. The link goes on.
 - Put the text to show in the body: an old run is displayed from what was stored.
 
+## An encoder
+
+An encoder checks a request of one kind against the dictionary and returns the packet to send and the body of
+the record published for the send, accepted or not ([architecture.md](architecture.md#sending)). The example
+has none; this is the one of `plugins/commands`:
+
+```rust
+impl Encoder for CommandEncoder {
+    fn request_kind(&self) -> &'static str {
+        REQUEST
+    }
+
+    fn record_kind(&self) -> &'static str {
+        KIND
+    }
+
+    /// Packet: packet type, opcode, arguments in declaration order.
+    fn encode(&self, request: &Value, dict: &Dictionary) -> Result<Encoded, ValidationError> {
+        let name = request["name"].as_str().ok_or_else(|| ValidationError("\"name\" is missing".into()))?;
+        let command = dict.encode_command(name, &request["args"]).map_err(|e| ValidationError(e.0))?;
+        // ...
+    }
+}
+```
+
+It is registered with `reg.add_encoder(REQUEST, Arc::new(|_| Ok(Box::new(CommandEncoder))))`, and a route of
+the plugin sends a request with `ctx.uplink.send_within(REQUEST, &request, client, within)`. A
+`ValidationError` is the reason of a record with `outcome: rejected`, and nothing is sent.
+
 ## A handler
 
 A handler is a task that receives the records of the kinds it names and may publish records or send packets:

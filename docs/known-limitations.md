@@ -75,8 +75,8 @@ Plugins:
   sent (`commands`), not of the adapter or the framing plugin. A panic in a storage while it answers a query
   closes the HTTP connection without an answer and leaves no `gk.plugin_fault` record. The GDS keeps running
   in both cases.
-- [plugins.md](plugins.md) has no section on writing an encoder, and shows a storage that wraps the stock
-  one only: `plugins/commands` and `plugins/storage-sqlite` are the models. What that storage and its test use
+- [plugins.md](plugins.md) shows a storage that wraps the stock one only: `plugins/storage-sqlite` is the
+  model of a whole one. What that storage and its test use
   (`MemoryStorage`, `StorageConfig`, `testing::conformance`) is outside the prelude, so outside what
   "What is stable" promises.
 - On macOS, a process the flight application started that has ended and that its new parent has not waited for
