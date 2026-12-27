@@ -271,7 +271,7 @@ The tabs are meant to be found out by using them. This section has what the page
 
 | Tab | What is not obvious |
 |---|---|
-| Commanding | The history lists every command sent by any client, with its outcome ([what a command returns](#on-a-running-gds)). `Resend` sends the row again, whatever the form holds. The `Command String` takes a command typed as one line, with a `\` before a `"` or a `\` of a text. |
+| Commanding | The history lists every command sent by any client, with what the GDS did with it (`sent`, `rejected` or `failed`); the answer of the flight software is its events ([what a command returns](#on-a-running-gds)). `Resend` sends the row again, whatever the form holds. The `Command String` takes a command typed as one line, with a `\` before a `"` or a `\` of a text. |
 | Channels | `Age` is how long ago the sample was received, by the clock of the GDS; older than a minute it is marked `stale`. With `Show the last sample received` not ticked, a sample with an earlier flight time than the one shown is left out. |
 | Uplink | A file goes to the folder that was typed when it was added. `Seconds between packets` is the pause of the GDS (`--files-cooldown`, 0.05), from 0 to 60. A file whose last packet is sent can no longer be canceled, and is `finished` when the flight software confirms it ([the queue](#on-a-running-gds)). |
 | Downlink | A file that lost packets is failed and listed as `<name>.incomplete` ([Files](#logs-and-files-of-a-run)). |
@@ -630,7 +630,7 @@ plt.show()
 
 ## Logs and files of a run
 
-With `--logs <directory>` (default `logs`) every run has its own directory, `<logs>/<start time>/`:
+With `--logs <directory>` (default `logs`) every run has its own directory, `<logs>/<start time, UTC>/`:
 
 | File | Content |
 |---|---|
