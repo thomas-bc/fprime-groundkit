@@ -92,16 +92,15 @@ is allowed, since it is not in what a project builds.
 | After stop | many, in the order of registration | registration | `logs` (the text logs of a run that ends) |
 
 A plugin can be removed in a project binary (`Gds::builder().with_defaults().without("charts")`) or for one
-configuration (`disabled_plugins` in the configuration file). A plugin names the record kinds and routes it
-cannot work without (`Manifest::requires_kinds`, `requires_routes`); `fprime-gk run` and `fprime-gk check` refuse a set
-in which one is missing.
+configuration (`disabled_plugins` in the configuration file). `fprime-gk run` and `fprime-gk check` refuse a set
+in which a plugin lacks a record kind or a route it requires.
 
 ## What is not a plugin
 
 | Item | Reason |
 |---|---|
 | Registry, record pipeline, uplink service, status, configuration, supervisor | They are what plugins plug into: ordering, storage before broadcast and fault containment must hold for every plugin |
-| Router | A lookup table built at start from the match rules of the decoders. A rule with metadata conditions wins over a packet type alone; two rules that can match the same packet with equal precedence fail the start. A packet no rule matches is recorded. Projects change what goes where by registering decoders |
+| Router | A lookup table built at start from the match rules of the decoders ([precedence](plugins.md#a-decoder)). A packet no rule matches is recorded. Projects change what goes where by registering decoders |
 | Dictionary library | Every decoder, encoder and tool needs the same typed model, and it appears in trait signatures |
 | Server shell | Every route passes through it (body size limit, JSON errors, security headers, containment), and the page host and the stream are needed before any tab exists |
 | `fprime-gk run`, `fprime-gk check`, the launcher of the flight application | They compose and start the plugins |

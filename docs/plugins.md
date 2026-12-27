@@ -161,6 +161,7 @@ the option `apid`.
 - The constants of `PacketType` are the values of F Prime as distributed. A rule that names one takes the
   packets of the value the dictionary gives that type in `ComCfg.Apid`; an encoder writes
   `PacketType::COMMAND.in_dictionary(dict)`.
+- The `packet` a decoder is given starts with the packet type field.
 - A decoder may return several records for one packet; `raw` of each is the bytes of that item.
 - An error, or a panic, becomes a `gk.decode_error` record with the reason and the packet. The link goes on.
 - Put the text to show in the body: an old run is displayed from what was stored.
@@ -229,7 +230,7 @@ impl Handler for FaultyHandler {
 
 The loop above does not end when the GDS stops: the stop waits 2 s for it, aborts it, and then has no time
 to write the text logs. A handler that is kept ends on `ctx.shutdown.cancelled()` too, with `tokio::select!`
-over it and `records.next()`, as `plugins/data-products/src/index.rs` does.
+over it and `records.next()`, as `plugins/data-products/src/index.rs` does (its `run` takes `mut ctx`).
 
 `Context` is what a plugin works with: `dictionary`, `records` (publish, query, latest), `uplink` (send a
 request or a packet), `status` (the state and counters of the plugin, and `link()`, the `LinkState` of the flight link), `config` (its options), `run_dir` (the
