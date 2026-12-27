@@ -89,11 +89,14 @@ platform and attaches them with `SHA256SUMS` to a new GitHub release. Nothing go
 
 1. In a pull request: the version in `Cargo.toml` (`[workspace.package]`, its one place), `Cargo.lock` with it
    (`cargo update --workspace`), `CHANGELOG.md`, and each line of the documents that writes the version. No check
-   reads those: `grep -rn '<old version>' README.md docs` lists them (the install addresses of `README.md` and of
+   reads those: `grep -rn '<old version>' README.md docs` lists them (the install addresses of
    the user guide, which hold it twice each; the `tag` lines of `docs/plugins.md`; the sentences that say what the
-   version does). The release notes the workflow writes are one line, a link to Installing: add the section of `CHANGELOG.md` to the release by hand.
-   The tests take the version from the build, so none names it: `grep -rn '<old version>' crates
-   plugins examples python tests` shows what a later change added. A change of `Cargo.toml` builds and runs the four wheels. For the first release the version is
+   version does). The release notes the workflow writes are one line, a link to Installing: add a link to
+   `CHANGELOG.md` at the tag by hand (its links are relative and break when its text is pasted in a release).
+   The tests take the version from the build: `grep -rn '<old version>' crates
+   plugins examples python tests` shows what a later change added (the two lines of
+   `tests/cli/test_pytest_plugins.py` are made-up metadata and stay). What nothing watches is compared with
+   upstream now ([CONTRIBUTING.md](../CONTRIBUTING.md#checks)). A change of `Cargo.toml` builds and runs the four wheels. For the first release the version is
    there already: run the workflow by hand on `main` (Actions, release, Run workflow).
 2. Merge it, with the three levels of `scripts/check.sh` passed on that commit, `compare` included (Actions, check,
    Run workflow).
@@ -130,4 +133,4 @@ accepts, and no token is stored: PyPI trusts the workflow itself.
        - uses: pypa/gh-action-pypi-publish@<commit>
    ```
 
-4. Replace the addresses of [Installing](user-guide.md#installing) and of the README by `pip install fprime-groundkit`.
+4. Replace the addresses of [Installing](user-guide.md#installing) by `pip install fprime-groundkit`, and the sentence of the README that says the package is not on PyPI.

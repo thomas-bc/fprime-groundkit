@@ -67,8 +67,7 @@ commit onto the pull request the `THIRD_PARTY_RUST.txt` of the `check-fast` arti
 `cargo about generate --locked about.hbs -o THIRD_PARTY_RUST.txt`.
 
 `.github/dependabot.yml` proposes the updates of crates, of the toolchain (`rust-toolchain.toml`), of the Python
-test tools and of the actions, once this branch is the default branch of the repository: GitHub reads that file
-nowhere else, so until then nothing is proposed and these are compared by hand too. Nothing ever watches the
+test tools and of the actions. Nothing watches the
 following; compare each with upstream at each release:
 
 - the vendored JavaScript ([THIRD_PARTY.md](THIRD_PARTY.md));

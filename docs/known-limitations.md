@@ -311,5 +311,5 @@ in part, what is missing.
 - The file uplink and downlink are checked against `Ref`, not against a simulated flight side with losses.
 - No check runs a GDS for hours (a soak), and none measures throughput: growth of memory or of the database
   over a long run, and a loss of speed, are not caught.
-- `Ref` is the only deployment the checks run against.
+- `Ref` of the `devel` branch of F Prime is the only deployment the checks run against: none runs v4.4.0.
 - No test opens a database to show SQLite's defensive settings are in force (STO-13 is met by inspection).
