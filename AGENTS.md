@@ -48,7 +48,7 @@ of a machine with 4 cores, after `setup`:
 
 | Level | Run it | Time |
 |---|---|---|
-| `setup` | Once, before anything else: builds `fprime-gk`, the test tools, Chromium and `Ref` (both framings); checks nothing | 2 to 8 min the first time, seconds after |
+| `setup` | Once, before anything else: builds `fprime-gk`, the test tools, Chromium and `Ref` (both framings, and with CFDP); checks nothing | 2 to 8 min the first time, seconds after |
 | `fast` | For every change: format, clippy, licences, Rust tests, the tests that need no flight software, the documents against the code | 3 to 4 min |
 | `ref` | When the change is seen with flight software or in the page (a plugin, the link, a tab, a subcommand that reads records) | 5 min |
 | `compare` | When bytes on the link or the output of a tool the Python GDS also has change; it installs the Python GDS | Longest; the workflow runs it each night |
@@ -75,7 +75,8 @@ of a machine with 4 cores, after `setup`:
 3. Fix the cause. See that test pass, then the level of the table above.
 4. When what a user sees changes: the requirement and its status in `docs/requirements.md`, the document
    that describes it, the `--help` text, and `.agents/skills/fprime-groundkit/SKILL.md` if it names the behaviour.
-   A change of `/api/v1`, of the record JSON or of a plugin trait adds a line to `CHANGELOG.md`.
+   A change a user or a plugin author can see adds a line to `CHANGELOG.md`
+   ([CONTRIBUTING.md](CONTRIBUTING.md#changelog)).
 5. Open one pull request for the one change, with `.github/pull_request_template.md` filled in: what was
    wrong, the test, the levels that passed. Not a draft once the checks pass.
 

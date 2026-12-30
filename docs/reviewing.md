@@ -22,10 +22,8 @@ as the last one says, so that a change can be tried by hand.
 4. **Try it by hand with `Ref`**: the case of the description, then the cases beside it that the test does
    not have (zero, negative, empty, with and without `--history`, a stored run, a second client at the
    same time, the option together with those it may conflict with). Most defects are found here.
-5. **Compare the texts with the behaviour seen**: `--help`, the user guide, the skill for users, the
-   requirement and its evidence in `docs/requirements.md`, `docs/migrating-from-fprime-gds.md` for a
-   difference from the Python GDS, `CHANGELOG.md` for `/api/v1`, the record JSON, a plugin trait or a
-   public type.
+5. **Compare the texts with the behaviour seen**: the texts step 4 of [Fixing a bug](../AGENTS.md#fixing-a-bug) lists,
+   and `docs/migrating-from-fprime-gds.md` for a difference from the Python GDS.
 
 ## What to judge
 
@@ -34,7 +32,8 @@ as the last one says, so that a change can be tried by hand.
 - Would the test catch the regression? Does it have the case that tells the new behaviour from the old?
 - No test weakened, skipped or removed. A comparison replaced by another is accepted when the new one is
   at least as strict for the purpose; say why in the review.
-- The rules of [CONTRIBUTING.md](../CONTRIBUTING.md#what-must-stay-true): no fixed sleep and no fixed port
+- The rules of [AGENTS.md](../AGENTS.md#changing-the-code) and of
+  [CONTRIBUTING.md](../CONTRIBUTING.md#what-must-stay-true): no fixed sleep and no fixed port
   in a test, no `unsafe`, no plugin depending on a plugin except in its tests, actions pinned by commit.
   No new dependency without need. No secret value in a message.
 - Maintenance: a second way to do what the tree already does, a bound that hides a cause, a public type

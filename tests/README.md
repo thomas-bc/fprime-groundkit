@@ -1,23 +1,12 @@
 # Checks
 
-`scripts/check.sh` runs everything here, in three levels that can be run alone:
-
-| Level | Needs | What runs | On every push |
-|---|---|---|---|
-| `scripts/check.sh fast` | the Rust toolchain, `cargo-deny`, `cargo-about`, Chromium of Playwright (fetched) ([CONTRIBUTING.md](../CONTRIBUTING.md#checks)), Python 3 | format, lints, `cargo deny`, `cargo test`, `python/tests/unit`, the tests here that use the binaries only (the page in Chromium among them), and that the Rust of `docs/plugins.md` is excerpts of compiled code | yes |
-| `scripts/check.sh ref` | F Prime, fetched into `target/fprime` at the branch `scripts/fprime.rev` names | the tests here that run against the `Ref` deployment, the browser tests included | yes |
-| `scripts/check.sh compare` | the same, with the Python GDS of that revision | `compare/` and `seq/`: what `fprime-gk` sends and decodes, compared with the Python GDS | no: nightly and on request |
+`scripts/check.sh` runs everything here. The levels, what each needs and how to run one test alone:
+[AGENTS.md](../AGENTS.md#checks) and [CONTRIBUTING.md](../CONTRIBUTING.md#checks).
 
 The tests are pytest files (`test_*.py`). A test is in the level of what it asks for: one that takes the
-fixture `ref_bin` or `fprime_venv` is a `ref` test, any other a `fast` test (`conftest.py`). One directory, one file or one
-test alone, once `scripts/check.sh` has run:
+fixture `ref_bin`, `ref_fprime_bin`, `ref_cfdp_bin` or `fprime_venv` is a `ref` test, any other a `fast` test
+(`conftest.py`); `compare/` and `seq/` are the `compare` level.
 
-```
-target/test-venv/bin/pytest -c tests/pytest.ini tests/link
-target/test-venv/bin/pytest -c tests/pytest.ini tests/browser/test_commanding.py -k history
-```
-
-`scripts/check.sh setup` builds what `fast` and `ref` need and checks nothing: run it once on a new machine.
 `scripts/dev-gds.py` starts a GDS and `Ref` with this harness to work on a bug by hand, and
 `scripts/page-shot.py` pictures its page; `dev/` tests both.
 
@@ -31,7 +20,7 @@ target/test-venv/bin/pytest -c tests/pytest.ini tests/browser/test_commanding.py
   `FileDownlink` (the `FileHandlingCfdp` subtopology over CCSDS framing, CFDP channel 0), which
   `scripts/build-ref.sh <fprime> target/ref-cfdp cfdp` builds; a test that asks for it is a `ref` test.
   `fixtures/cfdp/` holds PDUs captured from it.
-- `out`: an empty directory of its own, `target/check/<test file>/<test>`. Everything a test writes goes
+- `out`: an empty directory of its own, `target/check/tests/<area>/test_<file>/<test>/`. Everything a test writes goes
   there; `scripts/check.sh` fails when a file is left anywhere else, or a process is left running.
 - `lib/`: the one harness. `lib.gds.Gds` starts `fprime-gk run` on free ports and holds the Python client of
   the product (`python/fprime_groundkit`) as `gds.client`; `lib.gds.flight` adds a `Ref`; `lib.process.wait_for`

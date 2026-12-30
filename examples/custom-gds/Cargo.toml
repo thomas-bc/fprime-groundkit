@@ -13,6 +13,4 @@ workspace = true
 [dependencies]
 groundkit = { workspace = true }
 groundkit-framing-ccsds = { workspace = true }
-
-[dev-dependencies]
 tokio = { workspace = true }

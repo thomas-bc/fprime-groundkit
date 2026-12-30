@@ -283,11 +283,16 @@ impl Handler for FaultyHandler {
         Filter { kinds: vec![NOTE.into()] }
     }
 
-    async fn run(self: Box<Self>, _: Context, mut records: RecordStream) -> Result<()> {
-        while let Some(record) = records.next().await {
-            assert!(record.body["text"] != "panic", "a note said panic");
+    async fn run(self: Box<Self>, mut ctx: Context, mut records: RecordStream) -> Result<()> {
+        loop {
+            tokio::select! {
+                _ = ctx.shutdown.cancelled() => return Ok(()),
+                record = records.next() => match record {
+                    Some(record) => assert!(record.body["text"] != "panic", "a note said panic"),
+                    None => return Ok(()),
+                },
+            }
         }
-        Ok(())
     }
 }
 

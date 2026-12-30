@@ -1,7 +1,8 @@
 # Known limitations
 
 What `fprime-gk` 0.1.0 does not do. Differences from the Python GDS that are deliberate are in
-[migrating-from-fprime-gds.md](migrating-from-fprime-gds.md).
+[migrating-from-fprime-gds.md](migrating-from-fprime-gds.md). What is missing of each requirement it does not
+meet, or meets in part, is in the status column of [requirements.md](requirements.md).
 
 ## Access
 
@@ -61,7 +62,7 @@ Stopping, and the flight application:
   for `Ref`) stays. While a large database is opened ([Storage](#storage)) the application runs and nothing
   reads the link: what it sends waits in the connection and is read once storage is open.
 - A flight application started by the GDS writes its `app.log` in the run directory: when the file system of
-  the log directory takes no write, the application stalls on that file as any program would (`Ref` then
+  the run directory takes no write, the application stalls on that file as any program would (`Ref` then
   aborts). The GDS goes on, without a flight side.
 
 Plugins:
@@ -75,10 +76,12 @@ Plugins:
   sent (`commands`), not of the adapter or the framing plugin. A panic in a storage while it answers a query
   closes the HTTP connection without an answer and leaves no `gk.plugin_fault` record. The GDS keeps running
   in both cases.
-- [plugins.md](plugins.md) has no section on writing an encoder, and shows a storage that wraps the stock
-  one only: `plugins/commands` and `plugins/storage-sqlite` are the models. What that storage and its test use
+- [plugins.md](plugins.md) shows a storage that wraps the stock one only: `plugins/storage-sqlite` is the
+  model of a whole one. What that storage and its test use
   (`MemoryStorage`, `StorageConfig`, `testing::conformance`) is outside the prelude, so outside what
   "What is stable" promises.
+- On macOS, a process the flight application started that has ended and that its new parent has not waited for
+  yet still counts as running: the stop of the application then waits its 2 s and logs that it killed a process.
 
 ## API
 
@@ -158,7 +161,7 @@ Plugins:
   file starts while the flight software may still hold the failed one open.
 - With the files protocol the deployment does not speak (`--files-protocol`), the one warning at start is all
   that names the cause: an uplink ends `sent` (`uplink unconfirmed`), and a downlink is not listed.
-- The source in the start packet of a file uplink is the path of the copy the GDS made under its logs
+- The source in the start packet of a file uplink is the path of the copy the GDS made under its run
   directory (`<store>/fprime-uplink/<name>` with `store`): a path of the GDS host, which shares the 255 bytes.
 
 ## Storage
@@ -214,7 +217,7 @@ Files beside the database:
   file system that takes no call.
 - `raw.log` is not rotated and has no size limit: it grows with the bytes of the link for as long as the run
   lasts (7.4 MB an hour with `Ref` at its default rates). It is written by a thread of its own, from a queue
-  of at most 16 MiB of lines (about 8 MB of link bytes). While the file system of the log directory takes no
+  of at most 16 MiB of lines (about 8 MB of link bytes). While the file system of the run directory takes no
   write, the lines beyond that are not written: only the log says so, not the status (`raw log not written`
   with their number, at most every 10 seconds, then `raw log written again`). At a stop the GDS waits at most
   2 s for the lines still queued; a GDS that is killed does not write them. A process whose thread is held
@@ -222,10 +225,19 @@ Files beside the database:
 - A downlink that does not finish leaves no file, except one that lost file packets, kept as
   `<name>.incomplete` ([user guide](user-guide.md#logs-and-files-of-a-run)). A GDS that is killed removes
   nothing: the file stays under `files/downlink/.partial/`, where nothing lists it.
+- On macOS no other process reads the database of a running GDS: `--replay` of it ends with `database is locked`.
+  A replay that began before is not locked out: there, and on Linux when the directory of the database cannot be
+  written, a database that was closed properly is read as a file that does not change, so a GDS can start on
+  it. The replay then does not follow that GDS: its pages can show runs that were deleted or answer
+  `database disk image is malformed`; start the replay again. On macOS the replay of a database whose GDS was
+  killed (a `gk-run.db-wal` remains) keeps a GDS from starting on it until the replay is stopped.
+- A replay makes `gk-run.db-shm` and an empty `gk-run.db-wal` beside the database it reads, which a GDS that stops
+  on that file when no replay is open removes; `gk-run.db` itself is not changed.
+- A GDS that stops while a replay of its database is answering a query waits 1 s for it, then stops without
+  an error and leaves its last records in `gk-run.db-wal`: the next start reads them and makes the longer check.
 
 ## The page
 
-- In a stored run, Uplink, Downlink, Charts, Logs and Sequences are not available: they work on the live GDS.
 - A chart of Charts, and a `chart` widget of the Dashboard, start with the newest 50,000 stored samples of
   their data window at most, and say so when there were more. The window is of the time the
   GDS received the samples, also when the chart plots by flight time.
@@ -283,51 +295,16 @@ File transfer over CFDP ([user-guide.md](user-guide.md#file-transfer-over-cfdp))
 - A package on PyPI. A release has wheels for Linux (x86_64, aarch64) and macOS, installed by their address
   ([Installing](user-guide.md#installing)); `pip install fprime-groundkit` finds nothing.
 
-## Requirements not met
-
-[requirements.md](requirements.md) gives a status to each requirement. Those that 0.1.0 does not meet, or
-meets in part:
-
-| Requirement | What is missing |
-|---|---|
-| CLI-1 | `--deployment`, `--app`, `--no-app`, `--replay` and `--open` cannot be set in the configuration file |
-| CUS-6, MNT-8 | `examples/` has no project adapter, encoder or storage. The stock plugins are the models |
-| CUS-8 | A project cannot give the stock tabs a renderer for a channel or a type, or an input for a command argument |
-| CUS-11 | No tool checks that a change of the plugin interface comes with a new version |
-| LNK-9 | A downlinked file has no maximum size. It takes the disk space of the bytes received |
-| LNK-9, MNT-6 | There is no fuzzing target. Property tests give generated bytes to every framing layer and decoder |
-| LNK-12 | The page does not show the time of last received data. `link.last_received` of `GET /api/v1/status` and `fprime-gk files queue` have it |
-| LNK-15 | No check shows that the UDP adapter keeps to one peer |
-| CLI-4 | There is no bridge (`fprime-comm-bridge`) |
-| CLI-6 | `fprime-gk --version` prints the version of the GDS only |
-| DP-1 | Data products are indexed from the watched directory only. A downlinked product is listed when `--data-products-dir` is the downlink directory |
-| STO-12 | On macOS, and for a database in a directory that cannot be written, a replay does not follow a GDS that starts on its database ([Checks](#checks)) |
-| API-2 | There is no OpenAPI document. [api.md](api.md) is written by hand |
-| SEC-5 | The address of the client is not recorded |
-| MNT-9 | On macOS the release workflow builds the wheels and runs a part of the tests, not all of them, and not on every change |
-
 ## Checks
 
 - `check.yml` runs on Linux only. macOS is built by `release.yml`, for a release or a change of the packaging, with
   the tests of the Python client, of the command line and of data products; no test runs `Ref` or the page there. The
   wheels are run on the macOS of the runner, not on macOS 11, the oldest they are built for. Windows is not built.
-- On macOS, a process the flight application started that has ended and that its new parent has not waited for
-  yet still counts as running: the stop of the application then waits its 2 s and logs that it killed a process.
-- On macOS no other process reads the database of a running GDS: `--replay` of it ends with `database is locked`.
-  A replay that began before is not locked out: there, and on Linux when the directory of the database cannot be
-  written, a database that was closed properly is read as a file that does not change, so a GDS can start on
-  it. The replay then does not follow that GDS: its pages can show runs that were deleted or answer
-  `database disk image is malformed`; start the replay again. On macOS the replay of a database whose GDS was
-  killed (a `gk-run.db-wal` remains) keeps a GDS from starting on it until the replay is stopped.
-- A replay makes `gk-run.db-shm` and an empty `gk-run.db-wal` beside the database it reads, which a GDS that stops
-  on that file when no replay is open removes; `gk-run.db` itself is not changed.
-- A GDS that stops while a replay of its database is answering a query waits 1 s for it, then stops without
-  an error and leaves its last records in `gk-run.db-wal`: the next start reads them and makes the longer check.
 - The code blocks of [plugins.md](plugins.md) are compared with the code, not compiled: a block whose parts
   around a `// ...` are each in the file is accepted whatever they make together, and the TOML and shell
   blocks, like the blocks of the other documents, are not compared at all.
 - The file uplink and downlink are checked against `Ref`, not against a simulated flight side with losses.
 - No check runs a GDS for hours (a soak), and none measures throughput: growth of memory or of the database
   over a long run, and a loss of speed, are not caught.
-- `Ref` is the only deployment the checks run against.
+- `Ref` of the `devel` branch of F Prime is the only deployment the checks run against: none runs v4.4.0.
 - No test opens a database to show SQLite's defensive settings are in force (STO-13 is met by inspection).

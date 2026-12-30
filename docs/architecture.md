@@ -67,7 +67,9 @@ A plugin uses `groundkit-core`. `framing-ccsds` also names `groundkit-dictionary
 | `crates/groundkit` | `Gds::builder` and the stock binary: the one place that lists the plugins |
 | `plugins/*` | One crate per feature, holding its backend, routes, tab and subcommands. Omitting the crate removes the feature |
 | `python/fprime_groundkit` | Python client and pytest fixture ([python-client.md](python-client.md)) |
-| `examples/custom-gds` | A project binary: the stock GDS plus project plugins, built and run by the checks |
+| `examples/custom-gds`, `examples/browser-gds` | Project binaries: the stock GDS plus project plugins, built and run by the checks |
+| `tests/*` | pytest checks against a running `fprime-gk` ([tests/README.md](../tests/README.md)) |
+| `fixtures/` | Reference inputs and outputs taken from the Python GDS ([fixtures/README.md](../fixtures/README.md)) |
 
 `scripts/check.sh` reads the manifests and fails when a plugin depends on another plugin. That rule is what
 lets a project leave any plugin out, and it is why a helper that two plugins need lives in `groundkit-core` and
@@ -85,21 +87,20 @@ is allowed, since it is not in what a project builds.
 | Handler | many | registration | `files` (uplink queue, downlink), `data-products` (index) |
 | Storage | one | `--storage` | `storage-sqlite` (`sqlite`), `storage-memory` (`memory`) |
 | Routes | many, one prefix each | registration | `events`, `channels`, `commands`, `files`, `sequences`, `data-products`, `logs` |
-| Tab | many, one identifier each | registration | Commanding, Events, Channels, Uplink, Downlink, Sequences, Dictionaries, Logs, Charts, Dashboard, Advanced, Data Products |
+| Tab | many, one identifier each | registration | Commanding, Events, Channels, Uplink, Downlink, Dictionaries, Charts, Logs, Sequences, Dashboard, Advanced, Data Products |
 | Subcommand | many, one name each | registration | `online`, `tui`, `files`, `sequences`, `params`, `dictionary-tab`, `data-products`, `logs` (`export-logs`) |
 | After stop | many, in the order of registration | registration | `logs` (the text logs of a run that ends) |
 
 A plugin can be removed in a project binary (`Gds::builder().with_defaults().without("charts")`) or for one
-configuration (`disabled_plugins` in the configuration file). A plugin names the record kinds and routes it
-cannot work without (`Manifest::requires_kinds`, `requires_routes`); `fprime-gk run` and `fprime-gk check` refuse a set
-in which one is missing.
+configuration (`disabled_plugins` in the configuration file). `fprime-gk run` and `fprime-gk check` refuse a set
+in which a plugin lacks a record kind or a route it requires.
 
 ## What is not a plugin
 
 | Item | Reason |
 |---|---|
 | Registry, record pipeline, uplink service, status, configuration, supervisor | They are what plugins plug into: ordering, storage before broadcast and fault containment must hold for every plugin |
-| Router | A lookup table built at start from the match rules of the decoders. A rule with metadata conditions wins over a packet type alone; two rules that can match the same packet with equal precedence fail the start. A packet no rule matches is recorded. Projects change what goes where by registering decoders |
+| Router | A lookup table built at start from the match rules of the decoders ([precedence](plugins.md#a-decoder)). A packet no rule matches is recorded. Projects change what goes where by registering decoders |
 | Dictionary library | Every decoder, encoder and tool needs the same typed model, and it appears in trait signatures |
 | Server shell | Every route passes through it (body size limit, JSON errors, security headers, containment), and the page host and the stream are needed before any tab exists |
 | `fprime-gk run`, `fprime-gk check`, the launcher of the flight application | They compose and start the plugins |
@@ -125,7 +126,7 @@ The record is the only data model shared by plugins, storage, the API, the page 
 
 The set of kinds is open. Storage, the record API, the stream and the Python client handle any kind without
 knowing it. A `KindSpec` names the body fields a client may filter on and the fields a text search reads; a
-transient kind (file data packets) is delivered to handlers only and never stored. Nothing is deleted or
+transient kind (file data packets) is delivered and never stored. Nothing is deleted or
 overwritten, and no plugin has its own table.
 
 ## The pipeline
@@ -237,6 +238,9 @@ The shell (`crates/groundkit-shell/ui/shell.js`) sets the property `gk` of every
 | `gk.settings` | Values kept by the browser across reloads; `set` answers whether the value was kept (not in private mode, nor when the browser has no room left) |
 | `gk.tabs`, `gk.version` | The tabs registered; the answer of `/api/v1/version` |
 
+Before the page reloads itself on a new live run, it sends the event `gk-reload` to `window`: a tab keeps
+there what was being written.
+
 The shared table (`<gk-table>`), the style variables of both themes and the Dashboard widgets are described
 where a tab is written: [plugins.md](plugins.md#a-tab), [dashboard.md](dashboard.md).
 
@@ -268,16 +272,3 @@ dependencies are for:
 | Compressed data products | `miniz_oxide` |
 | Streams, in the client | `futures-util` |
 
-The types of `axum`, `clap`, `serde_json`, `bytes` and `async-trait` appear in the extension-point traits and
-are re-exported by `groundkit-core`; a plugin uses them through it.
-
-## Decisions
-
-- One process, one link. The tools are subcommands; the ones that need a running GDS use its HTTP API.
-- Plugins are composed at compile time. A project builds its own binary from the stock plugins and its own.
-- Records are stored before they are shown, in one append-only table; a start is a run with its own dictionary.
-- The GDS listens on the local machine by default, for the API and for the flight link. There is no access
-  control: any program on the machine can use it, including sending commands.
-- The page is custom elements with Lit and no build step.
-- `CmdSequencer` sequences are compiled in Rust; `FpySequencer` files are uplinked only.
-- When the link drops, the uplink queue pauses and waits for an operator.

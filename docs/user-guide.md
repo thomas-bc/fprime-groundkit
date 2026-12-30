@@ -1,11 +1,21 @@
 # User guide
 
-`fprime-gk` is one program. `fprime-gk run` is the GDS: it holds the link to the flight software, stores what it
-receives, and serves a web page and an HTTP API. The other subcommands are tools: some talk to a running GDS,
-some work on files alone. `fprime-gk --help` and `fprime-gk <subcommand> --help` list every option.
+`fprime-gk` is one program. `fprime-gk run` holds the link to the flight software, stores what it receives, and
+serves a web page and an HTTP API. The other subcommands are tools: some talk to a running `fprime-gk run`,
+some work on files alone. `fprime-gk --help` and `fprime-gk <subcommand> --help` list every option. The flight
+software is F Prime v4.4.0 or newer ([known limitations](known-limitations.md#running)).
 
-Coming from the Python `fprime-gds`: [comparison.md](comparison.md) says what is the same, what differs and
-what is missing; [migrating-from-fprime-gds.md](migrating-from-fprime-gds.md) maps each option and tool.
+Four words are used throughout:
+
+- **GDS**: a running `fprime-gk run`.
+- **Record**: one thing the GDS received, sent or noted (an event, a channel sample, a command, a problem),
+  with a kind and a sequence number. Everything stored and everything the page and the API show is a record.
+- **Run**: what one start of the GDS stored, from start to stop. A **run directory** holds its files.
+- **Page**: the web page the GDS serves.
+
+To start with `Ref`, follow the quick start of the [README](../README.md#quick-start-with-ref). Coming from
+the Python `fprime-gds`: [comparison.md](comparison.md) says what is the same and what is missing;
+[migrating-from-fprime-gds.md](migrating-from-fprime-gds.md) maps each option and tool.
 
 ## Installing
 
@@ -13,8 +23,8 @@ what is missing; [migrating-from-fprime-gds.md](migrating-from-fprime-gds.md) ma
 
 A [release](https://github.com/thomas-bc/fprime-groundkit/releases) has one wheel per platform, with `fprime-gk`, the
 Python client and the pytest fixture. It needs Python 3.12 or newer, and glibc 2.17 or newer on Linux, macOS 11 or
-newer on a Mac. Install the one of your platform by its address, in a virtual environment. The address answers
-404 while the page of the releases does not list that version: install [from source](#from-source) then.
+newer on a Mac. Install the one of your platform by its address, in a virtual environment (404 until the release is
+published: [build from source](#from-source)):
 
 ```sh
 pip install https://github.com/thomas-bc/fprime-groundkit/releases/download/v0.1.0/fprime_groundkit-0.1.0-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.whl
@@ -81,9 +91,10 @@ option to give. `settings.ini` is not read: a project that installs elsewhere th
 | `--comm <adapter>` | `tcp-server` (default), `tcp-client`, `udp`, `uart` |
 | `--framing <profile>` | `ccsds` (default: Space Packets in TM and TC frames), `ccsds-space-packet`, `fprime` |
 | `--storage <name>` | `sqlite` (default) or `memory` |
-| `--logs <directory>` | Where the run directories go (default `logs`) |
+| `--logs <directory>` | Where the run directories go (default `logs`); the help text calls a run directory the log directory of the run |
 | `--database <file>` | One database kept across runs, instead of one per run directory |
-| `--replay <database>` | Serve the runs of a database, without a link |
+| `--replay <database>` | Serve the runs of a database, without a link and without writing to it ([replay](#storage-runs-and-replay)) |
+| `--read-only` | The same for the database `--database` or `--logs` names: nothing is written, the link is not started |
 | `--config <file>` | Configuration file (default `fprime-gk.toml` when present); given twice, the last one is read |
 
 `fprime-gk check` takes the same options, except `--open` and `--replay`. It prints what would start (dictionary,
@@ -161,8 +172,8 @@ of those it has.
 
 The framing profile must be the one of the flight software. The stock `Ref` uses CCSDS, the default. The
 frame sizes and identifiers are options: `--framing-ccsds-scid`, `--framing-ccsds-vcid`,
-`--framing-ccsds-frame-size`, `--framing-fprime-flight-frame-size`; the defaults of the first and the third
-are read from the dictionary (`ComCfg.SpacecraftId`, `ComCfg.TmFrameFixedSize`). A CCSDS value that no frame
+`--framing-ccsds-frame-size`, `--framing-fprime-flight-frame-size`; the defaults of all but the second
+are read from the dictionary (`ComCfg.SpacecraftId`, `ComCfg.TmFrameFixedSize`, `ComFprimeConfig.BuffMgr.frameAccumulatorSize`). A CCSDS value that no frame
 can have is refused at start: a spacecraft identifier above 1023, a virtual channel above 7, a TM frame above
 65,535 bytes.
 
@@ -234,69 +245,49 @@ plugin.
 
 One page, by default `http://127.0.0.1:5000`. Each tab is a plugin.
 
-### Header
+The tabs are meant to be found out by using them. This section has what the page does not show.
 
-Two rows: the name of the page, `F´ GK`, with the state of the GDS, then the tabs. The tab shown is the
-one filled with orange.
+### Header and status bar
 
 - **Run selector.** `Run N (live)` is what the GDS receives now. An older run of the database can be chosen:
   the page then shows the records and the dictionary of that run, read only. Nothing new arrives and nothing
-  can be sent. Uplink, Downlink, Charts, Logs and Sequences work on the live GDS only; in a stored run each says
-  so in place of its content. When the GDS is restarted, a page left open is loaded again on the new live run
-  and says so, once, naming the run that is over; one that shows a stored run stays on it. What is pressed
-  in the page before it learns of the restart is refused by the GDS and not sent.
+  can be sent. Uplink, Downlink, Charts, Logs and Sequences work on the live GDS only. When the GDS is
+  restarted, a page left open is loaded again on the new live run and says so; one that shows a stored run
+  stays on it. What is pressed in the page before it learns of the restart is refused by the GDS and not sent.
 - **GDS** and **Link** badges: whether the page reaches the GDS, and the state of the flight link (`connected`,
-  `disconnected`, `disabled`) with its last error as a tooltip. The round light is green while records arrive.
-  A GDS that runs but gives no answer within 3 s (frozen, or its machine overloaded) is shown `not answering`
-  and the link `unknown`. The page gives each command of any tab 5 s: a GDS that had the request and could
-  not write it to the link within that refuses it and does not send it later.
-- **Counters** of the warning and fatal events received.
-- **Status bar**, at the foot: the peer of the link, the storage state, the run the GDS writes, its last record
-  (the last sequence number given, counted over all the runs of the database), the bytes and packets received,
-  the decode problems, and the versions of the dictionary. It is about the GDS, also when a stored run is
-  shown, and each of these reads `unknown` while the GDS does not answer.
-- **Theme** switch, light or dark, remembered by the browser, and a button that opens the page in a new window.
+  `disconnected`, `disabled`) with its last error as a tooltip. A GDS that gives no answer within 3 s is shown
+  `not answering` and the link `unknown`. The page gives each command of any tab 5 s: a GDS that had the
+  request and could not write it to the link within that refuses it and does not send it later.
+- **Status bar**, at the foot: it is about the live GDS, also when a stored run is shown.
 
 ### Tables
 
-Every table is the same component:
-
 - **Filter**: words separated by spaces must all be in the row, case ignored; `a -or- b` takes either.
-- **Sort**: click a column title, or press Enter on it; again for the other direction, a third time for the
-  order received. Ascending, a column has its empty cells, then its numbers by value (`-10`, `1.5`, `1e-7`,
-  `0x1000a00`), then its other texts.
-- **Pages** of 50, 200 or 1000 rows with `First`, `<`, `>`, `Last`.
-- **Follow latest**: when set, the table stays on the newest rows. When cleared, the rows shown are held and
-  the button counts what arrived since. A sorted table is held; setting `Follow latest` on it drops the sort,
-  and the table returns to the order received.
-- **Columns**: which columns are shown, remembered by the browser.
-- **Export CSV**: the rows the filters keep, with the columns shown.
-
-A `Clear` button empties the table of this browser; the records stay in the GDS. `Clear All` of the problems
-of Advanced is remembered by the browser for that run: another GDS at the same address shows its own problems.
+- **Follow latest**: when cleared, the rows shown are held and the button counts what arrived since. A sorted
+  table is held; setting `Follow latest` on it drops the sort.
+- **Export CSV** writes the rows the filters keep, with the columns shown.
+- **Clear** empties the table of this browser; the records stay in the GDS.
 
 ### Tabs
 
-| Tab | What it does |
+| Tab | What is not obvious |
 |---|---|
-| Commanding | Choose a command from a list that a search box narrows; each argument has the input of its type (a select for an enumeration or a boolean, one input per member of an array or a structure) and a tooltip with its type. A value the type refuses is marked and nothing is sent. The history lists every command sent by any client, with its outcome; a row is sent again with `Resend`, whatever the form holds, or put back in the form with `Load`. The `Command String` shows the command of the form as one line and fills the form from a line typed there; a `"` or a `\` of a text is written with a `\` before it, and a line with more than the command takes is refused. |
-| Events | The events received, coloured by severity, filtered by severity and component. |
-| Channels | The latest sample of each channel, filtered by component. `Age` is how long ago it was received, by the clock of the GDS; a sample older than a minute is marked `stale`. `Show the last sample received`, ticked by default, shows every sample as it arrives; not ticked, a sample with an earlier flight time than the one shown is left out. An array or a structure opens into its members. A sample beyond a limit of the dictionary has the colour of the limit. `Edit View` keeps a list of channels to show, kept by the browser; `Load` reads their names from a file, one per line. |
-| Uplink | Type the destination folder, add files, `Begin Uplink`. A file goes to the folder its row shows, the one typed when it was added. `Seconds between packets` holds the pause of the GDS (`--files-cooldown`, 0.05) and takes another, from 0 to 60, for the files uplinked from the page. The queue can be paused and resumed, a file canceled or removed; a file whose last packet is sent can no longer be canceled. A file is `finished` when the flight software confirms it ([the queue](#on-a-running-gds)). |
-| Downlink | The files the flight software sent, with their progress; a finished file is downloaded from its row. A file that lost packets is failed and listed as `<name>.incomplete` ([Files](#logs-and-files-of-a-run)). |
-| Sequences | An editor for command sequences with completion of command names and arguments; errors are listed with line and column as the text is written. In the editor Tab indents: `Esc` then `Tab` (or `Shift`+`Tab`) leaves it for the next (or the previous) control. `Uplink` builds the binary and uplinks it to `Uplink Directory`, a directory on board, `/seq` unless another is typed: the flight software must be able to write there, and a `Ref` run on a workstation is given a directory relative to where it runs, or the uplink fails with `FileOpenError`: `.` is the directory `Ref` runs in. The default is the one of the Python GDS page. `Run` sends the command that runs the sequence uplinked last; it is enabled once the uplink is accepted, before the file is on board: confirm the events of the uplink, listed under the editor, first. `Load` and `Save` read and write a file of the workstation. |
-| Dictionaries | The commands, events, channels, parameters and other definitions of the dictionary of the run shown. |
-| Charts | Channels plotted over time. With `History` (checked at first) a chart starts with the samples the GDS received during its data window, the newest 50,000 at most (the chart says so when there were more), then plots those that arrive; so does a chart of a loaded file, and a data window made wider is filled again. A chart shows the last 60 s: earlier samples, such as those of a channel that last changed ten minutes ago, are reached by zooming out or panning, and `Realtime (anchored)` shows every sample the chart holds. Without `History` a chart starts empty and plots the samples received from then on. Alt and the wheel zoom, Alt and a drag zoom on a selection, Shift and a drag pan; `Help` in the tab lists the keys and the time modes. `Save` and `Load` keep a set of charts in a file; a chart exports its samples as CSV and its picture as PNG. `Data Window` is the number of seconds of samples a chart keeps and starts with, 1 or more. In `Realtime`, when the flight time is not the time of day (a time base other than the workstation clock, or a time more than a minute from the clock of the GDS), the chart ends at its newest sample instead of the present and says so; a flight clock that steps back by more than the minute shown starts the chart again. `Earth Received Time` plots by the time of arrival. |
-| Logs | The records as lines of text: one log per record kind, and `gk`, the records the GDS writes about itself (decode errors, discarded bytes, plugin faults, changes of the link state, and one line for each packet sent as given, `raw.sent`: every packet of a file uplink is one). The process log of `fprime-gk` is not here: it goes to the terminal. |
-| Dashboard | A page of widgets laid out by a definition file: [dashboard.md](dashboard.md). |
-| Advanced | Link and storage state with the link switch; the count of each record kind; the problems (discarded bytes, packets no decoder matches, decode errors, plugin faults, storage gaps) with the reason and the bytes; versions, plugins and runs. |
-| Data Products | The data products found in the directory of `--data-products-dir`: the files named `*.fdp`, and `*.fdp.<n>`, the name a downlink takes when a file already has its own; a product opens decoded, and downloads as the file or as JSON. A product over `--data-products-max-bytes` (256 MiB) or with more records than `--data-products-max-records` (100,000) is listed with that error and is not decoded. |
+| Commanding | The history lists every command sent by any client, with what the GDS did with it (`sent`, `rejected` or `failed`); the answer of the flight software is its events ([what a command returns](#on-a-running-gds)). `Resend` sends the row again, whatever the form holds. The `Command String` takes a command typed as one line, with a `\` before a `"` or a `\` of a text. |
+| Channels | `Age` is how long ago the sample was received, by the clock of the GDS; older than a minute it is marked `stale`. With `Show the last sample received` not ticked, a sample with an earlier flight time than the one shown is left out. |
+| Uplink | A file goes to the folder that was typed when it was added. `Seconds between packets` is the pause of the GDS (`--files-cooldown`, 0.05), from 0 to 60. A file whose last packet is sent can no longer be canceled, and is `finished` when the flight software confirms it ([the queue](#on-a-running-gds)). |
+| Downlink | A file that lost packets is failed and listed as `<name>.incomplete` ([Files](#logs-and-files-of-a-run)). |
+| Charts | With `History` (checked at first) a chart starts with the samples the GDS received during its `Data Window`, the newest 50,000 at most, then plots those that arrive; without it a chart starts empty. A chart shows the last 60 s: earlier samples are reached by zooming out or panning, and `Help` in the tab lists the keys and the time modes. In `Realtime`, when the flight time is not the time of day (a time base other than the workstation clock, or a time more than a minute from the clock of the GDS), the chart ends at its newest sample instead of the present and says so. `Earth Received Time` plots by the time of arrival. |
+| Logs | One log per record kind, and `gk`, the records the GDS writes about itself (decode errors, discarded bytes, plugin faults, changes of the link state, and one line for each packet sent as given, `raw.sent`: every packet of a file uplink is one). The process log of `fprime-gk` is not here: it goes to the terminal. |
+| Sequences | In the editor Tab indents: `Esc` then `Tab` (or `Shift`+`Tab`) leaves it. `Uplink` builds the binary and uplinks it to `Uplink Directory`, a directory on board, `/seq` unless another is typed: the flight software must be able to write there, and a `Ref` run on a workstation is given a directory relative to where it runs (`.` is that directory), or the uplink fails with `FileOpenError`. `Run` sends the command that runs the sequence uplinked last; it is enabled once the uplink is accepted, before the file is on board: confirm the events of the uplink, listed under the editor, first. |
+| Dashboard | Widgets laid out by a definition file: [dashboard.md](dashboard.md). |
+| Advanced | The link switch, and the problems (discarded bytes, packets no decoder matches, decode errors, plugin faults, storage gaps) with the reason and the bytes. `Clear All` of the problems is remembered by the browser for that run. |
+| Data Products | The files named `*.fdp` and `*.fdp.<n>` of the directory of `--data-products-dir`. A product over `--data-products-max-bytes` (256 MiB) or with more records than `--data-products-max-records` (100,000) is listed with that error and is not decoded. |
 
 ## Subcommands
 
 ### On a running GDS
 
-These reach the GDS at `--url` (default: the address of `--bind`). The GDS has 30 s to answer a request or to
+These reach the GDS at `--url` (default: `http://127.0.0.1:5000`, or the `--bind` of the configuration file; not found from a running GDS). The GDS has 30 s to answer a request or to
 open a stream of records. They follow no redirect: give `--url` the address of the GDS itself.
 
 | Subcommand | Does |
@@ -364,8 +355,7 @@ queue cannot tell is in [known limitations](known-limitations.md#uplink-queue).
 | `fprime-gk merge-dictionary <first> <second>` | Merge two dictionaries into one. |
 | `fprime-gk export-logs --database <gk-run.db>` | Write `event.log`, `channel.log` and `command.log` of a stored run: [Text logs](#text-logs). |
 
-Those that need the dictionary take `--dictionary` (`-d` for `prm-write`, `prm-decode` and `dp`, as in the
-Python tools).
+Those that need the dictionary take `--dictionary`, `-d`.
 
 A sequence, built on the ground, uplinked and run by `Ref` (`CS_RUN` reads the file where the flight software
 runs, so the destination is a path it can write):
@@ -414,7 +404,7 @@ when that file exists, and replaces nothing. The size `seqgen` prints (`Sequence
 the records, as `fprime-seqgen` prints it: the file is 15 bytes longer, with its header and its checksum.
 
 Two dictionaries into one (`--name`, `--prefix`, `--prefer-primary`, `--no-namespace` and `--namespace-all`
-decide the names; `--help` lists them):
+decide the names, `--permissive` takes two versions; `--help` lists them):
 
 ```sh
 fprime-gk merge-dictionary First.json Second.json --output Merged.json
@@ -582,7 +572,7 @@ a sequence number.
   `files download` give the files of `files/downlink` beside the database, which are those the run downlinked
   when the database is the `gk-run.db` of a run directory; with `--database` or `--files-directory` in the run,
   give the replay the same `--files-directory`. A GDS can start on the database while it is replayed, and the
-  replay then follows it, on Linux ([known-limitations.md](known-limitations.md#checks)).
+  replay then follows it, on Linux ([known-limitations.md](known-limitations.md#storage)).
 
 About the database:
 
@@ -641,7 +631,7 @@ plt.show()
 
 ## Logs and files of a run
 
-With `--logs <directory>` (default `logs`) every run has its own directory, `<logs>/<start time>/`:
+With `--logs <directory>` (default `logs`) every run has its own directory, `<logs>/<start time, UTC>/`:
 
 | File | Content |
 |---|---|
@@ -705,12 +695,12 @@ only when it is finished: no packet is missing and the checksum agrees. What is 
 
 Everything the page does goes through the HTTP and WebSocket API ([api.md](api.md)). `fprime_groundkit` is that
 API in Python, with the standard library alone ([python-client.md](python-client.md)); it talks to a GDS that
-is already running. Integration tests take the fixture `fprime_test_api`, as with the Python GDS:
+is already running. Integration tests take the fixture `groundkit_api`:
 
 ```python
-def test_noop(fprime_test_api):
-    fprime_test_api.send_and_assert_command("CdhCore.cmdDisp.CMD_NO_OP", max_delay=5)
-    fprime_test_api.assert_event("CdhCore.cmdDisp.NoOpReceived", timeout=5)
+def test_noop(groundkit_api):
+    groundkit_api.send_and_assert_command("CdhCore.cmdDisp.CMD_NO_OP", max_delay=5)
+    groundkit_api.assert_event("CdhCore.cmdDisp.NoOpReceived", timeout=5)
 ```
 
 ```sh
@@ -718,8 +708,9 @@ pip install pytest          # the fixture comes with the package: see Installing
 pytest --groundkit-url http://127.0.0.1:5000 --dictionary RefTopologyDictionary.json
 ```
 
-Where the Python GDS is installed too, add `-p no:fprime_test_api`: without it the fixture is the one of the
-Python GDS ([both in one environment](python-client.md#with-the-python-gds-in-the-same-environment)).
+The fixture has the methods of `IntegrationTestAPI` of the Python GDS and is also named `fprime_test_api`: what
+a test written for the Python GDS needs is in
+[migrating-from-fprime-gds.md](migrating-from-fprime-gds.md#integration-tests).
 
 ## An AI agent as operator
 
@@ -746,3 +737,18 @@ time. The binary has the command line of `fprime-gk`, with the options and subco
 written, following [`examples/custom-gds`](../examples/custom-gds), a complete project. Without a build, a
 stock plugin is left out with `disabled_plugins` and the tabs are ordered with `[tab_order]` of the
 configuration file.
+
+## Troubleshooting
+
+`fprime-gk check` with the options of `run` prints what would start. `GET /api/v1/status` has the state of the
+link, its last error, the counters and the warnings; the Advanced tab shows the same.
+
+| What is seen | Cause |
+|---|---|
+| `another program holds this port` at start | Often a GDS that is still running: stop it, or give `--bind` (page and API) or `--comm-tcp-address` (link) another address |
+| `no GDS answers at http://127.0.0.1:5000/api/v1` | No `fprime-gk run` at that address: start one, or give the subcommand `--url` |
+| Link `disconnected`; a command answers `503 Service Unavailable: link down` | No flight software is connected. With `--deployment` or `--app`, read `app.log` of the run directory. With neither, the GDS started none: start it by hand ([the flight application](#the-flight-application)). Link error `Connection refused` under `--comm tcp-client`: this flight software connects and does not listen, drop the option |
+| Link `connected`, no event or channel arrives | `bytes_discarded` grows, or `bytes_received` grows with no `packets_received`: wrong `--framing`. The record kind `gk.decode_error` grows: the dictionary is not the one of this flight software; the Advanced tab gives the reason of each |
+| An uplinked file stays `queued` | The uplink queue pauses when the link drops and stays paused when it is back: resume it on the Uplink tab or with `fprime-gk files resume` |
+| `<name> is not a known command` | Not a full name of the dictionary: `fprime-gk commands` lists them |
+| `--<option> is an option of fprime-gk run` | That subcommand talks to a running GDS and cannot honour it: drop the option |

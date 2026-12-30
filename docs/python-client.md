@@ -13,8 +13,10 @@ From a checkout, without building anything, `PYTHONPATH=<checkout>/python` is en
 | `fprime_groundkit.predicates` | The predicates of the Python GDS, under the same names |
 | `fprime_groundkit.pytest_plugin` | The fixtures `groundkit_api` and `fprime_test_api` |
 
-The package is typed (`py.typed`). Predicates run in the client, on the records it received: the server never
-evaluates code of a test.
+The package is typed (`py.typed`) and the arguments of each method are in its docstring (`help(TestApi)`,
+`help(Client)`); `Client.get` and `Client.post` take a path below `/api/v1`, as `client.get("status")`.
+Predicates run in the client, on the records it received: the server never evaluates code of a test. What a
+test author can trip on is in [known-limitations.md](known-limitations.md#api).
 
 ## A script
 
@@ -75,14 +77,15 @@ pytest --groundkit-url http://127.0.0.1:5000 --dictionary <dictionary.json> --de
 
 `uplink_sequence` runs `fprime-gk seqgen`: `fprime-gk` must be on the path, or `$FPRIME_GK` name the binary.
 
-The fixture is one `TestApi` for the whole pytest session. When the GDS is started again with a new database
+The fixture is one `TestApi` for the whole pytest session; its histories are emptied at the start of each test case. When the GDS is started again with a new database
 during the session, every test after it fails at once with a `ConnectionError` that says so
 ([Records as they come](#records-as-they-come)): run pytest again.
 
 Test files written for the Python GDS import `fprime_gds.common.testing_fw.predicates` and
 `fprime_gds.common.utils.event_severity`. With the plugin loaded these names give the modules of `fprime_groundkit`,
-so those files run unchanged. Where the Python GDS is installed too, that takes `-p no:fprime_test_api`
-([below](#with-the-python-gds-in-the-same-environment)).
+so those files import as they are; what the items of a test hold differs in places
+([migrating-from-fprime-gds.md](migrating-from-fprime-gds.md#integration-tests)). Where the Python GDS is
+installed too, that takes `-p no:fprime_test_api` ([below](#with-the-python-gds-in-the-same-environment)).
 
 ## Compared with `IntegrationTestAPI`
 
@@ -143,7 +146,7 @@ with its text (`Ref.cmdSeq.CS_RUN failed: Opcode 0x10006000 completed with error
 
 | Method | Does |
 | --- | --- |
-| `await_file_downlink(name, timeout)` | Waits for the downlink of a file to finish and returns its content, so the test need not share a disk with the GDS. A second call for the same name in a test case waits for a second downlink |
+| `await_file_downlink(name, timeout)` | Waits for the downlink of a file (started by a command of the flight software, `FileHandling.fileDownlink.SendFile <source> <destination>` in `Ref`) to finish and returns its content, so the test need not share a disk with the GDS. A second call for the same name in a test case waits for a second downlink |
 | `await_data_product(name, timeout)` | Waits for the GDS to index a data product file and returns it decoded. A second call for the same name in a test case waits for the file to be indexed again; without a name, for a product no call returned yet |
 | `Client.downlinks`, `download`, `data_products`, `data_product` | The file and data-product routes |
 

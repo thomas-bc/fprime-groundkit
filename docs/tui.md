@@ -104,7 +104,7 @@ rows shown and the channels received (`Channels: 1 of 23`).
 - The history of typed lines is not kept across sessions.
 - One line is asked of the GDS at a time. A `cmd` or `raw-uplink` entered while the one before is not answered is refused on the screen and not kept; the title of the command pane names the line waited for. Lines that ask the GDS nothing (`help`, filters) run meanwhile.
 - Leaving does not wait for the answer: nothing is posted after `quit`, and the line that was not answered is named on the terminal, since the GDS may have sent it.
-- SIGINT, SIGTERM, SIGHUP, SIGQUIT, SIGALRM, SIGUSR1 and SIGUSR2 leave the alternate screen and put the terminal back, as `quit` does. That is the complete set: another signal that ends the process (SIGVTALRM, SIGPROF, SIGXCPU and the like, and SIGKILL) leaves the terminal as it is, and `reset` puts it back.
+- SIGINT, SIGTERM, SIGHUP, SIGQUIT, SIGALRM, SIGUSR1 and SIGUSR2 put the terminal back, as `quit` does. Another signal that ends the process (SIGKILL among them) leaves the terminal as it is, and `reset` puts it back.
 - If the GDS stops, the screen says so once, tries again after 1 s, 2 s, 4 s and so on up to 30 s, and says once that it is back. A command typed meanwhile gets `not sent` when no GDS took the connection, and `no answer, it may have been sent` when the request left and no answer came. An error answer of the GDS with a status of 500 or above (`link down`, where the GDS records the command as rejected) is shown as `refused: 503 Service Unavailable: link down`.
 - The dictionary is read again each time the stream is opened, and replaces the one in use when its content differs, whatever its version says. A name the screen does not know is still sent: the GDS decides.
 - No mouse, and no choice of layout: the events pane has 62% of the width.
@@ -113,6 +113,6 @@ rows shown and the channels received (`Channels: 1 of 23`).
 ## What is shown
 
 Text from flight, from the GDS and from the dictionary is never written to the terminal as it is.
-Text is shown by the rule of every text output of fprime-gk (`groundkit_core::visible`): ASCII control characters are printed as text (`\x1b`, `\r`, `\n`, `\t`, others `\xNN`), a backslash is doubled, and the C1 control characters and the characters that change the direction of text or have no width (U+2028, U+2029, U+061C, U+200E, U+200F, U+202A to U+202E, U+2066 to U+2069, U+200B to U+200D, U+2060, U+FEFF) are printed as `\u{9b}`, `\u{202e}` (hexadecimal, small letters).
+Text is shown by the rule of every text output of fprime-gk (`groundkit_core::visible`): ASCII control characters are printed as text (`\x1b`, `\r`, `\n`, `\t`, others `\xNN`), a backslash is doubled, and the C1 control characters and the characters that change the direction of text or have no width are printed as `\u{9b}`, `\u{202e}` (hexadecimal, small letters).
 
 An error before the screen (no GDS at `--url`, an error answer of the GDS) is printed escaped by the same rule. A character the rule would change does not enter the line being typed, typed or pasted. Wide characters take two columns, in the panes and for the cursor.

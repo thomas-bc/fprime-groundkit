@@ -1,4 +1,4 @@
-<!-- One change per pull request. CONTRIBUTING.md has the rules; docs/maintaining.md the steps for a bug. -->
+<!-- One change per pull request. CONTRIBUTING.md has the rules; AGENTS.md the steps for a bug. -->
 
 ## What and why
 
@@ -12,4 +12,4 @@
 - [ ] A test fails without this change and passes with it
 - [ ] `scripts/check.sh fast` passed; `scripts/check.sh ref` too when the change is seen with flight software or in the page
 - [ ] No test was weakened or removed, no `unsafe`, no action left unpinned
-- [ ] The documents that describe the behaviour say what the code now does (`docs/requirements.md`, `CHANGELOG.md` for the API, the record JSON or a plugin trait)
+- [ ] The documents that describe the behaviour say what the code now does (step 4 of "Fixing a bug" in `AGENTS.md`)

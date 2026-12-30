@@ -161,9 +161,51 @@ the option `apid`.
 - The constants of `PacketType` are the values of F Prime as distributed. A rule that names one takes the
   packets of the value the dictionary gives that type in `ComCfg.Apid`; an encoder writes
   `PacketType::COMMAND.in_dictionary(dict)`.
+- The `packet` a decoder is given starts with the packet type field.
 - A decoder may return several records for one packet; `raw` of each is the bytes of that item.
 - An error, or a panic, becomes a `gk.decode_error` record with the reason and the packet. The link goes on.
 - Put the text to show in the body: an old run is displayed from what was stored.
+
+## An encoder
+
+An encoder checks a request of one kind against the dictionary and returns the packet to send and the body of
+the record published for the send, accepted or not ([architecture.md](architecture.md#sending)). The example
+has none; this is the one of `plugins/commands`:
+
+```rust
+impl Encoder for CommandEncoder {
+    fn request_kind(&self) -> &'static str {
+        REQUEST
+    }
+
+    fn record_kind(&self) -> &'static str {
+        KIND
+    }
+
+    /// Packet: packet type, opcode, arguments in declaration order.
+    fn encode(&self, request: &Value, dict: &Dictionary) -> Result<Encoded, ValidationError> {
+        let name = request["name"].as_str().ok_or_else(|| ValidationError("\"name\" is missing".into()))?;
+        let command = dict.encode_command(name, &request["args"]).map_err(|e| ValidationError(e.0))?;
+        // ...
+        Ok(Encoded {
+            packet: packet.into(),
+            id: Some(command.opcode),
+            body: kinds::write(&CommandBody {
+                name: name.into(),
+                opcode: command.opcode,
+                args: command.args.into(),
+                ..Default::default()
+            }),
+            meta: Default::default(),
+        })
+    }
+}
+```
+
+It is registered with `reg.add_encoder(REQUEST, Arc::new(|_| Ok(Box::new(CommandEncoder))))`, and a route of
+the plugin sends a request with `ctx.uplink.send_within(REQUEST, &request, client, within)`: `within` is a
+`Duration`, and the result holds the `seq` of the record of the send. A
+`ValidationError` is the reason of a record with `outcome: rejected`, and nothing is sent.
 
 ## A handler
 
@@ -177,18 +219,26 @@ impl Handler for FaultyHandler {
         Filter { kinds: vec![NOTE.into()] }
     }
 
-    async fn run(self: Box<Self>, _: Context, mut records: RecordStream) -> Result<()> {
-        while let Some(record) = records.next().await {
-            assert!(record.body["text"] != "panic", "a note said panic");
+    async fn run(self: Box<Self>, mut ctx: Context, mut records: RecordStream) -> Result<()> {
+        loop {
+            tokio::select! {
+                _ = ctx.shutdown.cancelled() => return Ok(()),
+                record = records.next() => match record {
+                    Some(record) => assert!(record.body["text"] != "panic", "a note said panic"),
+                    None => return Ok(()),
+                },
+            }
         }
-        Ok(())
     }
 }
 ```
 
+A handler must end when `ctx.shutdown.cancelled()` completes: the stop waits 2 s for one that does not,
+aborts it, and then has no time to write the text logs.
+
 `Context` is what a plugin works with: `dictionary`, `records` (publish, query, latest), `uplink` (send a
 request or a packet), `status` (the state and counters of the plugin, and `link()`, the `LinkState` of the flight link), `config` (its options), `run_dir` (the
-log directory of the run: write files under it), `stored_dir` (of a GDS started with `--replay` or `--read-only`, the directory of the database it serves: read there, never write) and `shutdown`. On such a GDS `ctx.uplink.read_only()` is true and every send is refused with `SendError::ReadOnly`. To send, a handler calls
+run directory: write files under it), `stored_dir` (of a GDS started with `--replay` or `--read-only`, the directory of the database it serves: read there, never write) and `shutdown`. On such a GDS `ctx.uplink.read_only()` is true and every send is refused with `SendError::ReadOnly`. To send, a handler calls
 `ctx.uplink.send_packet(&packet, &PacketMeta::default(), "my-plugin", true).await`: the encoded packet, the
 metadata for the framing layers, the name recorded as the client, and whether the bytes are kept in the `raw.sent`
 record. It gives the sequence number of that record or a `SendError`, which `?` does not turn into the `Error` of
@@ -321,8 +371,7 @@ and ends with its default export, which names that element: the last line of
   the page holds the last `n` records: a follower that starts later receives those first. The header and the
   Events tab read the events so.
 - Call the API with `gk.api.get(path)` and `gk.api.post(path, body, query)`, not `fetch`: they name the
-  live run to the server, so that a page left open across a restart does not act on the new run. `body` is
-  sent as JSON, or as it is when it is a `Blob`, a `File`, an `ArrayBuffer` or a typed array.
+  live run to the server, so that a page left open across a restart does not act on the new run.
 - `order` places the tab; `[tab_order]` in the configuration file overrides it. A name
   of `[tab_order]` must be a tab of the binary that reads the file: a file that orders the tab of a project is
   refused by the stock `fprime-gk`. A `UiBundle` with
@@ -526,10 +575,10 @@ the configured `--bind`, `block_on` runs the request, and `Client::dictionary` r
 ## After the stop
 
 `reg.add_after_stop(AfterStop { failed, run })` gives the core what the plugin does with the records of a run
-that ends: `run` takes `Stopped` (the log directory of the run, its storage to read, its `RunInfo`) and
+that ends: `run` takes `Stopped` (the run directory, its storage to read, its `RunInfo`) and
 returns its work. The core calls it when the GDS stops in order, once the last record is stored and before
-the storage closes; never for a GDS that is read-only or has no log directory, and never when the GDS is
-killed. All the registered functions together have the time the plugin tasks left of their 2 s, 1 s at most,
+the storage closes; never for a GDS that is read-only or has no run directory, and never when the GDS is
+killed. All the registered functions together have the time the plugin tasks left of their 2 s, 0.8 s at most,
 and run one after the other in the order of registration. When the time is up the future is dropped: what
 it must not leave (a file half written) is removed in a `Drop`. An error, a panic or the time being up is
 one warning in the log that begins with `failed`; the stop does not fail.
@@ -538,7 +587,8 @@ one warning in the log that begins with `failed`; the stop does not fail.
 ## Testing a plugin
 
 `groundkit::core::testing` holds the doubles: `FakeGds` is a core running on a scripted link, a length-prefix
-framing and a memory storage, with nothing written to disk (`examples/custom-gds/tests/notes.rs`):
+framing and a memory storage, with nothing written to disk (`examples/custom-gds/tests/notes.rs`). A plugin whose manifest requires a kind
+is started with the plugin that registers it in the same list:
 
 ```rust
 use custom_gds::{NotesPlugin, NOTE};

@@ -25,7 +25,7 @@ body:
     attributes:
       label: Flight software and framing
       description: >-
-        The deployment and its F Prime version or commit (for example `Ref` of nasa/fprime v4.1.0), and the
+        The deployment and its F Prime version or commit (for example `Ref` of nasa/fprime v4.4.0), and the
         framing of the link (CCSDS, F Prime, or a plugin). "None" when the bug needs no flight software.
     validations:
       required: true

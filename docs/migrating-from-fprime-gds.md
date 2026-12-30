@@ -63,15 +63,11 @@ Options that do not exist, with the reason:
 
 ## Tools
 
-| Python | `fprime-gk` |
-|---|---|
-| `fprime-cli command-send`, `events`, `channels`, `file-uplink`, `send-raw` | `fprime-gk command-send`, `events`, `channels`, `file-uplink`, `send-raw`, with `--url` of the running GDS |
-| `fprime-cli command-send --list` | The same, or `fprime-gk commands` |
-| `fprime-seqgen` | `fprime-gk seqgen` |
-| `fprime-prm-write`, `fprime-prm-decode` | `fprime-gk prm-write`, `fprime-gk prm-decode` |
-| `fprime-merge-dictionary` | `fprime-gk merge-dictionary` |
-| `fprime-dp decode`, `validate` | `fprime-gk dp decode`, `fprime-gk dp validate` |
-| none | `fprime-gk tui` ([tui.md](tui.md)), `fprime-gk files`, `fprime-gk check` |
+Each tool has the name it has in the Python GDS, as a subcommand of `fprime-gk`
+([the table](comparison.md#command-line-tools)); those of `fprime-cli` take `--url` of the running GDS.
+
+More lenient than the Python tools:
+
 - A member of an array or a structure given as JSON text may be the text of its value (`{"x": "5"}`,
   `[0.5, "NaN"]`), as a value alone is; the Python GDS refuses text there.
 
@@ -146,11 +142,11 @@ Output that differs:
 
 ## The page
 
-The same tabs: Commanding, Events, Channels, Uplink, Downlink, Sequences, Dictionaries, Logs, Charts,
+The same tabs: Commanding, Events, Channels, Uplink, Downlink, Dictionaries, Charts, Logs, Sequences,
 Dashboard, Advanced. What differs:
 
-- Records are stored: a page that is loaded again, or a second window, shows the whole history. Nothing is
-  polled: records arrive on a WebSocket.
+- Records are stored: a page that is loaded again, or a second window, shows the whole history. Records
+  arrive on a WebSocket.
 - A run selector shows any stored run, read only.
 - One table component on every tab: filter, sort, pages, column choice, CSV export.
 - A command the GDS refuses has a history row with the outcome `rejected` and the reason.
@@ -174,7 +170,7 @@ Dashboard, Advanced. What differs:
 | `fprime-gds` | `fprime-gk` |
 |---|---|
 | `<logs>/fprime-gds-<date>/` with `event.log`, `channel.log`, `command.log`, `recv.bin`, `sent.bin` | `<logs>/<start time>/` with `gk-run.db` (every record), `raw.log` (bytes of the link), `app.log` (output of the application), and `event.log`, `channel.log`, `command.log` written when the GDS stops in order or by `fprime-gk export-logs --database <gk-run.db>` (after a kill there are none until then). Same columns; the first is the time of reception in UTC, not the flight time in local time; the severity has no `EventSeverity.` before it; a command has no flight time (the Python GDS writes the time it was sent there) and its arguments are JSON by name, not a Python list; a control character is written out (`\n`), so a record is one line. No `recv.bin`, `sent.bin` |
-| Text logs as files, in CSV | Made from the records, in another line format: the Logs tab, `GET /api/v1/logs/<name>?format=text`. The names are `fprime.event`, `fprime.channel` and `fprime.command`. The answer is the whole log, as `Download` of the tab; `limit` cuts it to its oldest lines, 10,000 at most. `fprime-gk events --history --no-follow` and `fprime-gk channels --history --no-follow` print the records too |
+| Text logs as files, in CSV, written during the run | During the run the text logs are made from the records, in another line format: the Logs tab and `GET /api/v1/logs/<name>?format=text` ([text logs](user-guide.md#text-logs)) |
 | `<file storage>/fprime-downlink/`, `fprime-uplink/` | `<run directory>/files/downlink/`, `files/uplink/`, or under `--files-directory` |
 | A downlinked file is named by its flight path with `_` for each `/`: `./DpCat/a.fdp` is `._DpCat_a.fdp`, a hidden file | The same without a leading `./` or `/`: `DpCat_a.fdp`. A name that would still start with a dot takes a `_` before it |
 
@@ -185,10 +181,8 @@ running `fprime-gk` over its API and needs neither the Rust build nor the Python
 [python-client.md](python-client.md) lists every method as supported, different or dropped, and the suites
 that were run unchanged.
 
-Both packages can be in one environment. The fixture `fprime_test_api` and the options `--dictionary` and
-`--deployment-config` are then those of the Python GDS, and its tests run as before; `pytest -p no:fprime_test_api`
-gives them to `fprime_groundkit`, and the same tests run against `fprime-gk`. The fixture `groundkit_api` is there in
-both cases ([python-client.md](python-client.md#with-the-python-gds-in-the-same-environment)).
+Where the Python GDS is installed too, `fprime_test_api` is its own fixture unless pytest is given
+`-p no:fprime_test_api` ([python-client.md](python-client.md#with-the-python-gds-in-the-same-environment)).
 
 What the items of a test hold also differs in places. A test that uses one of these needs an edit:
 
@@ -213,8 +207,7 @@ also one of an earlier flight time, as the Python GDS does. The counts and the s
 [plugins.md](plugins.md). A project that only needs another framing or another adapter writes that one plugin
 and keeps the rest.
 
-`fprime-gk` does not read the `fprime-gds.yml` of a deployment: its options go in `fprime-gk.toml`
-([user-guide.md](user-guide.md#the-configuration-file)). What a project has there, or as a Python plugin, becomes:
+What a project has in `fprime-gds.yml`, or as a Python plugin, becomes:
 
 | Python GDS | `fprime-gk` |
 |---|---|

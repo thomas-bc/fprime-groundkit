@@ -2,7 +2,7 @@
 
 For the person who owns the repository: how a bug gets fixed with a coding agent (GitHub Copilot in the
 cloud is the one described; another agent reads the same files), what to look at in its pull request, and
-what needs a person. What the agent itself follows is [AGENTS.md](../AGENTS.md); nothing here repeats it.
+what needs a person. What the agent itself follows is [AGENTS.md](../AGENTS.md).
 
 ## What the agent is given
 
@@ -43,8 +43,8 @@ matter more when an agent wrote it:
 - **Nothing weakened.** No test removed, skipped, loosened or given a longer timeout; no `#[allow]`, no
   `unsafe`, no fixed sleep or port; no change of `fixtures/`; no change under `.github/workflows` that was
   not asked for; no new dependency without need (`Cargo.toml`, `Cargo.lock` and `THIRD_PARTY_RUST.txt` change together).
-- **Documents.** What a user sees changed: `docs/requirements.md`, the guide that describes it, `--help`,
-  the user skill, and `CHANGELOG.md` for the API, the record JSON and the plugin traits.
+- **Documents.** When what a user sees changed, the texts step 4 of
+  [Fixing a bug](../AGENTS.md#fixing-a-bug) lists changed with it.
 - **Firewall warnings.** A request the firewall refused is reported in the description of the pull request,
   with the address: the work may have gone on without a tool or a build.
 - **One change.** The pull request does what the issue asks and no more.
@@ -89,17 +89,21 @@ platform and attaches them with `SHA256SUMS` to a new GitHub release. Nothing go
 
 1. In a pull request: the version in `Cargo.toml` (`[workspace.package]`, its one place), `Cargo.lock` with it
    (`cargo update --workspace`), `CHANGELOG.md`, and each line of the documents that writes the version. No check
-   reads those: `grep -rn '<old version>' README.md docs` lists them (the install addresses of `README.md` and of
+   reads those: `grep -rn '<old version>' README.md docs` lists them (the install addresses of
    the user guide, which hold it twice each; the `tag` lines of `docs/plugins.md`; the sentences that say what the
-   version does). The tests take the version from the build, so none names it: `grep -rn '<old version>' crates
-   plugins examples python tests` shows what a later change added. A change of `Cargo.toml` builds and runs the four wheels. For the first release the version is
+   version does). The release notes the workflow writes are one line, a link to Installing: add a link to
+   `CHANGELOG.md` at the tag by hand (its links are relative and break when its text is pasted in a release).
+   The tests take the version from the build: `grep -rn '<old version>' crates
+   plugins examples python tests` shows what a later change added (the two lines of
+   `tests/cli/test_pytest_plugins.py` are made-up metadata and stay). What nothing watches is compared with
+   upstream now ([CONTRIBUTING.md](../CONTRIBUTING.md#checks)). A change of `Cargo.toml` builds and runs the four wheels. For the first release the version is
    there already: run the workflow by hand on `main` (Actions, release, Run workflow).
 2. Merge it, with the three levels of `scripts/check.sh` passed on that commit, `compare` included (Actions, check,
    Run workflow).
 3. Tag that commit: `git tag v<version> <commit>`, then `git push origin v<version>`. A tag that is not the version of
    `Cargo.toml` is refused before anything is built.
 4. See the run pass, then install from the release once with the line of the
-   [user guide](user-guide.md#installing). When a job fails for a reason outside the code, run it again; nothing is
+   [user guide](user-guide.md#installing). At the first release, remove its "404 until the release is published". When a job fails for a reason outside the code, run it again; nothing is
    released before the last one.
 
 Users pin the hashes of the wheels: never replace a file of a release or move a tag, make a new version instead.
@@ -129,4 +133,4 @@ accepts, and no token is stored: PyPI trusts the workflow itself.
        - uses: pypa/gh-action-pypi-publish@<commit>
    ```
 
-4. Replace the addresses of [Installing](user-guide.md#installing) and of the README by `pip install fprime-groundkit`.
+4. Replace the addresses of [Installing](user-guide.md#installing) by `pip install fprime-groundkit`, and the sentence of the README that says the package is not on PyPI.
